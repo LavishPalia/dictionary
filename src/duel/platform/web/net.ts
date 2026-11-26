@@ -146,12 +146,24 @@ export function webNet(storage: Storage, fetchFn: typeof fetch = (...a) => fetch
   let flushing: Promise<void> | null = null;
   let again = false;
 
+  /**
+   * Sending and deleting the record take turns, so a send can't bring a deleted record back: in this tab always,
+   * and across tabs where the browser has locks. The server's game identity covers sends racing each other.
+   */
+  let turn: Promise<unknown> = Promise.resolve();
+  function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = () => {
+      const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+      return locks ? locks.request('panna-duel-flush', fn) as Promise<T> : fn();
+    };
+    const next = turn.then(run, run);
+    turn = next.catch(() => {});
+    return next;
+  }
+
   async function sendOnce() {
     const quietly = () => sendAll().catch((e) => { if (!(e instanceof TryLater)) console.error('Duel: could not send scores'); });
-    // One tab at a time where the browser can arrange it; the server's game identity covers the rest.
-    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
-    if (locks) await locks.request('panna-duel-flush', quietly).catch(() => {});
-    else await quietly();
+    await exclusive(quietly).catch(() => {});
   }
 
   /** A flush asked for during another runs once more after it: the connection may have just come back. */
@@ -232,25 +244,28 @@ export function webNet(storage: Storage, fetchFn: typeof fetch = (...a) => fetch
         return { ok: false, error: 'offline' };
       }
     },
-    async forget() {
-      await flushing; // a game sent after the delete would make the record again
-      const p = player();
-      if (!p?.name) return { ok: false, error: 'offline' };
-      try {
-        const res = await call('players/me', { method: 'DELETE', headers: auth(p) });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({})) as { error?: string };
-          return { ok: false, error: body.error ?? 'offline' };
+    forget(): Promise<{ ok: true } | { ok: false; error: string }> {
+      const offline = { ok: false, error: 'offline' } as const;
+      // Its own turn: a game sent after the delete would make the record again.
+      return exclusive(async () => {
+        const p = player();
+        if (!p?.name) return offline;
+        try {
+          const res = await call('players/me', { method: 'DELETE', headers: auth(p) });
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({})) as { error?: string };
+            return { ok: false as const, error: body.error ?? 'offline' };
+          }
+          // Unsent games go too: sent later, they would make the record again.
+          for (const key of [PLAYER_KEY, OUTBOX_KEY, BOARD_KEY, WEEK_KEY, REJECTED_KEY]) storage.remove(key);
+          held = [];
+          credited.clear();
+          changed();
+          return { ok: true as const };
+        } catch {
+          return offline;
         }
-        // Unsent games go too: sent later, they would make the record again.
-        for (const key of [PLAYER_KEY, OUTBOX_KEY, BOARD_KEY, WEEK_KEY, REJECTED_KEY]) storage.remove(key);
-        held = [];
-        credited.clear();
-        changed();
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'offline' };
-      }
+      }).catch(() => offline);
     },
     markSeen(rank: number | null, points: number) {
       const w = readWeek();

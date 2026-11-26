@@ -387,6 +387,36 @@ async function main() {
     const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
     check('forget during a send: nothing is left on the server, or the device', r.ok && players === 0 && await rows() === 0 && net.player() === null, { players, games: await rows() });
   }
+  {
+    // A send that starts while the delete is on its way (the connection came back): it waits for the delete.
+    await db.clear();
+    const store = memory(), srv = server();
+    const first = webNet(store, srv.fetch);
+    first.enqueue(game(99));
+    await first.flush();
+    srv.mode = 'down';
+    first.enqueue(game(100)); // unsent, so the send below has something to post
+    await first.flush();
+    srv.mode = 'up';
+    // The delete waits for a gate; a game posted meanwhile waits until the delete is done, so it would land after it.
+    let release!: () => void, deleted!: () => void;
+    const gate = new Promise<void>((r) => { release = r; }), raced = new Promise<void>((r) => { deleted = r; });
+    const gameWaits = (async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') { await gate; const res = await srv.fetch(url, init); deleted(); return res; }
+      if (String(url).endsWith('/games')) await raced;
+      return srv.fetch(url, init);
+    }) as typeof fetch;
+    const racing = webNet(store, gameWaits);
+    const forgetting = racing.forget();
+    const sending = racing.flush();
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const r = await forgetting;
+    await sending;
+    const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget, then a send while the delete is on its way: the record stays gone', r.ok && players === 0 && await rows() === 0, { r, players, games: await rows() });
+    check('and the device stays cleared', !store.has(PLAYER_KEY) && !store.has(OUTBOX_KEY) && !store.has(WEEK_KEY), [...store.map.keys()]);
+  }
 
   // ── A full disk ──
   {
