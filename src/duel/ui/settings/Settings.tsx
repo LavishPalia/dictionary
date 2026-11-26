@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DuelNet, Platform } from '../../platform/types';
 import { readSettings, SETTINGS_KEY, type DuelSettings } from '../../settings';
 import type { Nav } from '../dates';
@@ -21,6 +21,11 @@ export function Settings({ platform, nav, back }: { platform: Platform; nav: Nav
   useNet(platform.net);
   const [renaming, setRenaming] = useState(false);
   const [forgetting, setForgetting] = useState(false);
+  // After a delete the row that opened the sheet is gone, so focus goes to the name row instead.
+  const [forgot, setForgot] = useState(false);
+  useEffect(() => {
+    if (forgot) document.getElementById('set-name')?.focus();
+  }, [forgot]);
   const name = platform.net.player()?.name;
   return (
     <div className="duel-page duel-guide" id="duel-settings">
@@ -43,7 +48,7 @@ export function Settings({ platform, nav, back }: { platform: Platform; nav: Nav
       <div className="page-card set-list">
         {name
           ? <button type="button" className="set-row" id="set-name" onClick={() => setRenaming(true)}><span><b>Name on the leaderboard</b><small>{name}</small></span><i aria-hidden="true">›</i></button>
-          : <div className="set-row" id="set-name"><span><b>Name on the leaderboard</b><small>You’ll get one after your first finished game</small></span></div>}
+          : <div className="set-row" id="set-name" tabIndex={-1}><span><b>Name on the leaderboard</b><small>You’ll get one after your first finished game</small></span></div>}
         {name && <button type="button" className="set-row" id="set-forget" onClick={() => setForgetting(true)}><span><b>Delete my leaderboard record</b></span><i aria-hidden="true">›</i></button>}
       </div>
       <h2 className="set-label">Help</h2>
@@ -60,13 +65,13 @@ export function Settings({ platform, nav, back }: { platform: Platform; nav: Nav
       </div>
       <p className="set-note">Your games, streak and hints are kept on this device, and your name and scores go to Panna’s server for the leaderboard. Clearing the browser’s data starts you afresh, unless you have a backup (Back up in Panna’s ⋯ menu).</p>
       {renaming && name && <RenameSheet net={platform.net} current={name} onClose={() => setRenaming(false)} />}
-      {forgetting && <ForgetSheet net={platform.net} onClose={() => setForgetting(false)} />}
+      {forgetting && <ForgetSheet net={platform.net} onClose={() => setForgetting(false)} onDone={() => { setForgetting(false); setForgot(true); }} />}
     </div>
   );
 }
 
 /** Play's account deletion: the server's record of this player goes; what's on the device stays. Keep has the focus. */
-function ForgetSheet({ net, onClose }: { net: DuelNet; onClose: () => void }) {
+function ForgetSheet({ net, onClose, onDone }: { net: DuelNet; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const forget = async () => {
@@ -74,7 +79,7 @@ function ForgetSheet({ net, onClose }: { net: DuelNet; onClose: () => void }) {
     setFailed(false);
     const result = await net.forget();
     setBusy(false);
-    if (result.ok) onClose();
+    if (result.ok) onDone();
     else setFailed(true);
   };
   return (

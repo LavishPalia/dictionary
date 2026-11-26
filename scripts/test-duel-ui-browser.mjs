@@ -737,6 +737,7 @@ async function main() {
     await route('forget');
     await tap('#forget-yes');
     check('settings: after Delete the name row shows the no-name text', await waitFor(`document.querySelector('#set-name')?.innerText.includes('after your first finished game')`));
+    check('settings: after Delete the focus is on the name row', await waitFor(`document.activeElement?.id === 'set-name'`));
     check('settings: the row and the sheet are gone, and the device forgot the player but not its games',
       await evaluate(`!document.querySelector('#set-forget') && !document.querySelector('#duel-forget')
         && localStorage.getItem('panna_duel_player') === null && localStorage.getItem('panna_duel_results') === '[]'`));

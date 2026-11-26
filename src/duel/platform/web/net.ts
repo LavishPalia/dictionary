@@ -252,7 +252,8 @@ export function webNet(storage: Storage, fetchFn: typeof fetch = (...a) => fetch
         if (!p?.name) return offline;
         try {
           const res = await call('players/me', { method: 'DELETE', headers: auth(p) });
-          if (!res.ok) {
+          // 401: this id and token match no record, so it is already gone (a delete whose reply was lost).
+          if (!res.ok && res.status !== 401) {
             const body = await res.json().catch(() => ({})) as { error?: string };
             return { ok: false as const, error: body.error ?? 'offline' };
           }
