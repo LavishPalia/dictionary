@@ -121,3 +121,17 @@ export const renamePlayer = (req: Request) => guard(async () => {
   await noteEvent(key);
   return json({ name: rows[0].name });
 });
+
+/**
+ * DELETE /api/duel/players/me: the player, their games and weekly totals, children first. There's no board cache in
+ * memory, but the CDN may still show the name in its copy of the public board for up to about five minutes (BOARD_CACHE).
+ */
+export const forgetPlayer = (req: Request) => guard(async () => {
+  const me = await authenticate(req);
+  if (!me) return json({ error: 'unauthorized' }, 401);
+  await query(`delete from games where player_id = $1`, [me.id]);
+  await query(`delete from weekly_totals where player_id = $1`, [me.id]);
+  await query(`delete from rate_events where key = $1`, [`rename:${me.id}`]);
+  await query(`delete from players where id = $1`, [me.id]);
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+});

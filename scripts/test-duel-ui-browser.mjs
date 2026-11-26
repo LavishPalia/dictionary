@@ -176,19 +176,25 @@ async function main() {
     /**
      * Serves a stand-in schedule (p0000 on 30 and 31 Oct) or fails the schedule request, through CDP's Fetch domain,
      * so dated puzzles are tested without publishing anything. route(null) goes back to the real files.
+     * Under 'forget' or 'forget-offline', deleting the player's record answers 204 or fails as offline.
      */
     let routing = null;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused' || !routing) return;
       const { requestId, request } = m.params;
+      // A paused request can be gone by the time it is answered (the page moved on, or Fetch was enabled again): no failure.
+      const answer = (p) => { p.catch(() => {}); };
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
       const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
-      if (request.url.includes('/duel/schedule.json')) {
-        if (routing === 'fail') void send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' });
-        else void ok(FIXTURE_SCHEDULE);
-      } else if (request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
-      else void send('Fetch.continueRequest', { requestId });
+      if (request.method === 'DELETE' && request.url.endsWith('/api/duel/players/me')) {
+        if (routing === 'forget-offline') answer(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
+        else answer(send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [], body: '' }));
+      } else if (request.url.includes('/duel/schedule.json')) {
+        if (routing === 'fail') answer(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
+        else answer(ok(FIXTURE_SCHEDULE));
+      } else if (request.url.includes('/duel/p/p0000.v1.test0000.json')) answer(ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8')));
+      else answer(send('Fetch.continueRequest', { requestId }));
     });
     const route = async (mode) => {
       // Turning routing off disables Fetch first, so no request is paused while nothing answers it.
@@ -713,6 +719,28 @@ async function main() {
     }
     s = await snap();
     check('desktop: a full game by keyboard ends', s.state.over, { log: s.state.log.length });
+
+    // ── Phone: Settings, delete my leaderboard record (the server's answer stood in through CDP) ──
+    await setSize(phone);
+    await send('Page.navigate', { url: `${BASE}/icon.svg` });
+    await sleep(200);
+    const me = { id: '11111111-1111-4111-8111-111111111111', token: 'a'.repeat(64), name: 'Tea Lover' };
+    await evaluate(`localStorage.clear(); localStorage.setItem('panna_duel_player', ${JSON.stringify(JSON.stringify(me))}); localStorage.setItem('panna_duel_results', '[]'); true`);
+    await route('forget-offline');
+    await send('Page.navigate', { url: `${BASE}/play/settings` });
+    check('settings: with a name, the delete row shows', await waitFor(`document.querySelector('#set-forget')?.innerText.includes('Delete my leaderboard record')`));
+    await tap('#set-forget');
+    check('settings: a sheet asks first, with Keep focused', await waitFor(`document.querySelector('#duel-forget h3')?.textContent === 'Delete your leaderboard record?' && document.activeElement?.id === 'forget-keep'`));
+    await tap('#forget-yes');
+    check('settings: offline, Delete says so and keeps the name', await waitFor(`document.querySelector('#forget-err')?.textContent === 'Couldn’t reach Panna. Try again when you’re online.'`)
+      && await evaluate(`JSON.parse(localStorage.getItem('panna_duel_player'))?.name === 'Tea Lover'`));
+    await route('forget');
+    await tap('#forget-yes');
+    check('settings: after Delete the name row shows the no-name text', await waitFor(`document.querySelector('#set-name')?.innerText.includes('after your first finished game')`));
+    check('settings: the row and the sheet are gone, and the device forgot the player but not its games',
+      await evaluate(`!document.querySelector('#set-forget') && !document.querySelector('#duel-forget')
+        && localStorage.getItem('panna_duel_player') === null && localStorage.getItem('panna_duel_results') === '[]'`));
+    await route(null);
   } finally {
     if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }
     if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });

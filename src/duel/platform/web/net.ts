@@ -232,6 +232,26 @@ export function webNet(storage: Storage, fetchFn: typeof fetch = (...a) => fetch
         return { ok: false, error: 'offline' };
       }
     },
+    async forget() {
+      await flushing; // a game sent after the delete would make the record again
+      const p = player();
+      if (!p?.name) return { ok: false, error: 'offline' };
+      try {
+        const res = await call('players/me', { method: 'DELETE', headers: auth(p) });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({})) as { error?: string };
+          return { ok: false, error: body.error ?? 'offline' };
+        }
+        // Unsent games go too: sent later, they would make the record again.
+        for (const key of [PLAYER_KEY, OUTBOX_KEY, BOARD_KEY, WEEK_KEY, REJECTED_KEY]) storage.remove(key);
+        held = [];
+        credited.clear();
+        changed();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'offline' };
+      }
+    },
     markSeen(rank: number | null, points: number) {
       const w = readWeek();
       if (w) storage.set(WEEK_KEY, { ...w, seen: { rank, points } });

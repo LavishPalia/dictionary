@@ -73,6 +73,8 @@ export interface DuelNet {
   board(week: WeekPick): Promise<{ data: Board | null; stale: boolean }>;
   me(week: WeekPick): Promise<Me | null>;
   rename(name: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Deletes this player's record on the server, then the device's copy of it. Games, streak and hints stay. */
+  forget(): Promise<{ ok: true } | { ok: false; error: string }>;
   /** Remembers what the Ranks screen showed, so the next visit can glide from there. */
   markSeen(rank: number | null, points: number): void;
   subscribe(fn: () => void): () => void;
