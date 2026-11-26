@@ -1,7 +1,8 @@
 // A first visit (docs/superpowers/specs/2026-11-15-first-visit-design.md): the front page opens on the book, never
 // flashing Today, with the "tap any word" card; the offer dock's bookplate and install cards after the first and second
 // lookups; existing readers, launches and other addresses unchanged. Events are checked against a fake PostHog that
-// answers every /relay request here. Also axe on each card, Day and Evening, desktop and phone.
+// answers every /relay request here. Also axe on each card, Day and Evening, desktop and phone. And inside the Play app
+// (opened with an android-app:// referrer): no install offer, and every event counted with surface = twa.
 // Usage: node scripts/test-first-visit-browser.mjs   (needs the app running on localhost:3000, built off Vercel)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -10,6 +11,8 @@ import zlib from 'zlib';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const BASE = 'http://localhost:3000';
+/** What Chrome gives the Play app's first page as document.referrer (the package is src/lib/surface.ts's TWA_PACKAGE). */
+const TWA_REFERRER = 'android-app://app.panna.dictionary/';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-first-visit-edge-${process.pid}-${Date.now()}`);
 const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
 const DESKTOP = { width: 1440, height: 900, mobile: false };
@@ -98,19 +101,22 @@ async function main() {
       return test();
     };
 
-    const open = async (url, size) => {
+    const open = async (url, size, referrer) => {
       await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+      // Edge drops a non-http referrer given to Page.navigate (document.referrer arrives empty), so an android-app://
+      // one is put on this one load's document instead.
+      const fake = referrer ? await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(document, 'referrer', { get: () => ${JSON.stringify(referrer)} });` }) : null;
       await send('Page.navigate', { url: `${BASE}${url}` });
-      for (let i = 0; i < 60; i++) {
+      let hydrated = false;
+      for (let i = 0; i < 60 && !hydrated; i++) {
         await sleep(250);
         try {
-          if (await evaluate(`(() => { const el = document.querySelector('#lookup-input'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) {
-            await sleep(400); // the effects that read storage
-            return true;
-          }
+          hydrated = await evaluate(`(() => { const el = document.querySelector('#lookup-input'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`);
         } catch {}
       }
-      return false;
+      if (fake) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: fake.identifier });
+      if (hydrated) await sleep(400); // the effects that read storage
+      return hydrated;
     };
     const exists = (sel) => evaluate(`Boolean(document.querySelector(${JSON.stringify(sel)}))`);
     const click = (sel) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`);
@@ -140,7 +146,7 @@ async function main() {
     const fresh = async (extra = {}) => {
       await send('Page.navigate', { url: `${BASE}/api/meta` });
       await sleep(500);
-      await evaluate(`(() => { localStorage.clear(); localStorage.setItem('panna_analytics_test', '1');
+      await evaluate(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('panna_analytics_test', '1');
         const e = ${JSON.stringify(extra)}; for (const [k, v] of Object.entries(e)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; })()`);
     };
     const bookShowing = () => evaluate(`[...document.querySelectorAll('.entry-headword')].some((el) => el.getBoundingClientRect().width > 0) && !document.querySelector('#today-screen')`);
@@ -322,6 +328,33 @@ async function main() {
       await sleep(3500);
       check(`${sizeName}: no way to install: no install offer`, !(await exists('#install-offer')));
       await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: noPrompt });
+
+      // Inside the Play app: Chrome opens it with an android-app:// referrer. Even if an install prompt fires there, and
+      // the same reader in a browser tab would get the install offer (above), it is never offered; a reload, which has
+      // no such referrer, still knows. Every event is counted with surface = twa.
+      const { identifier: twaPrompt } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        window.__fired = 0;
+        window.addEventListener('beforeinstallprompt', (e) => { if (!e.__fake) e.stopImmediatePropagation(); }, true);
+        window.__fire = () => { const e = new Event('beforeinstallprompt'); e.__fake = true; e.prompt = async () => {};
+          Object.defineProperty(e, 'userChoice', { get: () => Promise.resolve({ outcome: 'dismissed' }) }); window.__fired++; window.dispatchEvent(e); };
+        window.addEventListener('load', () => { for (const t of [300, 1500, 3000]) setTimeout(window.__fire, t); });` });
+      await fresh({ panna_visited: '1', panna_tours: { welcomeDone: true, tipsOff: true }, panna_history: twoLookups, panna_settings: { bookplateOffer: 'done' } });
+      mark = events().length;
+      await open('/', size, TWA_REFERRER);
+      check(`${sizeName}, Play app: the page sees the android-app:// referrer`, await evaluate('document.referrer') === TWA_REFERRER, await evaluate('document.referrer'));
+      await sleep(3500);
+      check(`${sizeName}, Play app: the install prompt fired`, await evaluate('window.__fired') === 3, await evaluate('window.__fired'));
+      check(`${sizeName}, Play app: no install offer`, !(await exists('#install-offer')));
+      check(`${sizeName}, Play app: remembered for the session`, await evaluate(`sessionStorage.getItem('panna_surface')`) === 'twa');
+      check(`${sizeName}, Play app: events are counted with surface = twa`, await waitFor(() => named('$pageview', mark).length > 0)
+        && events().slice(mark).filter((e) => !e.event.startsWith('$set')).every((e) => e.properties?.surface === 'twa'),
+        events().slice(mark).map((e) => [e.event, e.properties?.surface]));
+      check(`${sizeName}, Play app: …and so is the reading profile`, sets(mark).some((s) => s.surface === 'twa'), sets(mark));
+      await open('/', size);
+      check(`${sizeName}, Play app: a reload has no android-app:// referrer`, !(await evaluate('document.referrer')).startsWith('android-app://'), await evaluate('document.referrer'));
+      await sleep(3500);
+      check(`${sizeName}, Play app: …and still no install offer`, await evaluate('window.__fired') === 3 && !(await exists('#install-offer')), await evaluate('window.__fired'));
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: twaPrompt });
 
       // iPhone Safari: the Share steps, with Got it only.
       if (sizeName === 'phone') {

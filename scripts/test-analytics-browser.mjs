@@ -158,8 +158,8 @@ async function main() {
     await waitFor(() => named('word_looked_up').length > 0 && named('$pageview').some((e) => e.properties?.screen === 'word'));
     const first = named('$pageview')[0];
     check('the first page view is Today, at "/"', first?.properties?.screen === 'today' && first?.properties?.$pathname === '/' && new URL(first?.properties?.$current_url).pathname === '/', first?.properties);
-    check('every event carries env = test, display_mode and launched_from = share', events().filter((e) => !e.event.startsWith('$set') && e.event !== '$identify').every((e) => e.properties?.env === 'test' && e.properties?.display_mode === 'browser' && e.properties?.launched_from === 'share'),
-      events().map((e) => [e.event, e.properties?.env, e.properties?.display_mode, e.properties?.launched_from]));
+    check('every event carries env = test, display_mode, launched_from = share and surface = browser', events().filter((e) => !e.event.startsWith('$set') && e.event !== '$identify').every((e) => e.properties?.env === 'test' && e.properties?.display_mode === 'browser' && e.properties?.launched_from === 'share' && e.properties?.surface === 'browser'),
+      events().map((e) => [e.event, e.properties?.env, e.properties?.display_mode, e.properties?.launched_from, e.properties?.surface]));
     const shareLookup = named('word_looked_up')[0];
     check('the shared word counts as a lookup via share, found', shareLookup?.properties?.via === 'share' && shareLookup?.properties?.found === true, shareLookup?.properties);
     check('the word card counts as a page view at /word/[word]', named('$pageview').some((e) => e.properties?.screen === 'word' && e.properties?.$pathname === '/word/[word]'));
@@ -175,7 +175,7 @@ async function main() {
       opening?.event === '$pageview' && opening?.$set?.nickname === nick && 'saved_words' in (opening?.$set ?? {}), { event: opening?.event, $set: opening?.$set });
     check('…and no separate "Set person properties" event is spent on the open', named('$set').length === 0, named('$set').length);
     const profile = sets.find((s) => 'saved_words' in s);
-    check('the reading profile is counts only', profile && profile.installed === false && profile.saved_words === 0 && typeof profile.mastered_words === 'number'
+    check('the reading profile is counts only', profile && profile.installed === false && profile.surface === 'browser' && profile.saved_words === 0 && typeof profile.mastered_words === 'number'
       && typeof profile.review_streak === 'number' && typeof profile.duel_games === 'number' && profile.bookplate === false, profile);
     check('PostHog keeps its state in localStorage, never a cookie', await evaluate(`Object.keys(localStorage).some((k) => k.startsWith('ph_')) && !document.cookie.includes('ph_')`));
 
@@ -204,7 +204,7 @@ async function main() {
     mark = events().length;
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('saving a word sends word_saved, with nothing else in it', await waitFor(() => named('word_saved', mark).length === 1)
-      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
+      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'surface', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
     await sleep(400);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('unsaving sends word_unsaved', await waitFor(() => named('word_unsaved', mark).length === 1));

@@ -1,6 +1,6 @@
 // The privacy page (/privacy) and the data-deletion page (/delete-data): the addresses Play is given. Their sections,
 // the Hindi, the link to the Duel's settings, accessibility in Day and Evening, no sideways scroll on a 360px phone,
-// and the Credits modal's link to /privacy.
+// the Credits modal's link to /privacy, and its Google Play link (Android browsers only, never inside the Play app).
 // Usage: node scripts/test-privacy-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -161,11 +161,50 @@ async function main() {
     await sleep(500);
     await click('#menu-btn'); await sleep(500);
     await click('#open-credits-btn'); await sleep(600);
+    check('Credits: no Google Play link on a desktop browser before the listing exists', !(await evaluate(`Boolean(document.querySelector('#play-store-link'))`)));
     const link = await evaluate(`(() => { const a = document.querySelector('[aria-labelledby="credits-title"] a[href="/privacy"]'); return a ? a.textContent.trim() : null; })()`);
     check('the Credits modal links to /privacy', Boolean(link), link);
     const notice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
     check('the Credits notice still gives the contact address', notice.includes(CONTACT), notice);
     check('the Credits notice names the browser and device details', notice.includes('screen size and time zone') && notice.includes('टाइम ज़ोन'), notice);
+
+    // ── 4. The Credits modal's Google Play link: for a browser reader on Android, once the listing's address is set ──
+    // (window.__pannaPlayStoreUrl stands in for src/lib/play-store.ts's PLAY_STORE_URL, empty until the app is live.)
+    const LISTING = 'https://play.google.com/store/apps/details?id=app.panna.dictionary';
+    const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36';
+    const ownUa = await evaluate('navigator.userAgent');
+    const playLink = async ({ listing, ua, referrer }) => {
+      await send('Emulation.setUserAgentOverride', { userAgent: ua ?? ownUa });
+      await evaluate('sessionStorage.clear(); true'); // a Play app open earlier in this tab is remembered for the session
+      // Edge drops a non-http referrer given to Page.navigate, so the Play app's android-app:// one is set on the page.
+      const source = [listing ? `window.__pannaPlayStoreUrl = ${JSON.stringify(listing)};` : '',
+        referrer ? `Object.defineProperty(document, 'referrer', { get: () => ${JSON.stringify(referrer)} });` : ''].join('\n');
+      const script = source.trim() ? await send('Page.addScriptToEvaluateOnNewDocument', { source }) : null;
+      await send('Page.navigate', { url: `${BASE}/page/${CALM_PAGE}` });
+      for (let i = 0; i < 60; i++) {
+        await sleep(250);
+        if (await evaluate(`(() => { const el = document.querySelector('#menu-btn'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) break;
+      }
+      await sleep(500);
+      await click('#menu-btn'); await sleep(500);
+      await click('#open-credits-btn'); await sleep(600);
+      const found = await evaluate(`(() => { const a = document.querySelector('[aria-labelledby="credits-title"] #play-store-link');
+        return { open: Boolean(document.querySelector('[aria-labelledby="credits-title"]')), referrer: document.referrer,
+          link: a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), text: a.textContent.trim(), hindi: a.querySelector('[lang="hi"]')?.textContent.trim() ?? null } : null }; })()`);
+      if (script) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: script.identifier });
+      await send('Emulation.setUserAgentOverride', { userAgent: ownUa });
+      return found;
+    };
+    let play = await playLink({ listing: LISTING, ua: ANDROID_UA });
+    check('Credits, Android browser with a listing: the Google Play link shows', play.open && play.link?.href === LISTING && !play.link.target, play);
+    check('…in English and Hindi, the Hindi marked lang="hi"', play.link?.text.includes('Get Panna on Google Play') && play.link?.hindi === 'Panna को Google Play से पाएँ', play.link);
+    play = await playLink({ ua: ANDROID_UA });
+    check('Credits, Android browser, no listing yet: no link', play.open && play.link === null, play);
+    play = await playLink({ listing: LISTING });
+    check('Credits, desktop browser with a listing: no link', play.open && play.link === null, play);
+    play = await playLink({ listing: LISTING, ua: ANDROID_UA, referrer: 'android-app://app.panna.dictionary/' });
+    check('Credits, inside the Play app: the page sees the android-app:// referrer', play.referrer === 'android-app://app.panna.dictionary/', play.referrer);
+    check('Credits, inside the Play app: no link', play.open && play.link === null, play);
   } finally {
     socket?.close();
     if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });

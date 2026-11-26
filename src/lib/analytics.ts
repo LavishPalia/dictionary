@@ -10,6 +10,7 @@ import {
   type AnalyticsEnv, type Screen,
 } from './analytics-core';
 import { readLaunch } from './launch';
+import { currentSurface } from './surface';
 import { personName, readBookplate, unshareBookplate } from './bookplate';
 import { loadRecords, loadReviewDays, statusOf, streak } from './review';
 import { readResults, RESULTS_KEY } from '@/duel/progress';
@@ -90,6 +91,7 @@ function readingProfile(): Props {
   const records = loadRecords();
   return {
     installed: displayMode() === 'standalone',
+    surface: currentSurface(),
     saved_words: keys.length,
     mastered_words: keys.filter((k) => statusOf(records[k]) === 'mastered').length,
     review_streak: streak(loadReviewDays(), Date.now()),
@@ -158,7 +160,7 @@ async function load() {
     // A device switched off earlier, now on again: the reader's choice in panna_settings is what counts.
     if (ph.has_opted_out_capturing()) ph.opt_in_capturing({ captureEventName: false });
     const launch = readLaunch(launchSearch);
-    ph.register({ env: t.env, display_mode: displayMode(), launched_from: launchedFrom(launch?.kind) });
+    ph.register({ env: t.env, display_mode: displayMode(), launched_from: launchedFrom(launch?.kind), surface: currentSurface() });
     // The nickname and the reading profile ride on this open's first event as its $set: the person is named from their
     // very first event (a separate $set is batched and lands seconds later), and no extra "Set person properties"
     // events are spent. With no event waiting, they go as one $set.

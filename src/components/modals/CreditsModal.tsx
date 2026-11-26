@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { APP_NAME } from '@/lib/app-name';
 import { DELETION_CONTACT } from '@/lib/contact';
+import { playStoreLink } from '@/lib/play-store';
+import { currentSurface } from '@/lib/surface';
 
 interface CreditsModalProps {
   isOpen: boolean;
@@ -10,6 +12,12 @@ interface CreditsModalProps {
 }
 
 export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) => {
+  // The Play listing, for a browser reader on Android: worked out in the browser, never on the server.
+  const [playStore, setPlayStore] = useState('');
+  useEffect(() => {
+    if (isOpen) setPlayStore(playStoreLink(navigator.userAgent, currentSurface()));
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -60,6 +68,15 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
             <p style={{ margin: '0 0 7px', fontSize: '14px' }}>The 453 original dictionary entries are Project Panna editorial content and are marked reviewed. The 305 added closed-class entries were machine-assisted and have not yet had native Hindi-speaker review.</p>
             <p style={{ margin: 0, fontSize: '14px' }}>The planned Phase 4 review of the expanded Hindi glosses is not complete. The current staged batch contains 20 generated gloss records awaiting review; do not treat them as human-reviewed or sample-audited.</p>
           </section>
+          {playStore && (
+            <section style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>
+              <p style={{ margin: 0, fontSize: '14px' }}>
+                <a id="play-store-link" href={playStore} style={{ color: 'var(--crimson)' }}>
+                  Get {APP_NAME} on Google Play · <span lang="hi">{APP_NAME} को Google Play से पाएँ</span>
+                </a>
+              </p>
+            </section>
+          )}
         </div>
       </section>
     </div>
