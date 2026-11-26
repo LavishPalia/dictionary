@@ -1,0 +1,167 @@
+// The privacy page (/privacy) and the data-deletion page (/delete-data): the addresses Play is given. Their sections,
+// the Hindi, the link to the Duel's settings, accessibility in Day and Evening, no sideways scroll on a 360px phone,
+// and the Credits modal's link to /privacy.
+// Usage: node scripts/test-privacy-browser.mjs   (needs the app running on localhost:3000)
+import { spawn, spawnSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import Database from 'better-sqlite3';
+// A page of the book to open the ⋯ menu from (page numbers change when the book grows).
+const CALM_PAGE = new Database('data/dictionary.db', { readonly: true })
+  .prepare("SELECT page_number FROM entries WHERE normalized = 'calm'").get().page_number;
+
+const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const PORT = 9367;
+const BASE = 'http://localhost:3000';
+const USER_DATA = path.join(process.cwd(), 'scratch', `panna-privacy-edge-${process.pid}-${Date.now()}`);
+const CONTACT = 'panna.dictionary@gmail.com';
+const PRIVACY_SECTIONS = ['on-device', 'server', 'usage-counts', 'reports', 'delete', 'contact'];
+let checks = 0;
+let failures = 0;
+function check(label, ok, detail) {
+  checks++;
+  if (ok) console.log(`✓ ${label}`);
+  else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function main() {
+  // ── 1. The server HTML: what a reviewer (or a crawler) gets with no script ──
+  const privacy = await fetch(`${BASE}/privacy`);
+  const privacyHtml = await privacy.text();
+  check('/privacy answers 200', privacy.status === 200, privacy.status);
+  check('/privacy has an <h1>', /<h1[\s>]/.test(privacyHtml));
+  for (const id of PRIVACY_SECTIONS) check(`/privacy has the section #${id}`, privacyHtml.includes(`id="${id}"`));
+  check('/privacy gives the contact address', privacyHtml.includes(CONTACT));
+  check('/privacy has Hindi marked lang="hi"', privacyHtml.includes('lang="hi"'));
+  check('/privacy links to the Duel settings', privacyHtml.includes('href="/play/settings"'));
+  check('/privacy names the Duel row exactly', privacyHtml.includes('Delete my leaderboard record'));
+  check('/privacy has a title', /<title>[^<]*Privacy[^<]*<\/title>/i.test(privacyHtml));
+  check('/privacy has a description', /<meta name="description" content="[^"]+"/.test(privacyHtml));
+
+  const del = await fetch(`${BASE}/delete-data`);
+  const delHtml = await del.text();
+  check('/delete-data answers 200', del.status === 200, del.status);
+  check('/delete-data has an <h1>', /<h1[\s>]/.test(delHtml));
+  check('/delete-data links to the Duel settings', delHtml.includes('href="/play/settings"'));
+  check('/delete-data names the Duel row exactly', delHtml.includes('Delete my leaderboard record'));
+  check('/delete-data numbers the steps', /<ol[\s>]/.test(delHtml));
+  check('/delete-data gives the contact address', delHtml.includes(CONTACT));
+  check('/delete-data has Hindi marked lang="hi"', delHtml.includes('lang="hi"'));
+  check('/delete-data links to the full policy', delHtml.includes('href="/privacy"'));
+
+  // ── 2. In a browser ──
+  const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
+    '--disable-gpu', '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+  let socket;
+  try {
+    let endpoint;
+    for (let i = 0; i < 40 && !endpoint; i++) {
+      await sleep(250);
+      try { endpoint = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl; }
+      catch {}
+    }
+    if (!endpoint) throw new Error('Could not connect to Edge DevTools');
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let nextId = 1;
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== id) return;
+        socket.removeEventListener('message', onMessage);
+        message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+      };
+      socket.addEventListener('message', onMessage);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async (expression) =>
+      (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    const setSize = (size) => send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+    // A static page: loaded once its <h1> is there and the fonts have settled.
+    const openStatic = async (url, size) => {
+      await setSize(size);
+      await send('Page.navigate', { url: `${BASE}${url}` });
+      for (let i = 0; i < 60; i++) {
+        await sleep(250);
+        try { if (await evaluate(`document.readyState === 'complete' && Boolean(document.querySelector('h1'))`)) { await evaluate('document.fonts.ready.then(() => true)'); return true; } }
+        catch {}
+      }
+      return false;
+    };
+    const click = async (selector) => {
+      for (let i = 0; i < 40; i++) { if (await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`)) return true; await sleep(100); }
+      return false;
+    };
+    const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
+    const axe = async () => {
+      await evaluate(`(() => { if (!window.axe) { const s = document.createElement('script'); s.textContent = ${JSON.stringify(AXE)}; document.head.appendChild(s); } return true; })()`);
+      return evaluate(`axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] }, exclude: [['nextjs-portal']] }).then((r) => r.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).join(', ')))`);
+    };
+    const setLight = (light) => evaluate(`(() => { document.documentElement.setAttribute('data-light', ${JSON.stringify(light)}); return new Promise((r) => setTimeout(() => r(true), 2300)); })()`);
+    const sideways = () => evaluate(`({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, width: innerWidth })`);
+
+    const PHONE = { width: 360, height: 740, mobile: true };
+    const DESKTOP = { width: 1440, height: 900, mobile: false };
+    for (const url of ['/privacy', '/delete-data']) {
+      for (const size of [PHONE, DESKTOP]) {
+        const label = `${url} at ${size.width}px`;
+        check(`${label}: opens`, await openStatic(url, size));
+        const w = await sideways();
+        check(`${label}: no sideways scroll`, w && w.doc <= w.width && w.body <= w.width, w);
+        // Every Hindi paragraph follows an English one and is marked for screen readers.
+        const hindi = await evaluate(`(() => { const walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+          const bare = [];
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/[\\u0900-\\u097F]/.test(n.textContent) && !n.parentElement.closest('[lang="hi"]')) bare.push(n.textContent.slice(0, 40));
+          return bare; })()`);
+        check(`${label}: all Devanagari text sits inside lang="hi"`, Array.isArray(hindi) && hindi.length === 0, hindi);
+        for (const light of ['day', 'evening']) {
+          await setLight(light);
+          const violations = await axe();
+          check(`${label}, ${light}: axe finds nothing`, Array.isArray(violations) && violations.length === 0, violations);
+        }
+      }
+    }
+    // The paper look follows Evening: the card's background changes when the light does.
+    await openStatic('/privacy', DESKTOP);
+    await setLight('day');
+    const dayInk = await evaluate(`getComputedStyle(document.querySelector('main')).getPropertyValue('--parch').trim()`);
+    await setLight('evening');
+    const eveningInk = await evaluate(`getComputedStyle(document.querySelector('main')).getPropertyValue('--parch').trim()`);
+    check('/privacy: the paper darkens in Evening', dayInk && eveningInk && dayInk !== eveningInk, { dayInk, eveningInk });
+
+    // ── 3. The Credits modal links to /privacy ──
+    await setSize(DESKTOP);
+    await send('Page.navigate', { url: `${BASE}/page/${CALM_PAGE}` });
+    await sleep(500);
+    await evaluate(`(() => { localStorage.clear(); localStorage.setItem('panna_visited', '1');
+      localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1, marks: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); return true; })()`);
+    await send('Page.navigate', { url: `${BASE}/page/${CALM_PAGE}` });
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      if (await evaluate(`(() => { const el = document.querySelector('#menu-btn'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) break;
+    }
+    await sleep(500);
+    await click('#menu-btn'); await sleep(500);
+    await click('#open-credits-btn'); await sleep(600);
+    const link = await evaluate(`(() => { const a = document.querySelector('[aria-labelledby="credits-title"] a[href="/privacy"]'); return a ? a.textContent.trim() : null; })()`);
+    check('the Credits modal links to /privacy', Boolean(link), link);
+    const notice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
+    check('the Credits notice still gives the contact address', notice.includes(CONTACT), notice);
+  } finally {
+    socket?.close();
+    if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
+    await sleep(300);
+    try { fs.rmSync(USER_DATA, { recursive: true, force: true }); } catch {}
+  }
+}
+
+main()
+  .then(() => {
+    console.log(`\n${checks - failures}/${checks} checks passed`);
+    process.exit(failures ? 1 : 0);
+  })
+  .catch((err) => { console.error(err); process.exit(1); });

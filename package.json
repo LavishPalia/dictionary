@@ -36,6 +36,7 @@
     "test:goto-ui": "node scripts/test-goto-browser.mjs",
     "test:report-ui": "node scripts/test-report-browser.mjs",
     "test:a11y": "node scripts/test-a11y-browser.mjs",
+    "test:privacy-ui": "node scripts/test-privacy-browser.mjs",
     "test:progress-ui": "node scripts/test-progress-browser.mjs",
     "test:book-fit-ui": "node scripts/test-book-fit-browser.mjs",
     "test:learn-ui": "node scripts/test-learn-browser.mjs",
