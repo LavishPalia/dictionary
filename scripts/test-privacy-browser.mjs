@@ -40,6 +40,14 @@ async function main() {
   const sectionOf = (id) => privacyHtml.split(`id="${id}"`)[1]?.split('<section')[0] ?? '';
   check('/privacy: the server section says the IP address is kept only as a SHA-256 hash', /SHA-256/.test(sectionOf('server')) && /IP/.test(sectionOf('server')));
   check('/privacy: the reports section says the IP hash is held in memory, never saved', /memory/.test(sectionOf('reports')) && /never saved/.test(sectionOf('reports')));
+  // Deleting in the Play app: its data lives in the browser, so the steps name "Manage space", and nothing claims
+  // that clearing the app's own data removes reading data.
+  const WRONG_CLAIM = /app’s data, removes|Clear Panna’s app data|ऐप का डेटा साफ़ करने पर ये मिट/;
+  check('/privacy: #delete names “Manage space”', sectionOf('delete').includes('Manage space'));
+  check('/privacy: no claim that clearing app data removes reading data', !WRONG_CLAIM.test(privacyHtml));
+  check('/privacy: #on-device says uninstalling does not remove it by itself', /does not by itself/.test(sectionOf('on-device')));
+  check('/privacy: usage counts name the browser and device details', /screen size/.test(sectionOf('usage-counts')) && /time zone/.test(sectionOf('usage-counts')));
+  check('/privacy: the reports clause is scoped to reports', /stored with a report/.test(sectionOf('reports')));
   check('/privacy has a title', /<title>[^<]*Privacy[^<]*<\/title>/i.test(privacyHtml));
   check('/privacy has a description', /<meta name="description" content="[^"]+"/.test(privacyHtml));
 
@@ -53,6 +61,8 @@ async function main() {
   check('/delete-data gives the contact address', delHtml.includes(CONTACT));
   check('/delete-data has Hindi marked lang="hi"', delHtml.includes('lang="hi"'));
   check('/delete-data links to the full policy', delHtml.includes('href="/privacy"'));
+  check('/delete-data names “Manage space”', delHtml.includes('Manage space'));
+  check('/delete-data: no claim that clearing app data removes reading data', !WRONG_CLAIM.test(delHtml));
 
   // ── 2. In a browser ──
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -155,6 +165,7 @@ async function main() {
     check('the Credits modal links to /privacy', Boolean(link), link);
     const notice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
     check('the Credits notice still gives the contact address', notice.includes(CONTACT), notice);
+    check('the Credits notice names the browser and device details', notice.includes('screen size and time zone') && notice.includes('टाइम ज़ोन'), notice);
   } finally {
     socket?.close();
     if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });

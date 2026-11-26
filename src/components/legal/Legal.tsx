@@ -36,9 +36,12 @@ export function DeleteSteps() {
           another device carries the same Duel identity, so that device’s next finished game creates the record again.
         </li>
         <li>
-          <b>Everything on this device.</b> Clear {APP_NAME}’s app data, or this site’s data in your browser. That removes
-          your saved words, review records, lookup history and bookplate, and your Duel games, streak and hints. To keep a
-          copy first, use Back up in the ⋯ menu.
+          <b>Everything on this device:</b> your saved words, review records, lookup history and bookplate, and your Duel
+          games, streak and hints. To keep a copy first, use Back up in the ⋯ menu. <i>In a browser:</i> clear the site
+          data for {APP_NAME} in that browser’s settings. <i>In the {APP_NAME} app from Google Play:</i> open Android
+          Settings → Apps → {APP_NAME} → Storage → “Manage space”. That opens {APP_NAME}’s site settings in the browser,
+          where you clear or reset the site’s data. Uninstalling the app, or clearing only its app storage, does not by
+          itself remove the reading data the browser keeps.
         </li>
         <li>
           <b>Anything else,</b> such as usage counts: write to <Email />.
@@ -53,9 +56,12 @@ export function DeleteSteps() {
           रिकॉर्ड फिर से बन जाता है।
         </li>
         <li>
-          <b>इस डिवाइस पर रखी हर चीज़।</b> {APP_NAME} का ऐप डेटा साफ़ करें, या ब्राउज़र में इस साइट का डेटा साफ़ करें। इससे
-          आपके सहेजे गए शब्द, रिव्यू का रिकॉर्ड, खोज का इतिहास और बुकप्लेट, और Duel के खेल, स्ट्रीक और हिंट मिट जाते हैं।
-          कॉपी रखनी हो, तो पहले ⋯ मेनू में Back up करें।
+          <b>इस डिवाइस पर रखी हर चीज़:</b> आपके सहेजे गए शब्द, रिव्यू का रिकॉर्ड, खोज का इतिहास और बुकप्लेट, और Duel के खेल,
+          स्ट्रीक और हिंट। कॉपी रखनी हो, तो पहले ⋯ मेनू में Back up करें। <i>ब्राउज़र में:</i> उस ब्राउज़र की सेटिंग में {APP_NAME}
+          {' '}की साइट का डेटा साफ़ करें। <i>Google Play वाले {APP_NAME} ऐप में:</i> Android की Settings → Apps → {APP_NAME} →
+          Storage → “Manage space” खोलें। इससे ब्राउज़र में {APP_NAME} की साइट सेटिंग खुलती है, जहाँ साइट का डेटा साफ़ या रीसेट
+          करें। सिर्फ़ ऐप को अनइंस्टॉल करने से, या सिर्फ़ उसकी ऐप स्टोरेज साफ़ करने से, ब्राउज़र में रखा आपका डेटा अपने-आप नहीं
+          मिटता।
         </li>
         <li>
           <b>बाकी कुछ भी,</b> जैसे Usage counts: <Email /> पर लिखें।
