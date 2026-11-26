@@ -36,6 +36,10 @@ async function main() {
   check('/privacy has Hindi marked lang="hi"', privacyHtml.includes('lang="hi"'));
   check('/privacy links to the Duel settings', privacyHtml.includes('href="/play/settings"'));
   check('/privacy names the Duel row exactly', privacyHtml.includes('Delete my leaderboard record'));
+  // What the server keeps to limit abuse is said where it happens (Duel sign-up, reports).
+  const sectionOf = (id) => privacyHtml.split(`id="${id}"`)[1]?.split('<section')[0] ?? '';
+  check('/privacy: the server section says the IP address is kept only as a SHA-256 hash', /SHA-256/.test(sectionOf('server')) && /IP/.test(sectionOf('server')));
+  check('/privacy: the reports section says the IP hash is held in memory, never saved', /memory/.test(sectionOf('reports')) && /never saved/.test(sectionOf('reports')));
   check('/privacy has a title', /<title>[^<]*Privacy[^<]*<\/title>/i.test(privacyHtml));
   check('/privacy has a description', /<meta name="description" content="[^"]+"/.test(privacyHtml));
 

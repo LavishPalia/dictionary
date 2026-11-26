@@ -46,11 +46,24 @@ export default function PrivacyPage() {
           record is yours), your leaderboard name, your games (the moves, the score and the times) and your weekly totals.
           Your leaderboard name is made up for you, such as “Curious Inkwell”, until you choose another.
         </p>
+        <p>
+          To limit how many players one address can create in an hour, the server also keeps a one-way (SHA-256) hash of
+          your internet (IP) address, with the time, when your player is created. It isn’t linked to your player record,
+          and hashes more than an hour old are deleted the next time the server notes a new one. Renames are limited the
+          same way, by your player id rather than your address; that note is cleared out the same way, or when you delete
+          your record.
+        </p>
         <p lang="hi">
           {APP_NAME}, Vercel पर चलता है, और Duel का डेटाबेस Neon Postgres है। वहाँ आपका रिकॉर्ड तभी बनता है जब आप Panna Duel
           का कोई खेल पूरा करते हैं। उसमें होता है: एक रैंडम खिलाड़ी आईडी, एक हैश किया हुआ टोकन (उस चाबी की बदली हुई कॉपी, जिससे
           पता चलता है कि रिकॉर्ड आपका है), लीडरबोर्ड पर आपका नाम, आपके खेल (चालें, स्कोर और समय) और हर हफ़्ते के कुल अंक।
           लीडरबोर्ड का नाम आपके लिए अपने-आप बनता है, जैसे “Curious Inkwell”, जब तक आप कोई दूसरा नाम न चुनें।
+        </p>
+        <p lang="hi">
+          एक पते से एक घंटे में कितने खिलाड़ी बन सकते हैं, इसकी सीमा रखने के लिए, खिलाड़ी बनते समय सर्वर आपके इंटरनेट (IP)
+          पते का एक-तरफ़ा (SHA-256) हैश, समय के साथ, रखता है। यह आपके खिलाड़ी रिकॉर्ड से जुड़ा नहीं होता, और एक घंटे से पुराने
+          हैश, सर्वर के अगली बार ऐसा नोट लिखते समय मिटा दिए जाते हैं। नाम बदलने की सीमा भी इसी तरह रखी जाती है, पर आपके पते
+          की जगह आपकी खिलाड़ी आईडी से; वह नोट भी इसी तरह मिटता है, या तब, जब आप अपना रिकॉर्ड मिटाते हैं।
         </p>
       </section>
 
@@ -90,11 +103,13 @@ export default function PrivacyPage() {
         <h2 id="reports-title">Reporting a problem <span lang="hi">गड़बड़ी बताना</span></h2>
         <p>
           “Report a problem” on a word sends {APP_NAME} the word, the problems you tick and your note. No IP address or
-          browser details are stored with it.
+          browser details are stored with it. To limit reports per hour, a one-way hash of your IP address is held
+          briefly in the server’s memory; it is never saved.
         </p>
         <p lang="hi">
           किसी शब्द पर “Report a problem” से {APP_NAME} को वह शब्द, आपकी चुनी हुई गड़बड़ियाँ और आपका नोट जाता है। इसके साथ कोई
-          IP पता या ब्राउज़र की जानकारी नहीं रखी जाती।
+          IP पता या ब्राउज़र की जानकारी नहीं रखी जाती। एक घंटे में भेजी जाने वाली रिपोर्टों की सीमा रखने के लिए, आपके IP पते
+          का एक-तरफ़ा हैश थोड़ी देर सर्वर की मेमोरी में रहता है; उसे कभी सहेजा नहीं जाता।
         </p>
       </section>
 
