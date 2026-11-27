@@ -70,6 +70,18 @@ export function usageCountsChosen(): boolean {
   return usageCountsOn(readSettings());
 }
 
+/**
+ * This device's usage-counts nickname, for the Credits notice (a reader asking for their counts to be deleted quotes
+ * it): null while counting is off here, '' before PostHog has given this device an id. The same nicknameFor() value
+ * load() sends, read from PostHog's own stored id when it hasn't loaded yet in this open.
+ */
+export function usageCountsNickname(): string | null {
+  if (!allowed()) return null;
+  if (nickname) return nickname;
+  const stored = readJson(`ph_${getTarget()!.token}_posthog`) as { distinct_id?: unknown } | null;
+  return stored && typeof stored.distinct_id === 'string' && stored.distinct_id ? nicknameFor(stored.distinct_id) : '';
+}
+
 /** Counting may run on this device right now. */
 function allowed(): boolean {
   return getTarget() !== null && usageCountsChosen() && !browserBlocksCounting();

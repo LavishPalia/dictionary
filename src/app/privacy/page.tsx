@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { DeleteSteps, EFFECTIVE_DATE, Email, LegalPage } from '@/components/legal/Legal';
-import { APP_NAME } from '@/lib/app-name';
+import { DeleteSteps, EFFECTIVE_DATE, Email, LegalPage, NICKNAME_PATH } from '@/components/legal/Legal';
+import { APP_NAME, APP_NAME_HI } from '@/lib/app-name';
 
 export const metadata: Metadata = {
   title: 'Privacy policy — पन्ना (Panna)',
@@ -19,8 +19,8 @@ export default function PrivacyPage() {
         on your device, what reaches {APP_NAME}’s server, and how to delete it.
       </p>
       <p lang="hi">
-        {APP_NAME} एक अंग्रेज़ी–हिंदी शब्दकोश है। इसमें कोई विज्ञापन नहीं है, और आपका डेटा बेचा नहीं जाता। यह पेज बताता है कि
-        क्या आपके डिवाइस पर ही रहता है, क्या {APP_NAME} के सर्वर तक जाता है, और उसे कैसे मिटाएँ।
+        {APP_NAME_HI} एक अंग्रेज़ी–हिंदी शब्दकोश है। इसमें कोई विज्ञापन नहीं है, और आपका डेटा बेचा नहीं जाता। यह पेज बताता है कि
+        क्या आपके डिवाइस पर ही रहता है, क्या {APP_NAME_HI} के सर्वर तक जाता है, और उसे कैसे मिटाएँ।
       </p>
 
       <section id="on-device" aria-labelledby="on-device-title">
@@ -34,37 +34,41 @@ export default function PrivacyPage() {
         </p>
         <p lang="hi">
           आपके सहेजे गए शब्द, रिव्यू का रिकॉर्ड, खोज का इतिहास और बुकप्लेट का नाम, और Duel के खेल, स्ट्रीक और हिंट, इसी
-          डिवाइस पर ब्राउज़र की स्टोरेज में रहते हैं। ब्राउज़र में {APP_NAME} की साइट का डेटा साफ़ करने पर ये मिट जाते हैं;
-          {' '}{APP_NAME} ऐप को अनइंस्टॉल करने से, या सिर्फ़ उसकी ऐप स्टोरेज साफ़ करने से, ये अपने-आप नहीं मिटते (नीचे “अपना डेटा मिटाना” देखें)।
+          डिवाइस पर ब्राउज़र की स्टोरेज में रहते हैं। ब्राउज़र में {APP_NAME_HI} की साइट का डेटा साफ़ करने पर ये मिट जाते हैं;
+          {' '}{APP_NAME_HI} ऐप को अनइंस्टॉल करने से, या सिर्फ़ उसकी ऐप स्टोरेज साफ़ करने से, ये अपने-आप नहीं मिटते (नीचे “अपना डेटा मिटाना” देखें)।
           इनकी कॉपी रखनी हो, तो
-          ⋯ मेनू में Back up इस्तेमाल करें। पूरे हुए Duel खेल लीडरबोर्ड के लिए {APP_NAME} के सर्वर पर भी जाते हैं (नीचे देखें)।
+          ⋯ मेनू में Back up इस्तेमाल करें। पूरे हुए Duel खेल लीडरबोर्ड के लिए {APP_NAME_HI} के सर्वर पर भी जाते हैं (नीचे देखें)।
         </p>
       </section>
 
       <section id="server" aria-labelledby="server-title">
-        <h2 id="server-title">On {APP_NAME}’s server <span lang="hi">{APP_NAME} के सर्वर पर</span></h2>
+        <h2 id="server-title">On {APP_NAME}’s server <span lang="hi">{APP_NAME_HI} के सर्वर पर</span></h2>
         <p>
           {APP_NAME} runs on Vercel, and the Duel’s database is Neon Postgres. You have a record there only after you
           finish a Panna Duel game. It holds a random player id, a hashed token (a scrambled copy of the key that shows the
-          record is yours), your leaderboard name, your games (the moves, the score and the times) and your weekly totals.
+          record is yours), your leaderboard name, when the record was made and when it was last used (to within a day), your
+          games (for each: the puzzle, the rules version, your score and Professor Quill’s, the times, whether it counted,
+          and the moves if it did) and your weekly totals.
           Your leaderboard name is made up for you, such as “Curious Inkwell”, until you choose another.
         </p>
         <p>
-          To limit how many players one address can create in an hour, the server also keeps a one-way (SHA-256) hash of
-          your internet (IP) address, with the time, when your player is created. It is stored without your player id,
+          To limit how many players one address can create in an hour, the server also keeps a SHA-256 hash of your
+          internet (IP) address (not the address itself), with the time, when your player is created. It is stored without your player id,
           and hashes more than an hour old are deleted the next time the server notes a new one. Renames are limited the
           same way, by your player id rather than your address; that note is cleared out the same way, or when you delete
           your record.
         </p>
         <p lang="hi">
-          {APP_NAME}, Vercel पर चलता है, और Duel का डेटाबेस Neon Postgres है। वहाँ आपका रिकॉर्ड तभी बनता है जब आप Panna Duel
-          का कोई खेल पूरा करते हैं। उसमें होता है: एक रैंडम खिलाड़ी आईडी, एक हैश किया हुआ टोकन (उस चाबी की बदली हुई कॉपी, जिससे
-          पता चलता है कि रिकॉर्ड आपका है), लीडरबोर्ड पर आपका नाम, आपके खेल (चालें, स्कोर और समय) और हर हफ़्ते के कुल अंक।
+          {APP_NAME_HI}, Vercel पर चलता है, और Duel का डेटाबेस Neon Postgres है। वहाँ आपका रिकॉर्ड तभी बनता है जब आप
+          {' '}{APP_NAME_HI} Duel का कोई खेल पूरा करते हैं। उसमें होता है: एक रैंडम खिलाड़ी आईडी, एक हैश किया हुआ टोकन (उस चाबी
+          की बदली हुई कॉपी, जिससे पता चलता है कि रिकॉर्ड आपका है), लीडरबोर्ड पर आपका नाम, रिकॉर्ड कब बना और आख़िरी बार कब
+          इस्तेमाल हुआ (एक दिन के फ़र्क़ तक), आपके खेल (हर खेल के लिए: पहेली, नियमों का संस्करण, आपका और Professor Quill का
+          स्कोर, समय, खेल गिना गया या नहीं, और गिना गया हो तो उसकी चालें) और हर हफ़्ते के कुल अंक।
           लीडरबोर्ड का नाम आपके लिए अपने-आप बनता है, जैसे “Curious Inkwell”, जब तक आप कोई दूसरा नाम न चुनें।
         </p>
         <p lang="hi">
           एक पते से एक घंटे में कितने खिलाड़ी बन सकते हैं, इसकी सीमा रखने के लिए, खिलाड़ी बनते समय सर्वर आपके इंटरनेट (IP)
-          पते का एक-तरफ़ा (SHA-256) हैश, समय के साथ, रखता है। इसके साथ आपकी खिलाड़ी आईडी नहीं रखी जाती, और एक घंटे से पुराने
+          पते का SHA-256 हैश (पता खुद नहीं), समय के साथ, रखता है। इसके साथ आपकी खिलाड़ी आईडी नहीं रखी जाती, और एक घंटे से पुराने
           हैश, सर्वर के अगली बार ऐसा नोट लिखते समय मिटा दिए जाते हैं। नाम बदलने की सीमा भी इसी तरह रखी जाती है, पर आपके पते
           की जगह आपकी खिलाड़ी आईडी से; वह नोट भी इसी तरह मिटता है, या तब, जब आप अपना रिकॉर्ड मिटाते हैं।
         </p>
@@ -77,7 +81,7 @@ export default function PrivacyPage() {
           searches, but the host’s normal request logs exist.
         </p>
         <p lang="hi">
-          जब आप कोई शब्द खोजते हैं, तो खोज {APP_NAME} के सर्वर तक जाती है, ताकि उस शब्द की जानकारी लाई जा सके। {APP_NAME} आपकी
+          जब आप कोई शब्द खोजते हैं, तो खोज {APP_NAME_HI} के सर्वर तक जाती है, ताकि उस शब्द की जानकारी लाई जा सके। {APP_NAME_HI} आपकी
           खोजें नहीं रखता, पर होस्ट के सामान्य रिक्वेस्ट लॉग बनते हैं।
         </p>
       </section>
@@ -88,20 +92,23 @@ export default function PrivacyPage() {
           To see how the book is used, {APP_NAME} counts visits and actions anonymously with PostHog, on its servers in the
           EU. The counts go through {APP_NAME}’s own address (/relay), not straight to PostHog. They hold a random number for
           this device, a made-up nickname, the screens you open and the features you use, and how many words you save or
-          review, never which words. They also carry the kind of browser and device you use (its screen size and time
-          zone), the site that sent you, and how {APP_NAME} was opened (for example, as an installed app). Your bookplate name is sent only if you tick “Share my name” on your bookplate. No
-          email, IP address or search is recorded. Usage counts are off when you switch off ⋯ → Usage counts, and also
-          when your browser sends Do Not Track or Global Privacy Control.
+          review, never which words. They also carry which browser and operating system you use, the kind of device, its
+          screen size and time zone, the site that sent you, and how {APP_NAME} was opened (for example, as an installed
+          app). Your bookplate name is sent only if you tick “Share my name” on your bookplate. No email, IP address or
+          search is recorded. Usage counts are off when you switch off ⋯ → Usage counts, and also when your browser sends
+          Do Not Track or Global Privacy Control. To have your usage counts deleted, write to <Email /> with this device’s
+          usage-counts nickname: it is shown in {NICKNAME_PATH}, under Usage counts.
         </p>
         <p lang="hi">
-          किताब कैसे इस्तेमाल होती है, यह देखने के लिए {APP_NAME} बिना नाम के PostHog से गिनती करता है, जिसके सर्वर यूरोप (EU)
-          में हैं। यह गिनती सीधे PostHog नहीं, बल्कि {APP_NAME} के अपने पते (/relay) से होकर जाती है। इसमें होता है: इस डिवाइस के
+          किताब कैसे इस्तेमाल होती है, यह देखने के लिए {APP_NAME_HI} बिना नाम के PostHog से गिनती करता है, जिसके सर्वर यूरोप (EU)
+          में हैं। यह गिनती सीधे PostHog नहीं, बल्कि {APP_NAME_HI} के अपने पते (/relay) से होकर जाती है। इसमें होता है: इस डिवाइस के
           लिए एक रैंडम नंबर, एक बनाया हुआ उपनाम, आप कौन-सी स्क्रीन खोलते हैं और कौन-सी सुविधाएँ इस्तेमाल करते हैं, और कितने शब्द
-          सहेजे या दोहराए, पर कौन-से शब्द, यह कभी नहीं। साथ में यह भी जाता है कि आप किस तरह का ब्राउज़र और डिवाइस इस्तेमाल करते
-          हैं (उसकी स्क्रीन का आकार और टाइम ज़ोन), आप किस साइट से आए, और {APP_NAME} कैसे खोला गया (जैसे, इंस्टॉल किए गए ऐप की
-          तरह)। आपकी बुकप्लेट का नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my
+          सहेजे या दोहराए, पर कौन-से शब्द, यह कभी नहीं। साथ में यह भी जाता है कि आप कौन-सा ब्राउज़र और ऑपरेटिंग सिस्टम इस्तेमाल
+          करते हैं, किस तरह का डिवाइस (उसकी स्क्रीन का आकार और टाइम ज़ोन), आप किस साइट से आए, और {APP_NAME_HI} कैसे खोला गया
+          (जैसे, इंस्टॉल किए गए ऐप की तरह)। आपकी बुकप्लेट का नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my
           name” पर टिक करें। कोई ईमेल, IP पता या खोज दर्ज नहीं होती। ⋯ → Usage counts बंद करने पर, या ब्राउज़र के Do Not Track
-          या Global Privacy Control भेजने पर, यह गिनती बंद रहती है।
+          या Global Privacy Control भेजने पर, यह गिनती बंद रहती है। Usage counts का डेटा मिटवाने के लिए <Email /> पर लिखें, और
+          इस डिवाइस का Usage counts उपनाम भी बताएँ; यह {NICKNAME_PATH} में, Usage counts के नीचे दिखता है।
         </p>
       </section>
 
@@ -109,13 +116,13 @@ export default function PrivacyPage() {
         <h2 id="reports-title">Reporting a problem <span lang="hi">गड़बड़ी बताना</span></h2>
         <p>
           “Report a problem” on a word sends {APP_NAME} the word, the problems you tick and your note. No IP address or
-          browser details are stored with a report. To limit reports per hour, a one-way hash of your IP address is held
-          briefly in the server’s memory; it is never saved.
+          browser details are stored with a report. To limit reports per hour, a SHA-256 hash of your IP address (not the
+          address itself) is held briefly in the server’s memory; it is never saved.
         </p>
         <p lang="hi">
-          किसी शब्द पर “Report a problem” से {APP_NAME} को वह शब्द, आपकी चुनी हुई गड़बड़ियाँ और आपका नोट जाता है। रिपोर्ट के साथ
+          किसी शब्द पर “Report a problem” से {APP_NAME_HI} को वह शब्द, आपकी चुनी हुई गड़बड़ियाँ और आपका नोट जाता है। रिपोर्ट के साथ
           कोई IP पता या ब्राउज़र की जानकारी नहीं रखी जाती। एक घंटे में भेजी जाने वाली रिपोर्टों की सीमा रखने के लिए, आपके IP पते
-          का एक-तरफ़ा हैश थोड़ी देर सर्वर की मेमोरी में रहता है; उसे कभी सहेजा नहीं जाता।
+          का SHA-256 हैश (पता खुद नहीं) थोड़ी देर सर्वर की मेमोरी में रहता है; उसे कभी सहेजा नहीं जाता।
         </p>
       </section>
 

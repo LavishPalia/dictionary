@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { APP_NAME } from '@/lib/app-name';
+import { usageCountsNickname } from '@/lib/analytics';
+import { APP_NAME, APP_NAME_HI } from '@/lib/app-name';
 import { DELETION_CONTACT } from '@/lib/contact';
 import { playStoreLink } from '@/lib/play-store';
 import { currentSurface } from '@/lib/surface';
@@ -14,8 +15,12 @@ interface CreditsModalProps {
 export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) => {
   // The Play listing, for a browser reader on Android: worked out in the browser, never on the server.
   const [playStore, setPlayStore] = useState('');
+  // This device's usage-counts nickname (null: counting is off here; '': none made yet), read in the browser too.
+  const [nickname, setNickname] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (isOpen) setPlayStore(playStoreLink(navigator.userAgent, currentSurface()));
+    if (!isOpen) return;
+    setPlayStore(playStoreLink(navigator.userAgent, currentSurface()));
+    setNickname(usageCountsNickname());
   }, [isOpen]);
 
   useEffect(() => {
@@ -60,8 +65,16 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
           </section>
           <section id="usage-counts-notice" style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>
             <h3 style={{ margin: '0 0 5px', color: 'var(--crimson)', font: '18px var(--font-fell)' }}>Usage counts</h3>
-            <p style={{ margin: '0 0 7px', fontSize: '14px' }}>To see how the book is used, {APP_NAME} counts visits and actions anonymously with PostHog: a random number for this device, a made-up nickname, the screens you open, and how many words you save or review, never which words. It also notes the kind of browser and device you use (its screen size and time zone), the site that sent you, and how {APP_NAME} was opened. Your name is sent only if you tick “Share my name” on your bookplate. No email, IP address or search is recorded. Turn it off any time in ⋯ → Usage counts. To have your data deleted, write to <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span>. Read the full <a href="/privacy" style={{ color: 'var(--crimson)' }}>privacy policy</a>.</p>
-            <p lang="hi" style={{ margin: 0, fontSize: '14px' }}>{APP_NAME} बिना नाम के गिनता है कि किताब कैसे इस्तेमाल होती है: कितनी बार खोली गई और कितने शब्द सहेजे गए, पर कौन-से शब्द, यह कभी नहीं। साथ में यह भी कि आप किस तरह का ब्राउज़र और डिवाइस इस्तेमाल करते हैं (स्क्रीन का आकार, टाइम ज़ोन), किस साइट से आए, और {APP_NAME} कैसे खोला गया। आपका नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my name” पर टिक करें। इसे कभी भी ⋯ → Usage counts में बंद करें। अपना डेटा मिटवाने के लिए <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span> पर लिखें। पूरी जानकारी <a href="/privacy" style={{ color: 'var(--crimson)' }}>निजता नीति</a> में है।</p>
+            <p style={{ margin: '0 0 7px', fontSize: '14px' }}>To see how the book is used, {APP_NAME} counts visits and actions anonymously with PostHog: a random number for this device, a made-up nickname, the screens you open, and how many words you save or review, never which words. It also notes which browser and operating system you use, the kind of device, its screen size and time zone, the site that sent you, and how {APP_NAME} was opened. Your name is sent only if you tick “Share my name” on your bookplate. No email, IP address or search is recorded. Turn it off any time in ⋯ → Usage counts. To have your data deleted, write to <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span>.
+              {nickname === null && <> Usage counts are off on this device.</>}
+              {nickname === '' && <> This device has no usage-counts nickname yet.</>}
+              {nickname && <> This device’s usage-counts nickname is <b className="usage-nickname">{nickname}</b>. Include it when you write to have your usage counts deleted.</>}
+              {' '}Read the full <a href="/privacy" style={{ color: 'var(--crimson)' }}>privacy policy</a>.</p>
+            <p lang="hi" style={{ margin: 0, fontSize: '14px' }}>{APP_NAME_HI} बिना नाम के गिनता है कि किताब कैसे इस्तेमाल होती है: कितनी बार खोली गई और कितने शब्द सहेजे गए, पर कौन-से शब्द, यह कभी नहीं। साथ में यह भी दर्ज होता है कि आप कौन-सा ब्राउज़र और ऑपरेटिंग सिस्टम इस्तेमाल करते हैं, किस तरह का डिवाइस (उसकी स्क्रीन का आकार, टाइम ज़ोन), आप किस साइट से आए, और {APP_NAME_HI} कैसे खोला गया। आपका नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my name” पर टिक करें। इसे कभी भी ⋯ → Usage counts में बंद करें। अपना डेटा मिटवाने के लिए <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span> पर लिखें।
+              {nickname === null && <> इस डिवाइस पर Usage counts बंद है।</>}
+              {nickname === '' && <> इस डिवाइस का अभी कोई Usage counts उपनाम नहीं बना है।</>}
+              {nickname && <> इस डिवाइस का Usage counts उपनाम <b className="usage-nickname">{nickname}</b> है। Usage counts का डेटा मिटवाने के लिए लिखते समय इसे ज़रूर बताएँ।</>}
+              {' '}पूरी जानकारी <a href="/privacy" style={{ color: 'var(--crimson)' }}>निजता नीति</a> में है।</p>
           </section>
           <section style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>
             <h3 style={{ margin: '0 0 5px', color: 'var(--crimson)', font: '18px var(--font-fell)' }}>Editorial and review status</h3>
@@ -72,7 +85,7 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
             <section style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>
               <p style={{ margin: 0, fontSize: '14px' }}>
                 <a id="play-store-link" href={playStore} style={{ color: 'var(--crimson)' }}>
-                  Get {APP_NAME} on Google Play · <span lang="hi">{APP_NAME} को Google Play से पाएँ</span>
+                  Get {APP_NAME} on Google Play · <span lang="hi">{APP_NAME_HI} को Google Play से पाएँ</span>
                 </a>
               </p>
             </section>

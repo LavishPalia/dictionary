@@ -48,6 +48,17 @@ async function main() {
   check('/privacy: #on-device says uninstalling does not remove it by itself', /does not by itself/.test(sectionOf('on-device')));
   check('/privacy: usage counts name the browser and device details', /screen size/.test(sectionOf('usage-counts')) && /time zone/.test(sectionOf('usage-counts')));
   check('/privacy: the reports clause is scoped to reports', /stored with a report/.test(sectionOf('reports')));
+  // The Credits path a reader follows to find this device's usage-counts nickname.
+  const CREDITS_PATH = /⋯ → Sources &(amp;)? credits/;
+  check('/privacy: usage counts name the operating system too', /operating system/.test(sectionOf('usage-counts')));
+  check('/privacy: usage counts say where to find this device’s nickname', CREDITS_PATH.test(sectionOf('usage-counts')) && /nickname/.test(sectionOf('usage-counts')));
+  check('/privacy: no hash is called one-way (it is unsalted)', !/one-way|एक-तरफ़ा/.test(privacyHtml));
+  check('/privacy: the server section names the times and each game’s details', /last used/.test(sectionOf('server')) && /Professor Quill/.test(sectionOf('server')));
+  // What stays after a delete, and for how long (Play asks for both): the same part on both pages.
+  const STAYS = ['id="what-stays"', 'What stays', 'five and a half minutes', 'request logs', '30 days'];
+  check('/privacy: #delete says what stays, and for how long', STAYS.every((t) => sectionOf('delete').includes(t)), STAYS.filter((t) => !sectionOf('delete').includes(t)));
+  check('/privacy: #delete says where to find the nickname', CREDITS_PATH.test(sectionOf('delete')));
+  check('/privacy: a restored backup brings the record back on any device', /restored on any device/.test(sectionOf('delete')));
   check('/privacy has a title', /<title>[^<]*Privacy[^<]*<\/title>/i.test(privacyHtml));
   check('/privacy has a description', /<meta name="description" content="[^"]+"/.test(privacyHtml));
 
@@ -63,6 +74,8 @@ async function main() {
   check('/delete-data links to the full policy', delHtml.includes('href="/privacy"'));
   check('/delete-data names “Manage space”', delHtml.includes('Manage space'));
   check('/delete-data: no claim that clearing app data removes reading data', !WRONG_CLAIM.test(delHtml));
+  check('/delete-data says what stays, and for how long', STAYS.every((t) => delHtml.includes(t)), STAYS.filter((t) => !delHtml.includes(t)));
+  check('/delete-data says where to find the nickname', CREDITS_PATH.test(delHtml));
 
   // ── 2. In a browser ──
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -132,6 +145,9 @@ async function main() {
           for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/[\\u0900-\\u097F]/.test(n.textContent) && !n.parentElement.closest('[lang="hi"]')) bare.push(n.textContent.slice(0, 40));
           return bare; })()`);
         check(`${label}: all Devanagari text sits inside lang="hi"`, Array.isArray(hindi) && hindi.length === 0, hindi);
+        // The name in Hindi is पन्ना: no Latin "Panna" in the Hindi (the email address is lower case).
+        const latin = await evaluate(`[...document.querySelectorAll('main [lang="hi"]')].filter((el) => el.textContent.includes('Panna')).map((el) => el.textContent.slice(0, 60))`);
+        check(`${label}: the Hindi says पन्ना, never “Panna”`, Array.isArray(latin) && latin.length === 0, latin);
         for (const light of ['day', 'evening']) {
           await setLight(light);
           const violations = await axe();
@@ -166,7 +182,33 @@ async function main() {
     check('the Credits modal links to /privacy', Boolean(link), link);
     const notice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
     check('the Credits notice still gives the contact address', notice.includes(CONTACT), notice);
-    check('the Credits notice names the browser and device details', notice.includes('screen size and time zone') && notice.includes('टाइम ज़ोन'), notice);
+    check('the Credits notice names the browser and device details', notice.includes('browser and operating system') && notice.includes('screen size and time zone') && notice.includes('टाइम ज़ोन'), notice);
+    // A local build doesn't count, so there is no nickname to give.
+    check('Credits, counting off: the notice says so, and gives no nickname', notice.includes('Usage counts are off on this device') && !(await evaluate(`Boolean(document.querySelector('.usage-nickname'))`)), notice);
+    const creditsLatin = await evaluate(`[...document.querySelectorAll('[aria-labelledby="credits-title"] [lang="hi"]')].filter((el) => el.textContent.includes('Panna')).map((el) => el.textContent.slice(0, 60))`);
+    check('Credits: the Hindi says पन्ना, never “Panna”', Array.isArray(creditsLatin) && creditsLatin.length === 0, creditsLatin);
+
+    // ── 3b. Counting on: the notice gives this device's nickname, the one PostHog knows it by ──
+    // The browser tests' switch turns counting on for a local build; PostHog's own stored id is seeded, and /relay is
+    // blocked so nothing leaves. nicknameFor('0192f1d0-0000-7000-8000-000000000abc') is 'Blush Otter abc' (test:analytics).
+    await send('Network.enable');
+    await send('Network.setBlockedURLs', { urls: ['*/relay*'] });
+    await evaluate(`(() => { localStorage.setItem('panna_analytics_test', '1');
+      localStorage.setItem('ph_phc_panna_test_posthog', JSON.stringify({ distinct_id: '0192f1d0-0000-7000-8000-000000000abc' })); return true; })()`);
+    await send('Page.navigate', { url: `${BASE}/page/${CALM_PAGE}` });
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      if (await evaluate(`(() => { const el = document.querySelector('#menu-btn'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) break;
+    }
+    await sleep(500);
+    await click('#menu-btn'); await sleep(500);
+    await click('#open-credits-btn'); await sleep(600);
+    const nick = await evaluate(`[...document.querySelectorAll('.usage-nickname')].map((el) => el.textContent.trim())`);
+    const onNotice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
+    check('Credits, counting on: the notice shows this device’s nickname, in English and Hindi', Array.isArray(nick) && nick.length === 2 && nick.every((n) => n === 'Blush Otter abc'), nick);
+    check('…and asks for it with a deletion request', /Include it when you write/.test(onNotice) && !onNotice.includes('Usage counts are off'), onNotice);
+    await send('Network.setBlockedURLs', { urls: [] });
+    await evaluate(`(() => { for (const k of Object.keys(localStorage)) if (k === 'panna_analytics_test' || k.startsWith('ph_')) localStorage.removeItem(k); return true; })()`);
 
     // ── 4. The Credits modal's Google Play link: for a browser reader on Android, once the listing's address is set ──
     // (window.__pannaPlayStoreUrl stands in for src/lib/play-store.ts's PLAY_STORE_URL, empty until the app is live.)
@@ -197,7 +239,7 @@ async function main() {
     };
     let play = await playLink({ listing: LISTING, ua: ANDROID_UA });
     check('Credits, Android browser with a listing: the Google Play link shows', play.open && play.link?.href === LISTING && !play.link.target, play);
-    check('…in English and Hindi, the Hindi marked lang="hi"', play.link?.text.includes('Get Panna on Google Play') && play.link?.hindi === 'Panna को Google Play से पाएँ', play.link);
+    check('…in English and Hindi, the Hindi marked lang="hi"', play.link?.text.includes('Get Panna on Google Play') && play.link?.hindi === 'पन्ना को Google Play से पाएँ', play.link);
     play = await playLink({ ua: ANDROID_UA });
     check('Credits, Android browser, no listing yet: no link', play.open && play.link === null, play);
     play = await playLink({ listing: LISTING });
