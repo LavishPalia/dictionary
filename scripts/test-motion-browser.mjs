@@ -16,8 +16,8 @@ const guideOf = (page) => new Database('data/dictionary.db', { readonly: true })
 const [GUIDE, NEXT_GUIDE] = [guideOf(SPREAD), guideOf(NEXT_SPREAD)];
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9323;
-const BASE = 'http://localhost:3000';
+const PORT = 9323 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-motion-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;

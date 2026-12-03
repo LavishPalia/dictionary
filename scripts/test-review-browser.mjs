@@ -20,8 +20,8 @@ const CEREMONY = (() => {
 const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9327;
-const BASE = 'http://localhost:3000';
+const PORT = 9327 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-review-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;

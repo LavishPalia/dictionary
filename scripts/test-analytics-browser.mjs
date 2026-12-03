@@ -12,7 +12,7 @@ import Database from 'better-sqlite3';
 const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const BASE = 'http://localhost:3000';
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-analytics-edge-${process.pid}-${Date.now()}`);
 const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
 // The CSP as it stood before usage counts (next.config.mjs): /relay is same-origin, so nothing in it changes.

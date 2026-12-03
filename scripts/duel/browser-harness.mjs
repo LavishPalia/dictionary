@@ -4,8 +4,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9333;
-export const BASE = 'http://localhost:3000';
+const PORT = 9333 + Number(process.env.PANNA_CDP_OFFSET || 0);
+export const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
 const IST_MS = (5 * 60 + 30) * 60 * 1000;
 

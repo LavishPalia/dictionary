@@ -1,7 +1,7 @@
 // The desk scene on Today: the lamp (switching and aiming), Today's words, the open book, the intro film and
 // close-the-book, at desktop and phone sizes. Usage: npx tsx scripts/test-desk-browser.mts (needs the app on :3000)
 import Database from 'better-sqlite3';
-import { DESKTOP, PHONE, run, sleep } from './duel/browser-harness.mjs';
+import { BASE, DESKTOP, PHONE, run, sleep } from './duel/browser-harness.mjs';
 
 // The page Camel is on (page numbers change when the book grows).
 const CAMEL_PAGE = (new Database('data/dictionary.db', { readonly: true }).prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get() as { page_number: number }).page_number;
@@ -225,9 +225,9 @@ await run('Desk scene', async (t: any) => {
 
   // ── The open book ──
   {
-    const html = await (await fetch('http://localhost:3000/')).text();
+    const html = await (await fetch(`${BASE}/`)).text();
     check('book: the server page already holds the scene box and the strip (sizes reserved before paint)', html.includes('desk-scene-box') && html.includes('desk-strip'));
-    const page = await (await fetch(`http://localhost:3000/api/page/${CAMEL_PAGE}`)).json();
+    const page = await (await fetch(`${BASE}/api/page/${CAMEL_PAGE}`)).json();
     const left = page.column1.map((e: any) => e.headword), right = page.column2.map((e: any) => e.headword);
     await setSize(DESKTOP);
     await open('/', { ...QUIET, panna_settings: settings({ lighting: 'day' }) }, { panna_last_page: String(CAMEL_PAGE) });

@@ -24,8 +24,8 @@ for (const w of ['calm', 'sea', 'calmed', 'everyone', 'hope', 'hop', 'box', 'hop
 }
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9341;
-const BASE = 'http://localhost:3000';
+const PORT = 9341 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-offline-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;

@@ -7,8 +7,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9367;
-const BASE = 'http://localhost:3000';
+const PORT = 9367 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-evening-edge-${process.pid}-${Date.now()}`);
 const FILES = path.join(process.cwd(), 'scratch', `panna-evening-files-${process.pid}`);
 const THEME = { day: '#2b1d14', evening: '#120a06' };

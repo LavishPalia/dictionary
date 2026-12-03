@@ -14,8 +14,8 @@ const FAR_WORDS = new Database('data/dictionary.db', { readonly: true })
   .prepare('SELECT normalized, headword, meaning_hi FROM entries WHERE page_number >= (SELECT MAX(page_number) - 1 FROM entries) ORDER BY page_number DESC, normalized LIMIT 2').all();
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9363;
-const BASE = 'http://localhost:3000';
+const PORT = 9363 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-history-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
