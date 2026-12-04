@@ -122,11 +122,22 @@ class FrameMonitor {
   }
 }
 
-/** The Duel's rule for one turn: more than 8% of its frames over 20 ms. Fewer than 8 frames are too few to judge. */
+/** The Duel's rule for one turn, judged against the screen's own pace: a frame is slow only when it is over 20 ms AND over
+ *  1.5 times the turn's usual frame time, so a 50 Hz screen (20 ms frames) or a 30 Hz one (power saver) isn't slow just
+ *  for being what it is. More than 8% slow frames is a slow turn; fewer than 8 frames are too few to judge. */
 export function turnRanSlow(deltas: number[]): boolean {
   if (deltas.length < 8) return false;
-  return deltas.filter((d) => d > 20).length / deltas.length > 0.08;
+  const sorted = [...deltas].sort((x, y) => x - y);
+  // The pace is the median, but no slower than 30 Hz: frames that steadily crawl past that are slow, not the screen's rate.
+  const pace = Math.min(sorted[sorted.length >> 1], 34);
+  return deltas.filter((d) => d > 20 && d > pace * 1.5).length / deltas.length > 0.08;
 }
+
+/** Frames in the turn's first 100 ms are left out: font swaps, prefetch and layers drawing for the first time. */
+const WARM_UP_MS = 100;
+/** Slow turns it takes to put the session on the lite tier. */
+const SLOW_TURNS = 2;
+const SLOW_COUNT_KEY = 'panna_motion_slow';
 
 /** Puts the rest of this session (this tab, reloads included) on the lite tier. */
 export function goLite(): void {
@@ -135,19 +146,36 @@ export function goLite(): void {
   listeners.forEach((listener) => listener());
 }
 
+/** A turn ran slow: counted in the session; the second one puts it on the lite tier. */
+function noteSlowTurn(): void {
+  let count = 1;
+  try {
+    count = (Number(sessionStorage.getItem(SLOW_COUNT_KEY)) || 0) + 1;
+    sessionStorage.setItem(SLOW_COUNT_KEY, String(count));
+  } catch { /* no storage: this page counts for itself */ count = ++slowTurnsHere; }
+  if (count >= SLOW_TURNS) goLite();
+}
+let slowTurnsHere = 0;
+
 /**
  * Measures one page turn (a desktop flip, a riffle or a phone turn) from now: call what it returns as the turn ends. A
- * turn that ran slow puts the session on the lite tier. The first and last frames are left out: they carry the turn's
- * leaves mounting and the new page arriving, not the turn's motion.
+ * session whose turns run slow twice goes on the lite tier. Left out: the first 100 ms, the first and last frames (the
+ * leaves mounting, the new page arriving), and the whole turn if the tab was hidden at any point (it draws no frames).
  */
 export function watchTurn(): () => void {
   if (typeof requestAnimationFrame !== 'function' || isLite()) return () => {};
   const monitor = new FrameMonitor();
+  let hidden = document.visibilityState !== 'visible';
+  const onVisibility = () => { if (document.visibilityState !== 'visible') hidden = true; };
+  document.addEventListener('visibilitychange', onVisibility);
   monitor.start();
   return () => {
-    const deltas = monitor.stop();
-    // A tab hidden mid-turn draws no frames: its one long gap says nothing about this device.
-    if (document.visibilityState === 'visible' && turnRanSlow(deltas.slice(1, -1))) goLite();
+    const frames = monitor.stop();
+    document.removeEventListener('visibilitychange', onVisibility);
+    if (hidden || document.visibilityState !== 'visible') return;
+    let at = 0;
+    const kept = frames.filter((d) => (at += d) > WARM_UP_MS);
+    if (turnRanSlow(kept.slice(0, -1))) noteSlowTurn();
   };
 }
 

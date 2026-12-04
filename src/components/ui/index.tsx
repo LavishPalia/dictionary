@@ -52,7 +52,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   options: Array<{ value: T; label: ReactNode; id?: string }>;
   value: T;
   onChange: (value: T) => void;
-  /** Shown but not changeable (say why in the element `describedBy` names). */
+  /** Shown but not changeable: aria-disabled, so it stays focusable and the reason in the element `describedBy` names is announced. */
   disabled?: boolean;
   describedBy?: string;
 }) {
@@ -78,9 +78,9 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-            onKeyDown={(event) => onKeyDown(event, index)}
+            aria-disabled={disabled || undefined}
+            onClick={() => { if (!disabled) onChange(option.value); }}
+            onKeyDown={(event) => { if (!disabled) onKeyDown(event, index); }}
           >
             {option.label}
           </button>

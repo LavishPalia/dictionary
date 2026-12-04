@@ -42,8 +42,9 @@
 .desk-light-b { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; mix-blend-mode: multiply; opacity: 0; }
 /* the faint beam from the shade; above about .35 a screen beam washes out text, so it stays under the book too */
 .desk-beam { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; mix-blend-mode: screen; filter: blur(10px); opacity: 0; }
-/* The lite tier (a slow device): no beam (a blurred blend layer); the light falls back to A (DeskScene). */
-:where([data-motion-tier='lite']) .desk-beam { display: none; }
+/* The lite tier (a slow device): no beam (a blurred blend layer) and no soft-light warm pool; the light falls back to A
+   (DeskScene). The darkness (.desk-dark, a plain layer) stays: it is the Evening look itself. */
+:where([data-motion-tier='lite']) :is(.desk-beam, .desk-warm) { display: none; }
 html[data-light="evening"] .desk-daylight { opacity: 0; }
 html[data-light="evening"] .desk-dark, html[data-light="evening"] .desk-warm, html[data-light="evening"] .desk-light-b { opacity: 1; }
 html[data-light="evening"] .desk-beam { opacity: .32; }

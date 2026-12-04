@@ -499,6 +499,15 @@ await run('Phone page turn', async (t: any) => {
   await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#book-spread-container .entry-text').length > 0`, 20000);
   await sleep(1000);
   const LEAF = `document.querySelector('#book-spread-container [style*="rotateY"]')`;
+  // One slow turn is only counted: it takes two to set the tier.
+  await send('Emulation.setCPUThrottlingRate', { rate: 20 });
+  await evaluate(`document.querySelector('button[aria-label="Next spread"]').click(); true`);
+  await waitFor(`Boolean(${LEAF})`, 10000);
+  await waitFor(`!${LEAF}`, 20000);
+  await send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await sleep(300);
+  const once = await tier();
+  check('lite: one slow turn only counts; the session is not on the lite tier yet', once.attr === null && once.stored === null, once);
   await send('Emulation.setCPUThrottlingRate', { rate: 20 });
   await evaluate(`document.querySelector('button[aria-label="Next spread"]').click(); true`);
   await waitFor(`Boolean(${LEAF})`, 10000);
@@ -506,7 +515,7 @@ await run('Phone page turn', async (t: any) => {
   await send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await sleep(300);
   const slowed = await tier();
-  check('lite: a desktop flip slowed by CPU throttling puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
+  check('lite: a second desktop flip slowed by CPU throttling puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
   // On the lite tier a phone turn has no cast shadow, and Evening's light is A (no grain): also after a reload (head script)
   // in the same session, at phone size.
   await setSize(P412);
@@ -523,17 +532,20 @@ await run('Phone page turn', async (t: any) => {
     return out; })()`);
   check('lite: after a reload the tier holds; the phone turn draws no cast shadow', lite.tier === 'lite' && lite.cast && lite.display === 'none', lite);
   check('lite: the lamp drops its grain (light A, no spotlight filter)', lite.a > 0 && lite.b === 0, lite);
-  // A phone turn whose frames run slow (each made to take 30 ms) sets it too.
+  // Two phone turns whose frames run slow (each made to take 60 ms) set it too.
   await load(SHORT);
   check('lite: a new session starts without it', (await tier()).attr === null, await tier());
-  const busy = await evaluate(`(async () => { const t0 = performance.now();
-    const spin = () => { if (performance.now() - t0 > 4000) return; if (document.querySelector('.phone-turn-stage')) { const t = performance.now(); while (performance.now() - t < 30); }
+  const busyTurn = `(async () => { const t0 = performance.now();
+    const spin = () => { if (performance.now() - t0 > 4000) return; if (document.querySelector('.phone-turn-stage')) { const t = performance.now(); while (performance.now() - t < 60); }
       requestAnimationFrame(spin); };
     requestAnimationFrame(spin);
     document.querySelector('button[aria-label="Next page"]').click();
     await new Promise((r) => setTimeout(r, 100));
     for (let i = 0; i < 200 && document.querySelector('.phone-turn-stage'); i++) await new Promise((r) => setTimeout(r, 20));
-    await new Promise((r) => setTimeout(r, 200));
-    return { tier: document.documentElement.dataset.motionTier ?? null, h1: document.querySelector('#book-title').textContent }; })()`);
-  check('lite: a phone turn whose frames run slow sets it too', busy.tier === 'lite' && busy.h1 === `Page ${SHORT + 1}`, busy);
+    await new Promise((r) => setTimeout(r, 400));
+    return { tier: document.documentElement.dataset.motionTier ?? null, h1: document.querySelector('#book-title').textContent }; })()`;
+  const busy1 = await evaluate(busyTurn);
+  check('lite: one slow phone turn only counts', busy1.tier === null, busy1);
+  const busy = await evaluate(busyTurn);
+  check('lite: a phone turn whose frames run slow sets it too', busy.tier === 'lite' && busy.h1 === `Page ${SHORT + 2}`, busy);
 });
