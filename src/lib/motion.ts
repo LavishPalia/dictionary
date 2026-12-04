@@ -72,11 +72,12 @@ export function usePresence(open: boolean, exitTime: number, { ref, covers = fal
     const timer = window.setTimeout(end, liveExitMs(exitTime) + EXIT_SLACK_MS);
     const el = ref?.current;
     if (!el) return () => window.clearTimeout(timer);
-    // Over once nothing in it still plays (a loop inside never ends: the timer covers that). getAnimations() brings
-    // styles up to date first, so an exit that has not drawn its first frame yet is already counted.
+    // Over once no CSS animation in it still plays (a loop never ends, and transitions send no animationend: the timer
+    // covers those). getAnimations() brings styles up to date first, so an exit that has not drawn its first frame yet
+    // is already counted.
     const onEnd = () => {
-      const playing = el.getAnimations({ subtree: true })
-        .some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+      const playing = el.getAnimations({ subtree: true }).some((a) => 'animationName' in a && a.playState === 'running'
+        && a.effect?.getComputedTiming().iterations !== Infinity);
       if (!playing) end();
     };
     el.addEventListener('animationend', onEnd);

@@ -38,7 +38,7 @@ const PRESENCE_PROBE = buildSync({
       const ref = useRef(null);
       const presence = usePresence(open, exitTime, { ref: withRef ? ref : undefined, covers });
       log.push(presence);
-      return presence ? h('div', { ref, id: 'thing', className: cls ?? 'thing', 'data-state': presence }) : null;
+      return presence ? h('div', { ref, id: 'thing', className: cls ?? 'thing', 'data-state': presence }, h('i')) : null;
     }
     const root = createRoot(document.getElementById('probe-root'));
     window.__presence = { log, overlaysShown, whenOverlaysGone, render: (props) => flushSync(() => root.render(h(Thing, props))) };` },
@@ -110,7 +110,8 @@ async function main() {
     await send('Page.navigate', { url: 'about:blank' });
     await sleep(300);
     await evaluate(`document.body.innerHTML = '<div id="probe-root"></div>'; const st = document.createElement('style');
-      st.textContent = '.thing, .plain { width: 20px; height: 20px; } .thing[data-state="closing"] { animation: probe-out 100ms forwards; } @keyframes probe-out { to { opacity: 0; } }';
+      st.textContent = '.thing, .plain { width: 20px; height: 20px; } .thing[data-state="closing"] { animation: probe-out 100ms forwards; } @keyframes probe-out { to { opacity: 0; } }'
+        + ' .thing > i { display: block; width: 5px; height: 5px; transition: transform 400ms linear; } .thing[data-state="closing"] > i { transform: translateX(10px); }';
       document.head.appendChild(st); true`);
     await evaluate(`${PRESENCE_PROBE}; true`);
     // Renders it open, then closed: its state right after closing, the presences returned since, and how long until it went.
@@ -129,7 +130,8 @@ async function main() {
     const timed = await exitTook({ exitTime: 300 });
     check('C3: without a ref, the exit ends on its timer (300 ms plus two frames\' slack)', timed.state === 'closing' && timed.ms >= 300 && timed.ms < 700, timed);
     const ended = await exitTook({ exitTime: 300, withRef: true });
-    check('C3: with a ref, the exit ends when its animation does (100 ms here), well before the 300 ms cap', ended.state === 'closing' && ended.ms >= 90 && ended.ms < 250, ended);
+    check('C3: with a ref, the exit ends when its animation does (100 ms here), well before the 300 ms cap (a 400 ms transition inside does not hold it)',
+      ended.state === 'closing' && ended.ms >= 90 && ended.ms < 250, ended);
     const capped = await exitTook({ exitTime: 300, withRef: true, cls: 'plain' });
     check('C3: with a ref but no exit animation to end, the timer is the cap', capped.state === 'closing' && capped.ms >= 300 && capped.ms < 700, capped);
     const reopened = await evaluate(`(async () => { const p = window.__presence;
