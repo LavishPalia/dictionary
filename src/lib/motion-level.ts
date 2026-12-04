@@ -10,6 +10,7 @@
 //     CSS, Calm (and Off): :where([data-motion='calm'], [data-motion='off']) .thing { … }
 //     CSS, motion on:      :where(html:not([data-motion='off'])) .thing { … }   (was @media (prefers-reduced-motion: no-preference))
 //     JS: motionLevel(), prefersReducedMotion() (Off); hooks useMotionLevel(), useReducedMotion() in motion.ts.
+//     Under Off <html> also has the class motion-off, for motion.css's one global cut only.
 //   data-motion-tier="lite"  Set for the rest of the session once a page turn runs slow (watchTurn): paint-heavy extras go.
 //     CSS: :where([data-motion-tier='lite']) .thing { … }   JS: isLite(); hook useLite() in motion.ts.
 import { readSettings, SETTINGS_KEY as DUEL_SETTINGS_KEY } from '@/duel/settings';
@@ -22,6 +23,9 @@ export const MOTION_SCALE: Record<'slow' | 'realistic' | 'brisk' | 'instant', nu
 
 const SETTINGS_KEY = 'panna_settings';
 const LITE_KEY = 'panna_motion_lite';
+/** On <html> only while the level is Off, next to data-motion="off": motion.css keys its one global cut to it, so that
+ *  rule costs nothing at Full and Calm. Other rules use the attribute. */
+const OFF_CLASS = 'motion-off';
 const QUERY = '(prefers-reduced-motion: reduce)';
 
 /** The reader's Motion choice from a parsed panna_settings value (stored as `motion` only when not Full). */
@@ -71,7 +75,9 @@ function storedChoice(): MotionLevel {
 
 function sync(): void {
   const level = osReducesMotion() ? 'off' : (chosen ?? storedChoice());
-  document.documentElement.setAttribute('data-motion', level);
+  const html = document.documentElement;
+  html.setAttribute('data-motion', level);
+  html.classList.toggle(OFF_CLASS, level === 'off');
   listeners.forEach((listener) => listener());
 }
 
@@ -193,14 +199,15 @@ export function haptic(ms: number): void {
 }
 
 /**
- * Sets <html data-motion> (and data-motion-tier, and the Page-turn speed's --motion-scale) before first paint, by the
- * rules above, as a self-contained ES5 script for the document head. Storage blocked or settings broken: Full, scale 1.
+ * Sets <html data-motion> (and the motion-off class, data-motion-tier, and the Page-turn speed's --motion-scale) before
+ * first paint, by the rules above, as a self-contained ES5 script for the document head. Storage blocked or settings
+ * broken: Full, scale 1.
  */
 export const MOTION_PRE_PAINT = `(function(){
 var d=document.documentElement,s=null,c='full',r=false,k=1,m=${JSON.stringify(MOTION_SCALE)};
 try{s=JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)})||'null');}catch(e){}
 if(s&&typeof s==='object'){if(s.motion==='calm'||s.motion==='off')c=s.motion;if(typeof s.speed==='string'&&m.hasOwnProperty(s.speed))k=m[s.speed];}
 try{r=window.matchMedia(${JSON.stringify(QUERY)}).matches;}catch(e){}
-try{d.setAttribute('data-motion',r?'off':c);d.style.setProperty('--motion-scale',String(k));
+try{d.setAttribute('data-motion',r?'off':c);if(r||c==='off')d.classList.add(${JSON.stringify(OFF_CLASS)});d.style.setProperty('--motion-scale',String(k));
 if(sessionStorage.getItem(${JSON.stringify(LITE_KEY)}))d.setAttribute('data-motion-tier','lite');}catch(e){}
 })();`;

@@ -7,7 +7,8 @@
      :where(html:not([data-motion='off'])) …              Motion on (Full or Calm). Was …: no-preference.
      :where([data-motion='calm'], [data-motion='off']) …  Calm, and Off: decoration stops (shakes, pulsing loops, sheen).
      :where([data-motion-tier='lite']) …                  The lite tier: paint-heavy extras go (cast shadows, grain).
-   :where() adds no specificity, so each rule wins or loses exactly as it would without the switch. */
+   :where() adds no specificity, so each rule wins or loses exactly as it would without the switch. (html.motion-off
+   mirrors data-motion="off" for the one global cut below; other rules use the attribute.) */
 
 /* Used by older components (Bookmarks modal, margin notes, riffle banner); these were referenced but never defined. */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -99,10 +100,12 @@
 
 :where([data-motion='off']) .pencil-underlined { animation: none; }
 :where([data-motion='off']) .motion-stamp svg { animation: none; }
-/* Motion Off: everything else is cut to an instant, except the fades above. */
-:where([data-motion='off'], [data-motion='off'] *):not(.motion-fade),
-:where([data-motion='off'], [data-motion='off'] *)::before,
-:where([data-motion='off'], [data-motion='off'] *)::after {
+/* Motion Off: everything else is cut to an instant, except the fades above. This one rule reaches every element, so it
+   is keyed to the class html.motion-off, which <html> has only under Off (set with data-motion="off"): at Full and Calm
+   the browser's ancestor filter rules it out at once, and style recalcs pay nothing for it. */
+.motion-off, .motion-off :where(:not(.motion-fade)),
+.motion-off::before, .motion-off :where(*)::before,
+.motion-off::after, .motion-off :where(*)::after {
   animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
 }
 

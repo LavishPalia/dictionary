@@ -543,11 +543,11 @@ async function main() {
     // ── Motion levels (C4, C7): Full · Calm · Off in the menu; the device's setting always forces Off ──
     // The head script sets data-motion (and --motion-scale) before first paint: here is what <html> says as <body> arrives.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, mo) => { if (!document.body) return; mo.disconnect();
-      const h = document.documentElement; window.__atBody = { motion: h.getAttribute('data-motion'), scale: h.style.getPropertyValue('--motion-scale') }; })
+      const h = document.documentElement; window.__atBody = { motion: h.getAttribute('data-motion'), off: h.classList.contains('motion-off'), scale: h.style.getPropertyValue('--motion-scale') }; })
       .observe(document, { childList: true, subtree: true });` });
     const openMenu = async () => { await evaluate(`document.querySelector('#menu-btn').click(); true`); await sleep(250); };
     const motionRow = () => evaluate(`(() => { const g = document.querySelector('#reading-menu [role="radiogroup"][aria-label="Motion"]'); if (!g) return null;
-      return { attr: document.documentElement.dataset.motion, checked: g.querySelector('[aria-checked="true"]')?.textContent,
+      return { attr: document.documentElement.dataset.motion, off: document.documentElement.classList.contains('motion-off'), checked: g.querySelector('[aria-checked="true"]')?.textContent,
         options: [...g.querySelectorAll('[role="radio"]')].map((b) => b.textContent), disabled: [...g.querySelectorAll('[role="radio"]')].map((b) => b.getAttribute('aria-disabled') === 'true'),
         sub: document.querySelector('#motion-sub')?.textContent, describedBy: g.getAttribute('aria-describedby'),
         speedSub: document.querySelector('#reading-menu [aria-label="Page-turn speed"]').closest('.menu-row').querySelector('.menu-sub').textContent }; })()`);
@@ -586,8 +586,8 @@ async function main() {
     const atBodyForced = await evaluate('window.__atBody');
     await openMenu();
     const forced = await motionRow();
-    check('C4: the device\'s reduce-motion setting forces Off before first paint, over a stored Calm',
-      atBodyForced?.motion === 'off' && forced?.attr === 'off', { atBodyForced, forced });
+    check('C4: the device\'s reduce-motion setting forces Off before first paint, over a stored Calm (with the motion-off class the global cut keys to)',
+      atBodyForced?.motion === 'off' && atBodyForced.off && forced?.attr === 'off' && forced.off, { atBodyForced, forced });
     check('C4: …the Motion row (Full, Calm, Off) shows Off, its choices disabled, and says why',
       forced?.checked === 'Off' && JSON.stringify(forced.options) === '["Full","Calm","Off"]' && forced.disabled.every(Boolean)
         && forced.sub === 'Off: your device asks for less motion' && forced.describedBy === 'motion-sub'
@@ -596,7 +596,8 @@ async function main() {
     await sleep(200);
     await reduce(false);
     await sleep(200);
-    check('C4: when the device stops asking, the reader\'s Calm applies at once (no reload)', await evaluate(`document.documentElement.dataset.motion`) === 'calm');
+    check('C4: when the device stops asking, the reader\'s Calm applies at once (no reload), and the motion-off class goes',
+      await evaluate(`document.documentElement.dataset.motion === 'calm' && !document.documentElement.classList.contains('motion-off')`));
 
     // Full (no Motion stored): everything moves.
     await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
@@ -605,7 +606,7 @@ async function main() {
     await openMenu();
     const full = await motionRow();
     check('C4: with no Motion stored, motion is Full from before first paint; the row offers all three',
-      atBodyFresh?.motion === 'full' && atBodyFresh.scale === '1' && full?.attr === 'full' && full.checked === 'Full' && full.disabled.every((d) => !d)
+      atBodyFresh?.motion === 'full' && !atBodyFresh.off && atBodyFresh.scale === '1' && full?.attr === 'full' && !full.off && full.checked === 'Full' && full.disabled.every((d) => !d)
         && full.sub === 'Calm skips the flourishes' && full.speedSub === 'How long one page takes to turn', { atBodyFresh, full });
     await key('Escape');
     await sleep(200);
@@ -684,7 +685,7 @@ async function main() {
     await sleep(150);
     const offRow = await motionRow();
     check('C4: choosing Off: <html data-motion="off">, the row stays changeable, and Page-turn speed says pages turn instantly',
-      offRow?.attr === 'off' && offRow.checked === 'Off' && offRow.disabled.every((d) => !d) && offRow.speedSub === 'Motion is off, so pages turn instantly', offRow);
+      offRow?.attr === 'off' && offRow.off && offRow.checked === 'Off' && offRow.disabled.every((d) => !d) && offRow.speedSub === 'Motion is off, so pages turn instantly', offRow);
     await key('Escape');
     await sleep(200);
     await addPressButtons();
