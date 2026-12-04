@@ -18,6 +18,9 @@
 .lookup-panel[data-state='closing'] { pointer-events: none; animation: lookup-out calc(140ms * .7 * var(--motion-scale, 1)) var(--ease-in) forwards; }
 @keyframes lookup-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes lookup-out { to { opacity: 0; transform: translateY(-4px); } }
+/* Still waiting on the next results 300 ms after a keystroke (a slow connection): the old rows stay, dimmed like a
+   disabled control, and can't be chosen (a press lands on the panel itself, not on the book under it). */
+.lookup-panel[data-stale] > * { pointer-events: none; opacity: .55; transition: opacity var(--dur-quick) var(--ease-out); }
 
 .lookup-group {
   position: sticky; top: 0; z-index: 1; padding: 7px 14px 5px;

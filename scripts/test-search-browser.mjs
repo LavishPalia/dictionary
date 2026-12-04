@@ -155,6 +155,49 @@ async function main() {
       await type('zzzzqx');
       p = await panel();
       check(`${sizeName}: unknown word explains coverage and offers another way`, p?.text.includes('Try another spelling') && p.text.includes('common words') && p.options.length === 0, p?.text);
+
+      // A slow connection: the next results take 1.5 s. The old rows hold still (no fade out and back in), but only for
+      // 300 ms are they there to be chosen; then they dim and a press on one does nothing (nor reaches the book below).
+      await type('cam');
+      await evaluate(`(() => { const f = window.__realFetch = window.__realFetch || window.fetch;
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, ...a)) : f(u, ...a); return true; })()`);
+      const slow = await evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), input = document.querySelector('#lookup-input');
+        window.__look = () => { const p = document.querySelector('#lookup-panel'), o = p?.querySelector('.lookup-option');
+          return { state: p?.dataset.state ?? null, stale: p?.hasAttribute('data-stale') ?? false, events: o ? getComputedStyle(o).pointerEvents : null,
+            opacity: o ? +getComputedStyle(o.closest('#lookup-panel > *')).opacity : null }; };
+        window.__from = location.pathname;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'came'); input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(200); const early = window.__look();
+        await wait(300); const late = window.__look();
+        const o = document.querySelector('#lookup-panel .lookup-option').getBoundingClientRect();
+        return { early, late, x: o.left + o.width / 2, y: o.top + o.height / 2 };
+      })()`);
+      // A real press on the first (dimmed) row.
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: slow.x, y: slow.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: slow.x, y: slow.y, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: slow.x, y: slow.y, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(300);
+      Object.assign(slow, await evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const pressed = { path: location.pathname === window.__from, card: Boolean(document.querySelector('#word-sheet')), focus: document.activeElement?.id === 'lookup-input' };
+        for (let i = 0; i < 40 && document.querySelector('#lookup-panel[data-stale]'); i++) await wait(100);
+        await wait(200);
+        return { pressed, after: window.__look(), first: document.querySelector('#lookup-panel .lookup-hw')?.textContent };
+      })()`));
+      check(`${sizeName}: slow results: for the first 300 ms the old rows hold still and can be chosen`, slow.early.state === 'open' && !slow.early.stale && slow.early.events === 'auto' && slow.early.opacity === 1, slow);
+      check(`${sizeName}: slow results: after 300 ms the panel still holds still, its rows dimmed and out of reach`,
+        slow.late.state === 'open' && slow.late.stale && slow.late.events === 'none' && slow.late.opacity < 1, slow);
+      check(`${sizeName}: slow results: a press on a dimmed row does nothing (no word opens, the page stays) and the box keeps focus`,
+        slow.pressed.path && !slow.pressed.card && slow.pressed.focus, slow.pressed);
+      check(`${sizeName}: slow results: when they arrive, the rows are live again`, slow.after.state === 'open' && !slow.after.stale && slow.after.events === 'auto' && /^Came/.test(slow.first ?? ''), slow);
+      // A server error is answered like no connection, instead of leaving the last query's rows standing.
+      await evaluate(`(() => { const f = window.__realFetch;
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? Promise.resolve(new Response('oops', { status: 500 })) : f(u, ...a); return true; })()`);
+      await type('cameo');
+      p = await panel();
+      check(`${sizeName}: a search the server fails shows the "can't reach" card, not the old rows`, Boolean(await evaluate(`Boolean(document.querySelector('#lookup-panel #lookup-offline'))`)) && p?.options.length === 0, p?.text);
+      await evaluate(`window.fetch = window.__realFetch; true`);
     }
   } finally {
     if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }
