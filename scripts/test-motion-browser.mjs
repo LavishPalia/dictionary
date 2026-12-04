@@ -317,6 +317,30 @@ async function main() {
     check('S1: Escape fades the panel out (98 ms, ease-in): it stays a moment, closed and inert', fadingOut?.state === 'closing' && fadingOut.inert
       && fadingOut.expanded === 'false' && fadingOut.anim === 'lookup-out 0.098s cubic-bezier(0.4, 0, 1, 1)', fadingOut);
     check('S1: …then it is gone', await goneSoon('#lookup-panel'));
+    // Typing on: the panel holds still between keystrokes (no exit, no restarted fade-in), and a real close still exits.
+    await searchFor('came');
+    const typing = await evaluate(`(async () => {
+      const input = document.querySelector('#lookup-input');
+      const panel = document.querySelector('#lookup-panel');
+      const fadeIn = () => panel.getAnimations().find((a) => a.animationName === 'lookup-in');
+      const first = fadeIn(); let sawClosing = false, replaced = false, removed = false, maxLeft = 0;
+      const tick = () => { const p = document.querySelector('#lookup-panel'); if (p !== panel) removed = true; if (p && p.dataset.state === 'closing') sawClosing = true;
+        if (p) { const a = fadeIn(); if (a && a !== first) replaced = true; maxLeft = Math.max(maxLeft, 1 - +getComputedStyle(p).opacity); } };
+      const mo = new MutationObserver(tick); mo.observe(document.body, { childList: true, subtree: true, attributes: true });
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const text of ['camel', 'camels', 'camelsx']) {
+        set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true }));
+        const t0 = performance.now(); while (performance.now() - t0 < 220) { tick(); await new Promise((r) => requestAnimationFrame(r)); }
+      }
+      mo.disconnect();
+      return { sawClosing, replaced, removed, maxLeft, state: document.querySelector('#lookup-panel')?.dataset.state };
+    })()`);
+    check('S1: typing on, the panel stays open between keystrokes: no exit, no restarted fade-in, never see-through',
+      typing.state === 'open' && !typing.sawClosing && !typing.replaced && !typing.removed && typing.maxLeft === 0, typing);
+    await key('Escape');
+    const typedClose = await panelLook();
+    check('S1: …and a real close (Escape) still plays the exit', typedClose?.state === 'closing' && typedClose.anim.startsWith('lookup-out'), typedClose);
+    await goneSoon('#lookup-panel');
     await evaluate(`document.activeElement.blur(); true`);
 
     // Every duration keeps pace with the Page-turn speed.

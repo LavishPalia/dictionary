@@ -209,7 +209,12 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   }, [showRecent, recent, shownResults]);
 
   const panelOpen = isOpen && (showRecent || fresh);
-  const panelPresence = usePresence(panelOpen, exitMs(PANEL_IN_MS));
+  // Between a keystroke and its results the panel stays put, still showing the old results, so it doesn't fade out and back in.
+  // Only a real close (query cleared, Escape, blur, a choice) plays the exit.
+  const shownRef = useRef(false);
+  const panelHeld = panelOpen || (isOpen && trimmed !== '' && shownRef.current);
+  useEffect(() => { shownRef.current = panelHeld; }, [panelHeld]);
+  const panelPresence = usePresence(panelHeld, exitMs(PANEL_IN_MS));
   const active = panelOpen && options[selectedIndex] ? selectedIndex : -1;
 
   useEffect(() => {
@@ -250,7 +255,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       e.preventDefault();
       if (panelOpen && options[selectedIndex]) choose(options[selectedIndex]);
     } else if (e.key === 'Escape') {
-      if (panelOpen) setIsOpen(false);
+      if (panelHeld) setIsOpen(false);
       else if (query) setQuery('');
     }
   };
