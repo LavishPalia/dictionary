@@ -126,7 +126,6 @@ function SavedLabel({ count }: { count: number }) {
       Saved
       {count > 0 && (
         <>
-          {' '}
           {shown > 0 && <span className="app-count" aria-hidden="true" data-new={fill || undefined}>
             {digits.map((d, i) => (roll && was[i] !== d
               ? <span key={`${i}-${d}`} className="odo"><span className="odo-col"><span>{was[i] === ' ' ? ' ' : was[i]}</span><span>{d}</span></span></span>

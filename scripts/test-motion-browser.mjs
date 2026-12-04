@@ -229,18 +229,65 @@ async function main() {
       !hasVT || await evaluate('window.__vt === 1'), { hasVT, calls: await evaluate('window.__vt') });
     check('desktop: sheet title carries the shared transition name',
       await evaluate(`getComputedStyle(document.querySelector('#word-sheet-title')).viewTransitionName === 'word-headword'`));
+    // ── The Saved count (W3, W4, N3) ──
+    // Header: every child's box, so a save can be shown not to move any of them.
+    const headerBoxes = `[...document.querySelectorAll('.app-header > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10); })`;
+    const savedLook = `(() => { const b = document.querySelector('#open-bookmarks-btn'); const c = b.querySelector('.app-count');
+      return { count: c ? c.textContent : null, countHidden: c?.getAttribute('aria-hidden'), name: (() => { const k = b.cloneNode(true); k.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove()); return k.textContent.replace(/ +/g, ' ').trim(); })(),
+        filled: b.querySelector('.saved-star').hasAttribute('data-filled'),
+        fill: [...b.querySelector('.saved-star-fill').getAnimations()].map((a) => a.animationName + ' ' + a.effect.getTiming().duration + ' ' + getComputedStyle(b.querySelector('.saved-star-fill')).animationTimingFunction),
+        cols: [...b.querySelectorAll('.odo-col')].map((e) => e.textContent + ' ' + getComputedStyle(e).animationDuration + ' ' + getComputedStyle(e).animationTimingFunction) }; })()`;
+    // After Escape: how long until the Saved button shows a count, and what it shows then.
+    const countArrives = () => evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      return { after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) };
+    })()`);
+    const hdrBefore = await evaluate(headerBoxes);
+    const savedBefore = await evaluate(savedLook);
+    check('N3: with nothing saved the Saved button has no count and an empty star', savedBefore.count === null && !savedBefore.filled && savedBefore.name === 'Saved', savedBefore);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await sleep(100);
-    const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName) })`);
-    check('desktop: saving stamps the star and sends one flying to Saved', stamp.star && stamp.anims.includes('ink-stamp'), stamp);
-    // Its flight is 650 ms; on a busy machine the frames that end it come late, so wait for it (up to 5 s), not a set time.
-    check('desktop: the flying star cleans itself up', await evaluate(`(async () => {
-      const t0 = performance.now();
-      while (document.querySelector('.motion-flying-star') && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
-      return !document.querySelector('.motion-flying-star');
-    })()`));
+    const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName), count: document.querySelector('#open-bookmarks-btn .app-count')?.textContent ?? null })`);
+    check('W3: saving stamps the star, but none flies to Saved (it is under the panel), and the count has not ticked yet',
+      !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
+    await key('Escape');
+    const arrived = await countArrives();
+    check('W3: the count ticks once the panel is on its way out (after its 182 ms slide), and reads 1',
+      arrived.after >= 120 && arrived.look.count === '1', arrived);
+    check('N3: the first count stamps in, 220 ms, and the Saved star fills with ink over 250 ms, ease-out',
+      arrived.stamp?.includes('count-stamp') && arrived.look.fill.some((f) => f.startsWith('saved-fill 250 ') && /cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)/.test(f)) && arrived.look.filled, arrived);
+    check('N3: screen readers hear only the final number: the digits are hidden, the name reads "Saved 1 item"',
+      arrived.look.countHidden === 'true' && arrived.look.name === 'Saved 1 item', arrived.look);
+    await sleep(500);
+    const hdrAfter = await evaluate(headerBoxes);
+    check('W4: saving the first word moves nothing in the header (every box identical)',
+      JSON.stringify(hdrBefore) === JSON.stringify(hdrAfter), { hdrBefore, hdrAfter });
+    // A second word: the 1 rolls up to a 2 (only that digit moves).
+    const second = await evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => !e.textContent.startsWith('Camel') && e.style.cursor === 'pointer'); if (!p) return false; p.click(); return true; })()`);
+    await sleep(700);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await key('Escape');
+    const rolled = await evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#open-bookmarks-btn .odo-col') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      return ${savedLook};
+    })()`);
+    check('N3: the second save rolls the digit 1 → 2 over 220 ms, ease-out, and the star does not fill again',
+      second && rolled.cols.length === 1 && rolled.cols[0] === '12 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)' && rolled.fill.length === 0 && rolled.name === 'Saved 2 items', { second, rolled });
+    await sleep(500);
+    const settled = await evaluate(savedLook);
+    check('N3: once rolled, the count is the plain digit 2', settled.count === '2' && settled.cols.length === 0, settled);
+    check('W4: nor does the second save move the header', JSON.stringify(await evaluate(headerBoxes)) === JSON.stringify(hdrBefore));
+    // Put both back: unsave each (a drop is shown at once).
+    for (const w of [second && 'second', 'camel']) {
+      if (w === 'camel') { await clickEntry('Camel'); await sleep(700); } else { await evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => !e.textContent.startsWith('Camel') && e.style.cursor === 'pointer'); p?.click(); return true; })()`); await sleep(700); }
+      await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+      await key('Escape');
+      await sleep(400);
+    }
+    const emptied = await evaluate(savedLook);
+    check('N3: back to nothing saved, the count goes and the star empties', emptied.count === null && !emptied.filled, emptied);
     await sleep(300);
 
     // ── Coming and going: the word card slides in solid and back out (W1, W2, C3) ──
@@ -590,6 +637,18 @@ async function main() {
     const calmDeco = await decoration();
     check('Calm: the wrong-answer shake, the tour ring\'s pulse and the voice ring\'s pulse stop',
       JSON.stringify(calmDeco) === JSON.stringify({ shake: 'none', ring: 'none', voice: 'none' }), calmDeco);
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    const calmCount = await countArrives();
+    check('N3 Calm: the count still stamps in and the star still fills with ink', calmCount.look.count === '1' && calmCount.stamp?.includes('count-stamp') && calmCount.look.fill.some((f) => f.startsWith('saved-fill')), calmCount);
+    await sleep(400);
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await sleep(500);
     const calmRiffle = await riffle();
     check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
 
@@ -617,6 +676,9 @@ async function main() {
     await sleep(60);
     const offSave = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), buzz: window.__buzz })`);
     check('Off: Save neither sends a star nor ticks', !offSave.star && JSON.stringify(offSave.buzz) === '[]', offSave);
+    const offCount = await evaluate(savedLook);
+    check('N3 Off: the count and the filled star are there at once, even under the panel, with no roll or fill running',
+      offCount.count === '1' && offCount.filled && offCount.fill.length === 0 && offCount.cols.length === 0 && offCount.name === 'Saved 1 item', offCount);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await key('Escape');
     await goneSoon('#word-sheet');
@@ -641,19 +703,36 @@ async function main() {
       rising?.opacity === '1' && rising.y > 0 && rising.x === 0 && rising.anim === 'ui-sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)', rising);
     await sleep(500);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
-    const landing = await evaluate(`(async () => {
-      const tab = document.querySelector('#nav-saved-btn').getBoundingClientRect();
-      let last = null;
-      for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 50)); const s = document.querySelector('.motion-flying-star'); if (s) { const r = s.getBoundingClientRect(); last = [r.left + r.width / 2, r.top + r.height / 2]; } }
-      return { tab: [tab.left + tab.width / 2, tab.top + tab.height / 2], last };
+    // The sheet sits over the bottom bar too, so nothing flies there either; the tab's count ticks once the sheet is on its way out.
+    const noFlight = await evaluate(`(async () => {
+      let star = false;
+      for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 50)); if (document.querySelector('.motion-flying-star')) star = true; }
+      return { star, count: document.querySelector('#nav-saved-btn .app-count')?.textContent ?? null };
     })()`);
-    check('phone: the saved star lands on the Saved tab',
-      landing.last && Math.abs(landing.last[0] - landing.tab[0]) < 30 && Math.abs(landing.last[1] - landing.tab[1]) < 30, landing);
-    await evaluate(`document.querySelector('#save-word-btn').click(); localStorage.removeItem('panna_settings'); true`);
+    check('phone: the bottom sheet covers the Saved tab, so no star flies and the count waits', !noFlight.star && noFlight.count === null, noFlight);
+    await evaluate(`localStorage.removeItem('panna_settings'); true`);
     await key('Escape');
     const sinking = await evaluate(sheetLook);
     check('W2 phone: Escape drops the sheet back down (182 ms, ease-in), then it goes',
       sinking?.state === 'closing' && sinking.anim === 'ui-sheet-down 0.182s cubic-bezier(0.4, 0, 1, 1)' && await goneSoon('#word-sheet'), sinking);
+    const navCount = await evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#nav-saved-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      const b = document.querySelector('#nav-saved-btn'), c = b.querySelector('.app-count');
+      const k = b.cloneNode(true); k.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove());
+      return { after: Math.round(performance.now() - t0), count: c?.textContent, hidden: c?.getAttribute('aria-hidden'), name: k.textContent.replace(/ +/g, ' ').trim(),
+        filled: b.querySelector('.saved-star').hasAttribute('data-filled'), fill: b.querySelector('.saved-star-fill').getAnimations().map((a) => a.animationName + ' ' + a.effect.getTiming().duration) };
+    })()`);
+    check('N3 phone: the tab count ticks to 1 (the star fills over 250 ms), read as "Saved 1 item" with the digits hidden',
+      navCount.count === '1' && navCount.hidden === 'true' && navCount.name === 'Saved 1 item' && navCount.filled && navCount.fill.includes('saved-fill 250'), navCount);
+    await sleep(400);
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await sleep(500);
+    check('N3 phone: unsaved again, the count goes and the star empties',
+      await evaluate(`!document.querySelector('#nav-saved-btn .app-count') && !document.querySelector('#nav-saved-btn .saved-star').hasAttribute('data-filled')`));
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

@@ -9,12 +9,14 @@
 .app-wordmark-en { font: 15px var(--font-fell-sc); color: var(--desk-label); white-space: nowrap; }
 .app-search { flex: 1; min-width: 0; display: flex; justify-content: center; }
 /* The Saved count is a badge on the button, so saving the first word never widens it or moves the header (W4). */
-#open-bookmarks-btn { position: relative; }
+#open-bookmarks-btn, #open-review-btn { position: relative; }
 .app-count {
   position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--crimson); color: var(--badge-ink); font: 11px/1 var(--font-fell);
 }
+/* The Review count on the header sits the same way: the first save makes a word due, and the header must still not move. */
+.app-header .ui-badge { position: absolute; top: -6px; right: -6px; margin: 0; min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px; }
 /* The Saved star is outlined; the same star, solid, rises over it from the bottom (clip-path) once something is saved. */
 .saved-star { position: relative; display: inline-grid; place-items: center; }
 .saved-star > .ui-icon, .saved-star-fill > .ui-icon { grid-area: 1 / 1; }
