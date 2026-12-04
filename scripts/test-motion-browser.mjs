@@ -229,9 +229,10 @@ async function main() {
         && last.shadow !== 'none', arrows);
     check('the spread arrows transition named properties, not all', arrows.every((a) => a.transition === 'background-color, opacity'), arrows.map((a) => a.transition));
     const ribbon = await evaluate(`(async () => {
-      const btn = document.querySelector('#silk-ribbon'), silk = btn.firstElementChild, star = btn.lastElementChild;
+      const btn = document.querySelector('#silk-ribbon'), [silk, edges] = btn.children, star = btn.lastElementChild;
       const look = () => ({ box: btn.getBoundingClientRect().height, silk: Math.round(silk.getBoundingClientRect().height),
-        gap: Math.round(silk.getBoundingClientRect().bottom - star.getBoundingClientRect().bottom), star: getComputedStyle(star).visibility });
+        gap: Math.round(silk.getBoundingClientRect().bottom - star.getBoundingClientRect().bottom), star: getComputedStyle(star).visibility,
+        edge: Math.round(silk.getBoundingClientRect().bottom - edges.getBoundingClientRect().bottom) });
       const before = look();
       btn.click();
       await new Promise((r) => setTimeout(r, 60));
@@ -239,9 +240,13 @@ async function main() {
       await new Promise((r) => setTimeout(r, 700));
       const after = look();
       btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const lifting = look();
       await new Promise((r) => setTimeout(r, 700));
-      return { before, mid, after, back: look() };
+      return { before, mid, after, lifting, back: look() };
     })()`);
+    check('the gold edge lines stay 16 px short of the tip all through the drop and the lift',
+      [ribbon.before, ribbon.mid, ribbon.after, ribbon.lifting, ribbon.back].every((k) => k.edge === 16) && ribbon.lifting.silk > 96 && ribbon.lifting.silk < 360, ribbon);
     check('the ribbon lengthens by transform (no height animation), with the same 0.45 s drop',
       ribbon.before.silk === 96 && ribbon.mid.box === 360 && ribbon.mid.silk > 96 && ribbon.mid.silk < 360 && ribbon.mid.moving.join() === 'transform'
         && ribbon.mid.btnMoving.length === 0 && ribbon.after.silk === 360 && ribbon.back.silk === 96 && ribbon.back.box === 96, ribbon);

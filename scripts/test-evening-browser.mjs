@@ -341,7 +341,8 @@ async function main() {
           if (el.closest('script, style, noscript, [disabled], [aria-disabled="true"], .ui-visually-hidden')) continue;
           // Drawn over a ::before dot the walk cannot see (the A–Z rail's current letter, 5.1:1 on its brass dot).
           if (el.matches('.letter-rail-letter[data-current="true"]')) continue;
-          // Drawn on the silk, a sibling layer the walk cannot see either (the ribbon's star: checked on the silk below).
+          // Drawn on the silk, a sibling layer the walk cannot see either (the ribbon's star: checked on the silk below,
+          // on the phone and on the desktop spread).
           if (el.matches('.ribbon-star')) continue;
           const box = el.getBoundingClientRect();
           const s = getComputedStyle(el);
@@ -458,6 +459,9 @@ async function main() {
     check('desktop: a dog-ear, a margin note and the ribbon are on the spread', marks?.ear && marks.note && marks.ribbon === 'true', marks);
     const deskBright = await inPage(`return bright(['#book-spread-container'], 0.5);`);
     check('no bright book surface in Evening (spread, thumb tabs, dog-ear, ribbon, arrows)', deskBright?.length === 0, deskBright?.slice(0, 8));
+    const deskStarOnSilk = await inPage(`const silk = document.querySelector('#silk-ribbon > span');
+      return parseAll(getComputedStyle(silk).backgroundImage).flatMap((stop) => textOn([['ribbon star', '#silk-ribbon .ribbon-star']], stop));`);
+    check('desktop: the ribbon star passes 4.5:1 on every shade of the silk', deskStarOnSilk?.length === 3 && deskStarOnSilk.every((t) => t.ok), deskStarOnSilk);
     const deskText = await inPage(`return textOn(${JSON.stringify(ENTRY_TEXT)}, token('--parch-2'));`);
     check('desktop: entry text, Hindi and guide words pass 4.5:1 on the lamp paper', deskText?.every((t) => t.ok), deskText);
     const tabs = await inPage(`return [...document.querySelectorAll('.thumb-tab')].map((t) => { const s = getComputedStyle(t); return { l: t.textContent, r: +ratio(parseAll(s.color)[0], parseAll(s.backgroundColor)[0]).toFixed(2) }; }).filter((t) => t.r < 4.5);`);

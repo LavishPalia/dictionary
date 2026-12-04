@@ -64,20 +64,25 @@ export const SilkRibbon: React.FC<SilkRibbonProps> = ({
           transform: `scaleY(${length / LONG})`,
           transition: DROP,
         }}
-      >
-        {/* Golden embroidered edge border line: it stops 16px short of the tip at either length. */}
-        <span
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: '2px',
-            right: '2px',
-            bottom: `${(16 * LONG) / length}px`,
-            borderLeft: '1px solid rgba(201, 162, 74, 0.45)',
-            borderRight: '1px solid rgba(201, 162, 74, 0.45)',
-          }}
-        />
-      </span>
+      />
+
+      {/* Golden embroidered edge border line, always 16px short of the tip. Outside the silk and scaled on its own: its
+          length (length − 16) moves in step with the silk's on the same curve, so it keeps that gap all through the drop. */}
+      <span
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: '2px',
+          right: '2px',
+          height: `${LONG - 16}px`,
+          borderLeft: '1px solid rgba(201, 162, 74, 0.45)',
+          borderRight: '1px solid rgba(201, 162, 74, 0.45)',
+          transformOrigin: 'top',
+          transform: `scaleY(${(length - 16) / (LONG - 16)})`,
+          transition: DROP,
+        }}
+      />
 
       {/* Gold star seal when bookmarked: it rides down with the tip (outside the silk, so it isn't stretched).
           Hidden, it waits where the short ribbon's tip would put it. */}
