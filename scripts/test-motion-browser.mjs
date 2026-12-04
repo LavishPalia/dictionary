@@ -298,6 +298,27 @@ async function main() {
     check('N3: back to nothing saved, the count goes and the star empties', emptied.count === null && !emptied.filled, emptied);
     await sleep(300);
 
+    // A reload with words saved before: the count is simply there, nothing rolls, stamps or fills (only changes the
+    // reader makes now animate). Every CSS animation that starts from the first moment of the load is recorded.
+    const countAnims = ['odo-roll', 'count-stamp', 'saved-fill'];
+    const animWatch = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__anims = [];
+      document.addEventListener('animationstart', (e) => window.__anims.push(e.animationName), true);` })).identifier;
+    await evaluate(`localStorage.setItem('panna_saved_words', JSON.stringify(Array.from({ length: 12 }, (_, i) => ({ normalized: 'w' + i, headword: 'W' + i, saved_at: Date.now() })))); true`);
+    for (const [name, size, btn] of [['desktop', desktop, '#open-bookmarks-btn'], ['phone', phone, '#nav-saved-btn']]) {
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await sleep(800);
+      const reloaded = await evaluate(`(() => { const b = document.querySelector('${btn}'), c = b.querySelector('.app-count');
+        return { count: c?.textContent ?? null, filled: b.querySelector('.saved-star').hasAttribute('data-filled'), stamped: c?.hasAttribute('data-new') ?? false,
+          cols: b.querySelectorAll('.odo-col').length, anims: window.__anims.filter((a) => ${JSON.stringify(countAnims)}.includes(a)) }; })()`);
+      check(`N3 ${name}: reloaded with 12 words saved, the count reads 12 and the star is filled, with no roll, stamp or fill`,
+        reloaded.count === '12' && reloaded.filled && !reloaded.stamped && reloaded.cols === 0 && reloaded.anims.length === 0, reloaded);
+    }
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: animWatch });
+    await evaluate(`localStorage.removeItem('panna_saved_words'); true`);
+
+    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+
     // ── Coming and going: the word card slides in solid and back out (W1, W2, C3) ──
     const opening = await openCamelAt(60);
     check('W1: 60 ms into opening, the desktop word card is solid (opacity 1) and still sliding in from the right edge',
