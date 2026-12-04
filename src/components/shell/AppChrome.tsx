@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui';
-import { isCovered, liveExitMs, motionLevel, starLanding } from '@/lib/motion';
+import { DUR, isCovered, liveExitMs, motionLevel, starLanding } from '@/lib/motion';
 import { BookIcon, CardsIcon, MoreIcon, PlayIcon, StarIcon, SunIcon } from '@/components/ui/icons';
 
 // Top bar. Desktop: wordmark, search, Book, Today, Saved, Review, Play, ⋯. Phones: search and ⋯ only (Saved lives in the bottom bar).
@@ -60,7 +60,6 @@ export function AppHeader({ search, savedCount, savedReady, onOpenBook, onOpenTo
 // The Saved count is a badge on the button, so the first save never moves the header (W4). It changes after the star has
 // landed, or, when the button is hidden under a word panel, once that closes (W3), and rolls like an odometer (N3): only
 // the digits that change move. The star fills with ink the first time there is something saved.
-const ROLL_MS = 220;
 function SavedLabel({ count, loaded }: { count: number; loaded: boolean }) {
   const [shown, setShown] = useState(count);
   const [roll, setRoll] = useState<{ from: number; to: number } | null>(null);
@@ -121,10 +120,10 @@ function SavedLabel({ count, loaded }: { count: number; loaded: boolean }) {
     return () => { live = false; window.clearTimeout(timer); };
   }, [count, loaded]);
 
-  // The roll is over after its 220 ms; the plain number takes its place.
+  // The roll is over after its --dur-base (220 ms); the plain number takes its place.
   useEffect(() => {
     if (!roll) return;
-    const t = window.setTimeout(() => setRoll(null), liveExitMs(ROLL_MS) + 80);
+    const t = window.setTimeout(() => setRoll(null), liveExitMs(DUR.base) + 80);
     return () => window.clearTimeout(t);
   }, [roll]);
   useEffect(() => {
