@@ -42,6 +42,16 @@
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
+/* The Saved count (N3): only the digits that change roll, the old one sliding up and out and the new one in from below;
+   the Saved star fills with ink from the bottom; a first count stamps in. Calm keeps all three (they explain a change);
+   under Off the number and the star simply change (the global rule cuts these to 0.01 ms). */
+.odo-col { animation: odo-roll calc(var(--dur-base)) var(--ease-out) forwards; }
+@keyframes odo-roll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.saved-star[data-fill='in'] .saved-star-fill { animation: saved-fill calc(250ms * var(--motion-scale, 1)) var(--ease-out); }
+@keyframes saved-fill { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+.app-count[data-new] { animation: count-stamp var(--dur-base) var(--ease-stamp); }
+@keyframes count-stamp { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+
 /* Press feedback: every control answers a tap. It shrinks a little and darkens; a filled primary button sinks into its
    raised edge instead, like the Duel's buttons. In at --dur-press, back out at --dur-quick. Disabled controls stay
    still, and Android's grey tap flash is turned off. (:where keeps these rules easy for a component to override.) */

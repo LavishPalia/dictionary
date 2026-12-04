@@ -102,13 +102,33 @@ export function visibleElement(selector: string, test: (el: HTMLElement) => bool
 }
 
 /**
+ * Something other than the dimming scrim sits over `el`'s centre (on desktop the 460 px word panel hides the header's
+ * Saved button), so nothing done to `el` can be seen.
+ */
+export function isCovered(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return true;
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  if (!hit || el.contains(hit)) return false;
+  return !hit.classList.contains('ui-scrim'); // the scrim only dims what is under it
+}
+
+// The flight in progress, if any: the Saved count waits for the star to land before it ticks (N3).
+let landing: Promise<void> | null = null;
+/** Resolves when the star flying to Saved lands; null when none is in flight. */
+export function starLanding(): Promise<void> | null {
+  return landing;
+}
+
+/**
  * A small star flies from `from` to the Saved button that is on screen (header on desktop, bottom bar on phones),
- * so the reader sees where saved words go. Decoration: only at Full motion, and only when there is somewhere to fly to.
+ * so the reader sees where saved words go. Decoration: only at Full motion, and only when there is somewhere to fly to
+ * and the button is not hidden under a panel (then the count ticks when the panel closes instead).
  */
 export function flyToSaved(from: HTMLElement): void {
   if (motionLevel() !== 'full') return;
   const target = visibleElement('#nav-saved-btn') ?? visibleElement('#open-bookmarks-btn');
-  if (!target || typeof document.body.animate !== 'function') return;
+  if (!target || typeof document.body.animate !== 'function' || isCovered(target)) return;
   const a = from.getBoundingClientRect();
   const b = target.getBoundingClientRect();
   const star = document.createElement('div');
@@ -119,14 +139,15 @@ export function flyToSaved(from: HTMLElement): void {
   const [x0, y0] = [a.left + a.width / 2 - 12, a.top + a.height / 2 - 12];
   const [x1, y1] = [b.left + b.width / 2 - 12, b.top + b.height / 2 - 12];
   const lift = Math.min(y0, y1) - 60;
-  star.animate([
+  const flight = star.animate([
     { transform: `translate(${x0}px, ${y0}px) scale(1)`, opacity: 1 },
     { transform: `translate(${(x0 + x1) / 2}px, ${lift}px) scale(1.3)`, opacity: 1, offset: 0.45 },
     { transform: `translate(${x1}px, ${y1}px) scale(0.5)`, opacity: 0.2 },
-  ], { duration: 650, easing: 'cubic-bezier(.4, 0, .2, 1)' }).finished
-    .catch(() => undefined)
-    .then(() => {
-      star.remove();
-      target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-    });
+  ], { duration: 650, easing: 'cubic-bezier(.4, 0, .2, 1)' }).finished.catch(() => undefined);
+  const mine: Promise<void> = flight.then(() => {
+    star.remove();
+    target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
+  });
+  landing = mine;
+  void mine.then(() => { if (landing === mine) landing = null; });
 }
