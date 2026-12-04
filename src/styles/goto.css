@@ -99,6 +99,4 @@
 .letter-bubble-letter { font: 38px/1 var(--font-fell); }
 .letter-bubble-page { margin-top: 4px; font: 12px var(--font-fell-sc); letter-spacing: 0.04em; opacity: 0.9; white-space: nowrap; }
 @keyframes letter-bubble-in { from { opacity: 0; scale: 0.85; } }
-@media (prefers-reduced-motion: reduce) {
-  .letter-bubble { transition: none; animation: none; }
-}
+:where([data-motion='off']) .letter-bubble { transition: none; animation: none; }

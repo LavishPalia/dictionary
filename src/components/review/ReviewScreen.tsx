@@ -1,6 +1,7 @@
 'use client';
 
 import { track } from '@/lib/analytics';
+import { haptic } from '@/lib/motion';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuizCard } from '@/lib/book-data';
 import { describePos } from '@/lib/pos';
@@ -140,6 +141,7 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
   const choose = useCallback((option: Option) => {
     if (!question || answered) return;
     setChosen(option.key);
+    if (option.correct) haptic(12);
     const key = question.card.entry.normalized;
     if (!question.retry) {
       setFirstTry((prev) => ({ ...prev, [key]: option.correct }));

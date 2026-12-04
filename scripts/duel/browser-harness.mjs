@@ -130,11 +130,12 @@ export async function run(name, body, { serviceWorker = false } = {}) {
       },
       setSize: (s) => send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile }),
       reduceMotion: (on) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : '' }] }),
-      /** Opens a path with exactly this storage (values are JSON-encoded; `raw` ones are stored as they are). */
+      /** Opens a path with exactly this storage (values are JSON-encoded; `raw` ones are stored as they are). The tab's
+       *  session storage is emptied too (a fresh session: e.g. no lite tier carried over from an earlier load). */
       open: async (url, store = {}, raw = {}) => {
         await send('Page.navigate', { url: `${BASE}/icon.svg` });
         await waitFor(`location.pathname === '/icon.svg' && document.readyState === 'complete'`);
-        await evaluate(`localStorage.clear(); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join(' ')}
+        await evaluate(`localStorage.clear(); sessionStorage.clear(); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join(' ')}
           ${Object.entries(raw).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(' ')} true`);
         await send('Page.navigate', { url: `${BASE}${url}` });
       },

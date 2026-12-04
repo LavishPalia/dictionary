@@ -84,7 +84,7 @@
 .review-blank { letter-spacing: 0.04em; }
 .review-sentence-hi { margin: 8px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-soft, var(--ink)); }
 
-@media (prefers-reduced-motion: reduce) {
-  /* No turning or folding, and the tick is simply there (the shared rule shortens durations but not delays). */
-  .review-card--turn, .review-feedback, .review-tick path { animation: none; }
-}
+/* Motion Off: no turning or folding, and the tick is simply there (the shared rule shortens durations but not delays). */
+:where([data-motion='off']) .review-card--turn, :where([data-motion='off']) .review-feedback, :where([data-motion='off']) .review-tick path { animation: none; }
+/* Calm: a wrong answer turns red without the shake. */
+:where([data-motion='calm'], [data-motion='off']) .review-option--wrong { animation: none; }

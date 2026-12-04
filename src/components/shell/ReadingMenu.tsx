@@ -4,6 +4,7 @@ import { Segmented, Sheet, Switch } from '@/components/ui';
 import { BookIcon, ChevronIcon, CompassIcon, DiceIcon } from '@/components/ui/icons';
 import type { Lighting } from '@/lib/lighting';
 import type { Bookplate } from '@/lib/bookplate';
+import type { MotionLevel } from '@/lib/motion';
 import { MiniPlate } from '@/components/bookplate/Bookplate';
 
 export type PageTurnSpeed = 'slow' | 'realistic' | 'brisk' | 'instant';
@@ -14,8 +15,13 @@ interface ReadingMenuProps {
   lighting: Lighting;
   onLightingChange: (lighting: Lighting) => void;
   speed: PageTurnSpeed;
+  /** Motion is Off (the reader's choice or the device's). */
   reducedMotion: boolean;
   onSpeedChange: (speed: PageTurnSpeed) => void;
+  /** The reader's Motion choice, and whether the device's "reduce motion" setting forces Off over it. */
+  motion: MotionLevel;
+  motionForced: boolean;
+  onMotionChange: (motion: MotionLevel) => void;
   soundsOn: boolean;
   onSoundsChange: (on: boolean) => void;
   busy: boolean;
@@ -94,11 +100,22 @@ export function ReadingMenu(props: ReadingMenuProps) {
         <div>
           <div className="menu-title">Page-turn speed</div>
           <div className="menu-sub">
-            {props.reducedMotion ? 'Your device asks for less motion, so pages turn instantly' : 'How long one page takes to turn'}
+            {props.motionForced ? 'Your device asks for less motion, so pages turn instantly'
+              : props.reducedMotion ? 'Motion is off, so pages turn instantly' : 'How long one page takes to turn'}
           </div>
         </div>
         <Segmented label="Page-turn speed" value={props.speed} onChange={props.onSpeedChange}
           options={[{ value: 'slow', label: 'Slow' }, { value: 'realistic', label: 'Normal' }, { value: 'brisk', label: 'Fast' }, { value: 'instant', label: 'Instant' }]} />
+      </div>
+      {/* Like Usage counts: while the device asks for less motion, Off shows and can't be changed. */}
+      <div className="menu-row">
+        <div>
+          <div className="menu-title">Motion</div>
+          <div className="menu-sub" id="motion-sub">{props.motionForced ? 'Off: your device asks for less motion' : 'Calm skips the flourishes'}</div>
+        </div>
+        <Segmented label="Motion" value={props.motionForced ? 'off' : props.motion} onChange={props.onMotionChange}
+          disabled={props.motionForced} describedBy="motion-sub"
+          options={[{ value: 'full', label: 'Full', id: 'motion-full' }, { value: 'calm', label: 'Calm', id: 'motion-calm' }, { value: 'off', label: 'Off', id: 'motion-off' }]} />
       </div>
       <label className="menu-row" htmlFor="sounds-switch">
         <div>

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { DictionaryEntry, RelatedWord } from '@/lib/types';
 import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
-import { flyToSaved } from '@/lib/motion';
+import { flyToSaved, haptic } from '@/lib/motion';
 import { SpeechLang, speechUnavailableReason, useSpeechVoices } from '@/lib/speech';
 import { Button, Chip, IconButton, Sheet } from '@/components/ui';
 import { CloseIcon, MicIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
@@ -216,7 +216,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
           aria-pressed={isBookmarked}
           className={isBookmarked && justSaved ? 'motion-stamp' : undefined}
           onClick={(event) => {
-            if (!isBookmarked) { setJustSaved(true); flyToSaved(event.currentTarget); }
+            if (!isBookmarked) { setJustSaved(true); flyToSaved(event.currentTarget); haptic(10); }
             onToggleBookmark(entry);
           }}
           style={{ flex: 1 }}

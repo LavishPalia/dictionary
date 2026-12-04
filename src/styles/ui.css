@@ -103,6 +103,8 @@
   font: 13px var(--font-fell-sc); cursor: pointer;
 }
 .ui-seg button[aria-checked='true'] { background: var(--binding); color: var(--on-binding); }
+.ui-seg--disabled { opacity: .55; }
+.ui-seg--disabled button { cursor: not-allowed; }
 
 .ui-switch {
   position: relative; flex: none; width: 46px; height: 28px; border-radius: 14px; border: 0; padding: 0;
@@ -149,9 +151,7 @@
 @keyframes ui-sheet-down { to { transform: translateY(100%); } }
 @keyframes ui-sheet-rise { from { transform: translateY(calc(50vh + 50%)); } }
 @keyframes ui-sheet-drop { to { transform: translateY(calc(50vh + 50%)); } }
-@media (prefers-reduced-motion: reduce) {
-  .ui-btn, .ui-switch, .ui-switch::after { transition: none; }
-}
+:where([data-motion='off']) .ui-btn, :where([data-motion='off']) .ui-switch, :where([data-motion='off']) .ui-switch::after { transition: none; }
 
 .ui-sheet-title { margin: 0 0 var(--space-3); font: 22px var(--font-fell); color: var(--ink); }
 .ui-visually-hidden {

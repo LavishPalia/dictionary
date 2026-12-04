@@ -1,5 +1,5 @@
-// Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, and the
-// reduce-motion setting, at desktop and phone sizes.
+// Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, the reduce-motion
+// setting, and the Motion levels (Full, Calm, Off) with their ticks, at desktop and phone sizes.
 // Usage: node scripts/test-motion-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -189,8 +189,10 @@ async function main() {
     // ── Desktop, normal motion ──────────────────────────────
     await reduce(false);
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
-    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.removeItem('panna_settings'); true`);
-    check('desktop: page 16 reloads with no saved state', await open(`/page/${CAMEL_PAGE}`, desktop));
+    // Day lighting, pinned: Auto follows the clock, and after 7 pm Evening's spotlight (light B) is so slow to draw in headless
+    // Edge that the timing checks below can't be met.
+    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    check('desktop: page 16 reloads with no saved state (only Day lighting)', await open(`/page/${CAMEL_PAGE}`, desktop));
 
     // ── Motion tokens and press feedback ──
     const normal = await tokens();
@@ -228,8 +230,12 @@ async function main() {
     await sleep(100);
     const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName) })`);
     check('desktop: saving stamps the star and sends one flying to Saved', stamp.star && stamp.anims.includes('ink-stamp'), stamp);
-    await sleep(900);
-    check('desktop: the flying star cleans itself up', await evaluate(`!document.querySelector('.motion-flying-star')`));
+    // Its flight is 650 ms; on a busy machine the frames that end it come late, so wait for it (up to 5 s), not a set time.
+    check('desktop: the flying star cleans itself up', await evaluate(`(async () => {
+      const t0 = performance.now();
+      while (document.querySelector('.motion-flying-star') && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
+      return !document.querySelector('.motion-flying-star');
+    })()`));
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await key('Escape');
     await sleep(300);
@@ -481,6 +487,146 @@ async function main() {
     await sleep(150);
     check('reduce motion: the cover opens without the swing',
       await evaluate(`Boolean(document.querySelector('#book-spread-container')) && !document.querySelector('#cover-cinematic-container')`));
+
+    // ── Motion levels (C4, C7): Full · Calm · Off in the menu; the device's setting always forces Off ──
+    // The head script sets data-motion (and --motion-scale) before first paint: here is what <html> says as <body> arrives.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, mo) => { if (!document.body) return; mo.disconnect();
+      const h = document.documentElement; window.__atBody = { motion: h.getAttribute('data-motion'), scale: h.style.getPropertyValue('--motion-scale') }; })
+      .observe(document, { childList: true, subtree: true });` });
+    const openMenu = async () => { await evaluate(`document.querySelector('#menu-btn').click(); true`); await sleep(250); };
+    const motionRow = () => evaluate(`(() => { const g = document.querySelector('#reading-menu [role="radiogroup"][aria-label="Motion"]'); if (!g) return null;
+      return { attr: document.documentElement.dataset.motion, checked: g.querySelector('[aria-checked="true"]')?.textContent,
+        options: [...g.querySelectorAll('[role="radio"]')].map((b) => b.textContent), disabled: [...g.querySelectorAll('[role="radio"]')].map((b) => b.disabled),
+        sub: document.querySelector('#motion-sub')?.textContent, describedBy: g.getAttribute('aria-describedby'),
+        speedSub: document.querySelector('#reading-menu [aria-label="Page-turn speed"]').closest('.menu-row').querySelector('.menu-sub').textContent }; })()`);
+    // Every vibration the page asks for (C7).
+    const stubVibrate = () => evaluate(`window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true`);
+    // Decoration, as the page styles it: Review's wrong-answer shake, the tour ring and the voice ring.
+    const decoration = () => evaluate(`(() => { document.body.insertAdjacentHTML('beforeend', '<div id="t-deco"><button class="review-option review-option--wrong">x</button>'
+        + '<div class="tour-ring"></div><div class="voice-orb voice-orb--listening"><span class="voice-ring"></span></div></div>');
+      const d = document.querySelector('#t-deco'), name = (s) => getComputedStyle(d.querySelector(s)).animationName;
+      const out = { shake: name('.review-option--wrong'), ring: name('.tour-ring'), voice: name('.voice-ring') }; d.remove(); return out; })()`);
+    // A jump to A (from C) riffles: the most ghost leaves and turning leaves seen, and whether the page changed.
+    const riffle = () => evaluate(`(async () => { const from = location.pathname;
+      document.querySelector('[aria-label^="Letter A,"]').click();
+      let ghosts = 0, leaves = 0;
+      for (let i = 0; i < 24; i++) { await new Promise((r) => setTimeout(r, 25)); ghosts = Math.max(ghosts, document.querySelectorAll('.page-inset--back').length);
+        leaves = Math.max(leaves, document.querySelectorAll('#book-spread-container [style*="rotateY"]').length); }
+      for (let i = 0; i < 160 && document.querySelector('#book-spread-container [style*="rotateY"]'); i++) await new Promise((r) => setTimeout(r, 25));
+      return { ghosts, leaves, moved: location.pathname !== from }; })()`);
+
+    // Still under the device's reduce-motion setting: a stored Calm shows as Off, and can't be changed.
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', motion: 'calm' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyForced = await evaluate('window.__atBody');
+    await openMenu();
+    const forced = await motionRow();
+    check('C4: the device\'s reduce-motion setting forces Off before first paint, over a stored Calm',
+      atBodyForced?.motion === 'off' && forced?.attr === 'off', { atBodyForced, forced });
+    check('C4: …the Motion row (Full, Calm, Off) shows Off, its choices disabled, and says why',
+      forced?.checked === 'Off' && JSON.stringify(forced.options) === '["Full","Calm","Off"]' && forced.disabled.every(Boolean)
+        && forced.sub === 'Off: your device asks for less motion' && forced.describedBy === 'motion-sub'
+        && forced.speedSub === 'Your device asks for less motion, so pages turn instantly', forced);
+    await key('Escape');
+    await sleep(200);
+    await reduce(false);
+    await sleep(200);
+    check('C4: when the device stops asking, the reader\'s Calm applies at once (no reload)', await evaluate(`document.documentElement.dataset.motion`) === 'calm');
+
+    // Full (no Motion stored): everything moves.
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyFresh = await evaluate('window.__atBody');
+    await openMenu();
+    const full = await motionRow();
+    check('C4: with no Motion stored, motion is Full from before first paint; the row offers all three',
+      atBodyFresh?.motion === 'full' && atBodyFresh.scale === '1' && full?.attr === 'full' && full.checked === 'Full' && full.disabled.every((d) => !d)
+        && full.sub === 'Calm skips the flourishes' && full.speedSub === 'How long one page takes to turn', { atBodyFresh, full });
+    await key('Escape');
+    await sleep(200);
+    const fullDeco = await decoration();
+    check('Full: the wrong-answer shake, the tour ring and the voice ring all move',
+      JSON.stringify(fullDeco) === JSON.stringify({ shake: 'review-shake', ring: 'tour-ring', voice: 'voice-pulse' }), fullDeco);
+    const fullRiffle = await riffle();
+    check('Full: a long jump riffles with ghost leaves', fullRiffle.ghosts > 0 && fullRiffle.moved, fullRiffle);
+
+    // Choosing Calm: on <html>, saved, and back before first paint after a reload (with a Slow reader's scale).
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    await openMenu();
+    await evaluate(`document.querySelector('#motion-calm').click(); [...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Slow').click(); true`);
+    await sleep(150);
+    const chose = await evaluate(`({ attr: document.documentElement.dataset.motion, stored: JSON.parse(localStorage.getItem('panna_settings')) })`);
+    check('C4: choosing Calm sets <html data-motion="calm"> and saves it in panna_settings', chose.attr === 'calm' && chose.stored?.motion === 'calm', chose);
+    await key('Escape');
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyCalm = await evaluate('window.__atBody');
+    await openMenu();
+    const calmRow = await motionRow();
+    check('C4: Calm survives a reload, set before first paint, with a Slow reader\'s --motion-scale (1.3) from the start',
+      atBodyCalm?.motion === 'calm' && atBodyCalm.scale === '1.3' && calmRow?.attr === 'calm' && calmRow.checked === 'Calm', { atBodyCalm, calmRow });
+    await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Normal').click(); true`);
+    await key('Escape');
+    await sleep(200);
+
+    // Calm: the save stamp, without the flying star; decoration stops; a riffle turns one leaf.
+    await stubVibrate();
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(100);
+    const calmSave = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName), buzz: window.__buzz })`);
+    check('Calm: saving stamps the star in ink, but none flies to Saved', !calmSave.star && calmSave.anims.includes('ink-stamp'), calmSave);
+    check('C7: Save gives one 10 ms tick', JSON.stringify(calmSave.buzz) === '[10]', calmSave);
+    await evaluate(`document.querySelector('#save-word-btn').click(); window.__buzz = []; localStorage.setItem('panna_duel_settings', JSON.stringify({ sound: true, vibration: false })); true`);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(50);
+    check('C7: with the Duel\'s Vibration switch off, Save gives no tick', JSON.stringify(await evaluate('window.__buzz')) === '[]', await evaluate('window.__buzz'));
+    await evaluate(`document.querySelector('#save-word-btn').click(); localStorage.removeItem('panna_duel_settings'); true`);
+    await key('Escape');
+    await sleep(300);
+    const calmDeco = await decoration();
+    check('Calm: the wrong-answer shake, the tour ring\'s pulse and the voice ring\'s pulse stop',
+      JSON.stringify(calmDeco) === JSON.stringify({ shake: 'none', ring: 'none', voice: 'none' }), calmDeco);
+    const calmRiffle = await riffle();
+    check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
+
+    // Off, chosen by the reader (the device doesn't ask): the reduce-motion behaviour, and no ticks.
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    await openMenu();
+    await evaluate(`document.querySelector('#motion-off').click(); true`);
+    await sleep(150);
+    const offRow = await motionRow();
+    check('C4: choosing Off: <html data-motion="off">, the row stays changeable, and Page-turn speed says pages turn instantly',
+      offRow?.attr === 'off' && offRow.checked === 'Off' && offRow.disabled.every((d) => !d) && offRow.speedSub === 'Motion is off, so pages turn instantly', offRow);
+    await key('Escape');
+    await sleep(200);
+    await addPressButtons();
+    const offPress = await press('#t-paper');
+    check('Off: a pressed button only darkens, as under the device setting', offPress.down.active && offPress.down.transform === 'none' && offPress.down.filter === 'brightness(0.9)', offPress.down);
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
+    await watchTransitions();
+    const offFade = await openCamelAt(40);
+    check('Off: the word card fades in over 120 ms in place, with no glide', offFade?.wholeAnim === 'motion-fade-in 0.12s' && offFade.anim.startsWith('none') && offFade.x === 0
+      && await evaluate('window.__vt === 0'), offFade);
+    await sleep(300);
+    await stubVibrate();
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(60);
+    const offSave = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), buzz: window.__buzz })`);
+    check('Off: Save neither sends a star nor ticks', !offSave.star && JSON.stringify(offSave.buzz) === '[]', offSave);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await goneSoon('#word-sheet');
+    await evaluate(`document.activeElement.blur(); true`);
+    const offTurn = await evaluate(`(async () => {
+      document.querySelector('button[aria-label="Next spread"]').click();
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 25)); if (location.pathname !== '/page/${CAMEL_PAGE}') break; }
+      await new Promise((r) => setTimeout(r, 150));
+      return { path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
+    })()`);
+    check('Off: page turns land at once', offTurn.path === `/page/${NEXT_SPREAD}` && offTurn.guide === NEXT_GUIDE, offTurn);
+    // Back to the settings this section began with (Full, Day, Normal speed).
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', evening: false, speed: 'realistic', sounds: true })); true`);
 
     // ── Phone ───────────────────────────────────────────────
     await reduce(false);

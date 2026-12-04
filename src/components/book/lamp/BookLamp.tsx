@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Light } from '@/lib/lighting';
 import { readDesk, type LightVersion } from '@/lib/desk';
+import { useLite } from '@/lib/motion';
 import type { LampSwitch } from '@/components/desk/useLampSwitch';
 import { LampNote } from '@/components/desk/LampNote';
 import { BookLightFilter } from './BookLightLayer';
@@ -13,16 +14,18 @@ import { createBookLight, entryAim, type BookLight } from './bookLight';
 const SPREAD = { w: 1120, h: 640 };
 
 /**
- * Which light the Book page draws, as on Today: B unless motion is reduced, the browser lacks SVG lighting filters, or
- * this device was found too slow for it (the `light: 'A'` flag Today shares). null until known (no layer is drawn).
+ * Which light the Book page draws, as on Today: B unless motion is reduced, the browser lacks SVG lighting filters, the
+ * session is on the lite tier (its grain is an extra), or this device was found too slow for it (the `light: 'A'` flag
+ * Today shares). null until known (no layer is drawn).
  * `recheck` re-reads the flag when it changes (DictionaryApp passes the section, so a flag Today set is seen here).
  */
 export function useBookLightVersion(reduced: boolean, recheck: unknown): [LightVersion | null, () => void] {
   const [version, setVersion] = useState<LightVersion | null>(null);
+  const lite = useLite();
   useEffect(() => {
     const supported = typeof window !== 'undefined' && 'SVGFESpotLightElement' in window;
-    setVersion(!reduced && supported && readDesk().light !== 'A' ? 'B' : 'A');
-  }, [reduced, recheck]);
+    setVersion(!reduced && !lite && supported && readDesk().light !== 'A' ? 'B' : 'A');
+  }, [reduced, lite, recheck]);
   return [version, () => setVersion('A')];
 }
 

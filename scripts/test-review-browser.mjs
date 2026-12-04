@@ -139,8 +139,9 @@ async function main() {
         check('phone: nothing overflows sideways', await evaluate(`document.documentElement.scrollWidth <= innerWidth`));
       }
 
-      // First card: answer right with a number key.
+      // First card: answer right with a number key. Every vibration the page asks for is noted (C7).
       const first = s.word;
+      await evaluate(`window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true`);
       await key(String((await rightIndex()) + 1), `Digit${(await rightIndex()) + 1}`, String((await rightIndex()) + 1));
       await sleep(250);
       s = await screen();
@@ -149,6 +150,7 @@ async function main() {
       check(`${sizeName}: number keys answer, and a right answer says when it comes back`, s?.feedback?.startsWith('Right!') && s.feedback.includes('Comes back tomorrow'), s?.feedback);
       check(`${sizeName}: the answer is saved (box 1, due tomorrow)`, r[firstKey]?.box === 1 && r[firstKey].right === 1 && r[firstKey].due_at > Date.now() && r[firstKey].due_at <= Date.now() + 2 * DAY, r[firstKey]);
       check(`${sizeName}: focus moves to "Next word"`, await evaluate(`document.activeElement?.id === 'review-next-btn'`));
+      check(`${sizeName}: a right answer gives one 12 ms tick`, JSON.stringify(await evaluate('window.__buzz')) === '[12]', await evaluate('window.__buzz'));
       check(`${sizeName}: answered from the keyboard, "Next word" shows its focus ring`, await evaluate(`(() => { const b = document.activeElement;
         return b?.id === 'review-next-btn' && b.matches(':focus-visible') && getComputedStyle(b).outlineStyle === 'solid'; })()`));
       await sleep(400);
@@ -188,6 +190,7 @@ async function main() {
       check(`${sizeName}: a wrong answer shows the right meaning and adds the word to the end of the round`,
         s?.feedback?.startsWith('Not quite.') && s.feedback.includes('end of this round') && s.title === 'Review · 2 of 4', s);
       check(`${sizeName}: the wrong answer is saved`, r[second.toLowerCase()]?.wrong === 1 && r[second.toLowerCase()].box === 1);
+      check(`${sizeName}: a wrong answer gives no tick`, JSON.stringify(await evaluate('window.__buzz')) === '[12]', await evaluate('window.__buzz'));
       check(`${sizeName}: the right option is marked`, await evaluate(`Boolean(document.querySelector('.review-option--right')) && Boolean(document.querySelector('.review-option--wrong'))`));
       check(`${sizeName}: a wrong pick gets plain ✓ and ✗ marks, no ink tick`, await evaluate(`!document.querySelector('.review-tick') && document.querySelector('.review-option--right .review-key').textContent === '✓' && document.querySelector('.review-option--wrong .review-key').textContent === '✗'`));
 

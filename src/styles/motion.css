@@ -1,4 +1,13 @@
-/* Shared animations. Durations stay short: readers look up many words in a row and should never wait. */
+/* Shared animations. Durations stay short: readers look up many words in a row and should never wait.
+
+   The switches on <html> (src/lib/motion-level.ts), one selector each, so no file repeats a media query:
+     :where([data-motion='off']) …                         Motion Off: the reader's choice, or the device's "reduce
+                                                           motion" setting (which always forces it). Was
+                                                           @media (prefers-reduced-motion: reduce).
+     :where(html:not([data-motion='off'])) …              Motion on (Full or Calm). Was …: no-preference.
+     :where([data-motion='calm'], [data-motion='off']) …  Calm, and Off: decoration stops (shakes, pulsing loops, sheen).
+     :where([data-motion-tier='lite']) …                  The lite tier: paint-heavy extras go (cast shadows, grain).
+   :where() adds no specificity, so each rule wins or loses exactly as it would without the switch. */
 
 /* Used by older components (Bookmarks modal, margin notes, riffle banner); these were referenced but never defined. */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -49,11 +58,9 @@
 :where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) {
   transform: translateY(2px); box-shadow: 0 1px 0 var(--binding-deep); filter: brightness(.92);
 }
-@media (prefers-reduced-motion: reduce) {
-  /* Only the darker fill: nothing shrinks or sinks. */
-  :where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter):active:not(:disabled, [aria-disabled='true']) { transform: none; }
-  :where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) { box-shadow: 0 3px 0 var(--binding-deep); }
-}
+/* Motion Off: only the darker fill, nothing shrinks or sinks. */
+:where([data-motion='off']) :where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter):active:not(:disabled, [aria-disabled='true']) { transform: none; }
+:where([data-motion='off']) :where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) { box-shadow: 0 3px 0 var(--binding-deep); }
 
 /* Shared-element move from the page into the word sheet (View Transitions; browsers without it just open the sheet). */
 ::view-transition-old(root),
@@ -66,21 +73,21 @@
 
 /* Coming and going (C3, C4). Sheets with their scrims, the search panel, the offer dock, the undo toast and tips each
    have an entrance, and an exit that plays while usePresence (src/lib/motion.ts) keeps them on screen with
-   data-state="closing". When motion is reduced, each one (.motion-fade) fades in and out over 120 ms as a whole
-   instead of moving, never a hard cut: its parts' own slides stop. This is the one place that says so. */
+   data-state="closing". When motion is Off, each one (.motion-fade) fades in and out over 120 ms as a whole instead of
+   moving, never a hard cut: its parts' own slides stop. This is the one place that says so. */
 @keyframes motion-fade-in { from { opacity: 0; } }
 @keyframes motion-fade-out { to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .motion-fade { animation: motion-fade-in var(--dur-fade) var(--ease-out) !important; }
-  .motion-fade[data-state='closing'] { animation: motion-fade-out var(--dur-fade) var(--ease-in) forwards !important; }
-  .motion-fade::before, .motion-fade > * { animation: none !important; }
-}
+:where([data-motion='off']) .motion-fade { animation: motion-fade-in var(--dur-fade) var(--ease-out) !important; }
+:where([data-motion='off']) .motion-fade[data-state='closing'] { animation: motion-fade-out var(--dur-fade) var(--ease-in) forwards !important; }
+:where([data-motion='off']) .motion-fade::before, :where([data-motion='off']) .motion-fade > * { animation: none !important; }
 
-@media (prefers-reduced-motion: reduce) {
-  .pencil-underlined { animation: none; }
-  .motion-stamp svg { animation: none; }
-  /* Everything else is cut to an instant, except the fades above. */
-  *:not(.motion-fade), *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+:where([data-motion='off']) .pencil-underlined { animation: none; }
+:where([data-motion='off']) .motion-stamp svg { animation: none; }
+/* Motion Off: everything else is cut to an instant, except the fades above. */
+:where([data-motion='off'], [data-motion='off'] *):not(.motion-fade),
+:where([data-motion='off'], [data-motion='off'] *)::before,
+:where([data-motion='off'], [data-motion='off'] *)::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
 }
 
 .word-title { view-transition-name: word-headword; }
@@ -112,6 +119,4 @@
   40%, 82% { transform: scaleX(1); opacity: 1; }
   100% { transform: scaleX(1); opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ink-lines, .ink-lines i { animation: none; }
-}
+:where([data-motion='off']) .ink-lines, :where([data-motion='off']) .ink-lines i { animation: none; }

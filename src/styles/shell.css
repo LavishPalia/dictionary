@@ -73,6 +73,9 @@
 }
 
 /* ⋯ menu rows */
+/* On a phone the menu may rise higher than other sheets (95% of the screen), so all of it, the Motion row included, still
+   fits on a 390 × 844 screen without scrolling. */
+@media (max-width: 767px) { #reading-menu { max-height: 95vh; } }
 .menu-row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
   min-height: 56px; padding: var(--space-2) 0; border-bottom: 1px solid rgba(138, 116, 82, 0.25);

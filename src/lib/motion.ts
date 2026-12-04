@@ -1,9 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { isLite, motionLevel, osReducesMotion, prefersReducedMotion, subscribeMotion, type MotionLevel } from './motion-level';
 
-// Motion helpers and tokens. Every animation in the app checks the reader's "reduce motion" setting: page turns
-// become instant, the cover opens without swinging, and decorative flourishes are skipped.
+// Motion helpers and tokens. Every animation in the app checks the motion level (motion-level.ts): under Off (the
+// reader's choice, or the device's "reduce motion" setting) page turns become instant, the cover opens without swinging
+// and what comes and goes fades; under Calm decorative flourishes are skipped.
+export {
+  applyMotionChoice, goLite, haptic, isLite, MOTION_PRE_PAINT, MOTION_SCALE, motionLevel, osReducesMotion, prefersReducedMotion,
+  readMotionLevel, subscribeMotion, turnRanSlow, watchTurn, type MotionLevel,
+} from './motion-level';
 
 /**
  * The motion tokens, mirroring the --dur-* and --ease-* custom properties in globals.css. New motion uses these, never
@@ -21,16 +27,6 @@ export const EASE = {
 } as const;
 /** An exit takes 70% of its entrance (a sheet: 260 ms in, 182 ms out). */
 export const exitMs = (ms: number): number => Math.round(ms * 0.7);
-/** --motion-scale for each Page-turn speed: every duration keeps pace with the reader's choice. Instant turns pages at
- *  once but leaves the rest of the motion as it is. */
-export const MOTION_SCALE: Record<'slow' | 'realistic' | 'brisk' | 'instant', number> = { slow: 1.3, realistic: 1, brisk: 0.7, instant: 1 };
-
-const QUERY = '(prefers-reduced-motion: reduce)';
-
-export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(QUERY).matches;
-}
-
 /** How long an exit of `ms` (at Normal speed) takes right now: scaled by the Page-turn speed (--motion-scale on <html>),
  *  or the plain fade when motion is reduced. 0 stays 0. */
 export function liveExitMs(ms: number): number {
@@ -76,17 +72,24 @@ export function useLastOpen<T>(value: T, open: boolean): T {
   return last.current;
 }
 
+/** The motion level, kept up to date (Full while the server renders and until hydration). */
+export function useMotionLevel(): MotionLevel {
+  return useSyncExternalStore(subscribeMotion, motionLevel, () => 'full');
+}
+
+/** Motion is Off: the reader chose it, or the device asks for less motion. */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia(QUERY);
-    const update = () => setReduced(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-  return reduced;
+  return useMotionLevel() === 'off';
+}
+
+/** The device itself asks for less motion (so the reader can't choose more). */
+export function useOsReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeMotion, osReducesMotion, () => false);
+}
+
+/** On the lite tier (a turn ran slow this session). */
+export function useLite(): boolean {
+  return useSyncExternalStore(subscribeMotion, isLite, () => false);
 }
 
 /** The first element matching `selector` that is actually on screen (the desktop book also renders hidden copies). */
@@ -100,10 +103,10 @@ export function visibleElement(selector: string, test: (el: HTMLElement) => bool
 
 /**
  * A small star flies from `from` to the Saved button that is on screen (header on desktop, bottom bar on phones),
- * so the reader sees where saved words go. Skipped when motion is reduced or nothing to fly to is visible.
+ * so the reader sees where saved words go. Decoration: only at Full motion, and only when there is somewhere to fly to.
  */
 export function flyToSaved(from: HTMLElement): void {
-  if (prefersReducedMotion()) return;
+  if (motionLevel() !== 'full') return;
   const target = visibleElement('#nav-saved-btn') ?? visibleElement('#open-bookmarks-btn');
   if (!target || typeof document.body.animate !== 'function') return;
   const a = from.getBoundingClientRect();

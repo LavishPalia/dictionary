@@ -65,6 +65,8 @@
 
 .tour--still .tour-spot, .tour--still .tour-tip { transition: none; }
 .tour--still .tour-ring { animation: none; }
+/* Calm: the ring around what a tip points at stays still. */
+:where([data-motion='calm'], [data-motion='off']) .tour-ring { animation: none; }
 
 /* Welcome card on Today, and the Guided tours sheet. */
 .today-welcome { border: 1px solid var(--brass); }

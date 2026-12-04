@@ -20,6 +20,7 @@ import '@/styles/color-mix-fallback.css'; // last, so its rules win where color-
 import { Caveat, IM_Fell_English, IM_Fell_English_SC, Tiro_Devanagari_Hindi } from 'next/font/google';
 import { PRE_PAINT_SCRIPT } from '@/lib/lighting';
 import { FIRST_VISIT_PRE_PAINT } from '@/lib/first-visit';
+import { MOTION_PRE_PAINT } from '@/lib/motion-level';
 
 // Self-hosted at build time: no request to Google at runtime, and fallback metrics are adjusted so text
 // does not jump when the real font arrives. Components use the --font-* tokens from globals.css, never
@@ -54,12 +55,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    // data-light is set by the head script before first paint, so the server HTML cannot match it: hence
-    // suppressHydrationWarning (it covers <html>'s own attributes only).
+    // data-light, data-motion and --motion-scale are set by the head scripts before first paint, so the server HTML
+    // cannot match them: hence suppressHydrationWarning (it covers <html>'s own attributes only).
     <html lang="en" className={fontVariables} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: FIRST_VISIT_PRE_PAINT }} />
+        <script dangerouslySetInnerHTML={{ __html: MOTION_PRE_PAINT }} />
       </head>
       <body>{children}</body>
     </html>

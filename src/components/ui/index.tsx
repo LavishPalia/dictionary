@@ -47,11 +47,14 @@ export function Badge({ count, label }: { count: number; label: string }) {
 }
 
 // A radio group drawn as joined pills. Arrow keys move between options, as for native radios.
-export function Segmented<T extends string>({ label, options, value, onChange }: {
+export function Segmented<T extends string>({ label, options, value, onChange, disabled, describedBy }: {
   label: string;
   options: Array<{ value: T; label: ReactNode; id?: string }>;
   value: T;
   onChange: (value: T) => void;
+  /** Shown but not changeable (say why in the element `describedBy` names). */
+  disabled?: boolean;
+  describedBy?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onKeyDown = (event: KeyboardEvent, index: number) => {
@@ -63,7 +66,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
     refs.current[next]?.focus();
   };
   return (
-    <div className="ui-seg" role="radiogroup" aria-label={label}>
+    <div className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -75,6 +78,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
+            disabled={disabled}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
