@@ -515,6 +515,17 @@ await run('Phone page turn', async (t: any) => {
   await slowFlip();
   const slowed = await tier();
   check('lite: a second desktop flip with slow frames puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
+  // A client render (after a failed hydration) builds <html> again without what the head script set: the next time the
+  // motion level is applied, the tier comes back from the session's flag.
+  const restored = await evaluate(`(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.documentElement.removeAttribute('data-motion-tier');
+    document.querySelector('#menu-btn').click(); await wait(400);
+    document.querySelector('#motion-calm').click(); await wait(100);
+    const tier = document.documentElement.dataset.motionTier ?? null;
+    document.querySelector('#motion-full').click(); await wait(100);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400);
+    return { tier, menu: Boolean(document.querySelector('#reading-menu')) }; })()`);
+  check('lite: a tier lost from <html> comes back from the session flag when the motion level is next applied', restored.tier === 'lite' && !restored.menu, restored);
   // On the lite tier a phone turn has no cast shadow, and Evening's light is A (no grain): also after a reload (head script)
   // in the same session, at phone size.
   await setSize(P412);

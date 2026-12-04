@@ -69,6 +69,10 @@ const listeners = new Set<() => void>();
 let chosen: MotionLevel | null = null;
 let watched: MediaQueryList | null = null;
 
+function liteFlagged(): boolean {
+  try { return Boolean(sessionStorage.getItem(LITE_KEY)); } catch { return false; }
+}
+
 function storedChoice(): MotionLevel {
   try { return readMotionLevel(JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null')); } catch { return 'full'; }
 }
@@ -78,6 +82,9 @@ function sync(): void {
   const html = document.documentElement;
   html.setAttribute('data-motion', level);
   html.classList.toggle(OFF_CLASS, level === 'off');
+  // A client render after a failed hydration builds <html> again without what the head script set: the tier comes back
+  // from the session's flag.
+  if (liteFlagged()) html.setAttribute('data-motion-tier', 'lite');
   listeners.forEach((listener) => listener());
 }
 
