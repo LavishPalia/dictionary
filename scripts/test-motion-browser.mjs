@@ -221,6 +221,10 @@ async function main() {
     check('press: a disabled button does not react', off.down.transform === 'none' && off.down.filter === 'none', off.down);
     const iconbtn = await press('#menu-btn');
     check('press: the ⋯ icon button answers too', scaled(iconbtn.down.transform), iconbtn.down);
+    // iOS Safari applies :active on touch only when the page listens for touchstart: the head script adds one, passive.
+    const touchListeners = (await send('DOMDebugger.getEventListeners', { objectId: (await send('Runtime.evaluate', { expression: 'document' })).result.objectId }))
+      .listeners.filter((l) => l.type === 'touchstart');
+    check('press: a passive touchstart listener on the document, so iOS shows presses', touchListeners.some((l) => l.passive), touchListeners);
     await evaluate(`document.querySelector('#t-press').remove(); true`);
 
     const hasVT = await watchTransitions();

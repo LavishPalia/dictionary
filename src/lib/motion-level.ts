@@ -251,7 +251,8 @@ export function haptic(ms: number): void {
 /**
  * Sets <html data-motion> (and the motion-off class, data-motion-tier, and the Page-turn speed's --motion-scale) before
  * first paint, by the rules above, as a self-contained ES5 script for the document head. Storage blocked or settings
- * broken: Full, scale 1.
+ * broken: Full, scale 1. It also adds one passive, empty touchstart listener on the document: iOS Safari shows :active
+ * (every button's press feedback) on touch only when some touchstart listener exists.
  */
 export const MOTION_PRE_PAINT = `(function(){
 var d=document.documentElement,s=null,c='full',r=false,k=1,m=${JSON.stringify(MOTION_SCALE)};
@@ -260,4 +261,5 @@ if(s&&typeof s==='object'){if(s.motion==='calm'||s.motion==='off')c=s.motion;if(
 try{r=window.matchMedia(${JSON.stringify(QUERY)}).matches;}catch(e){}
 try{d.setAttribute('data-motion',r?'off':c);if(r||c==='off')d.classList.add(${JSON.stringify(OFF_CLASS)});d.style.setProperty('--motion-scale',String(k));
 if(sessionStorage.getItem(${JSON.stringify(LITE_KEY)}))d.setAttribute('data-motion-tier','lite');}catch(e){}
+try{document.addEventListener('touchstart',function(){},{passive:true});}catch(e){}
 })();`;
