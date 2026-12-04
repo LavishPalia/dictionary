@@ -84,12 +84,18 @@
 /* Coming and going (C3, C4). Sheets with their scrims, the search panel, the offer dock, the undo toast and tips each
    have an entrance, and an exit that plays while usePresence (src/lib/motion.ts) keeps them on screen with
    data-state="closing". When motion is Off, each one (.motion-fade) fades in and out over 120 ms as a whole instead of
-   moving, never a hard cut: its parts' own slides stop. This is the one place that says so. */
+   moving, never a hard cut: its parts' own slides stop. This is the one place that says so.
+   A level picked while something is open (the Motion row sits in the open ⋯ menu) must not replay its entrance. A CSS
+   animation restarts only when its name changes, so names stay put across levels: every .motion-fade carries the fade's
+   name at every level (at 0 s when motion is on, unless it has an entrance of its own), and its parts keep their own
+   names while open (the global cut below makes them instant under Off); only a closing one's parts lose theirs. */
 @keyframes motion-fade-in { from { opacity: 0; } }
 @keyframes motion-fade-out { to { opacity: 0; } }
+:where(.motion-fade) { animation: motion-fade-in 0s; }
 :where([data-motion='off']) .motion-fade { animation: motion-fade-in var(--dur-fade) var(--ease-out) !important; }
 :where([data-motion='off']) .motion-fade[data-state='closing'] { animation: motion-fade-out var(--dur-fade) var(--ease-in) forwards !important; }
-:where([data-motion='off']) .motion-fade::before, :where([data-motion='off']) .motion-fade > * { animation: none !important; }
+:where([data-motion='off']) .motion-fade[data-state='closing']::before,
+:where([data-motion='off']) .motion-fade[data-state='closing'] > * { animation: none !important; }
 
 :where([data-motion='off']) .pencil-underlined { animation: none; }
 :where([data-motion='off']) .motion-stamp svg { animation: none; }

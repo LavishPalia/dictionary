@@ -114,6 +114,8 @@ async function main() {
         + '<button class="ui-btn" id="t-paper">Paper</button><button class="ui-btn ui-btn--primary" id="t-primary">Primary</button>'
         + '<button class="ui-btn" id="t-off" disabled>Off</button></div>'); return true; })()`);
     const scaled = (t) => t === 'matrix(0.97, 0, 0, 0.97, 0, 0)';
+    // A part's own animation under Off: cut to an instant (0.01 ms) while open, none while closing.
+    const cut = (anim) => anim.startsWith('none') || / 1e-05s /.test(anim);
     const sunk = (t) => t === 'matrix(1, 0, 0, 1, 0, 2)';
     const clickEntry = (headword) => evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => e.textContent.startsWith(${JSON.stringify(headword)}) && e.style.cursor === 'pointer'); if (!p) return false; p.click(); return true; })()`);
     // Counts View Transitions started from now on.
@@ -489,8 +491,8 @@ async function main() {
     // C4: the card and its scrim fade in and out together over 120 ms, nothing slides; never a hard cut.
     const fadeIn = await openCamelAt(40);
     check('reduce motion: the word card and its scrim fade in together over 120 ms, in place (no slide, no hard cut)',
-      fadeIn?.wholeAnim === 'motion-fade-in 0.12s' && fadeIn.whole > 0 && fadeIn.whole < 1 && fadeIn.anim.startsWith('none') && fadeIn.x === 0
-        && fadeIn.darkAnim.startsWith('none') && fadeIn.dark === 1, fadeIn);
+      fadeIn?.wholeAnim === 'motion-fade-in 0.12s' && fadeIn.whole > 0 && fadeIn.whole < 1 && cut(fadeIn.anim) && fadeIn.x === 0
+        && cut(fadeIn.darkAnim) && fadeIn.dark === 1, fadeIn);
     await sleep(300);
     await key('Escape');
     const fadeOut = await evaluate(`(() => { const a = document.querySelector('#word-drawer-backdrop')?.getAnimations()[0]; if (!a) return null;
@@ -549,6 +551,19 @@ async function main() {
         options: [...g.querySelectorAll('[role="radio"]')].map((b) => b.textContent), disabled: [...g.querySelectorAll('[role="radio"]')].map((b) => b.getAttribute('aria-disabled') === 'true'),
         sub: document.querySelector('#motion-sub')?.textContent, describedBy: g.getAttribute('aria-describedby'),
         speedSub: document.querySelector('#reading-menu [aria-label="Page-turn speed"]').closest('.menu-row').querySelector('.menu-sub').textContent }; })()`);
+    // Picks a Motion level in the open ⋯ menu, then watches the menu for 300 ms: every CSS animation that runs in it (its
+    // scrim, the scrim's dark layer, the sheet), the lowest opacity of the scrim and the sheet, and where the sheet is.
+    const pickLevel = (id) => evaluate(`(async () => {
+      const menu = document.querySelector('#reading-menu'), scrim = menu.closest('.ui-scrim');
+      document.querySelector('#${id}').click();
+      const ran = new Set(); let minOpacity = 1; const t0 = performance.now();
+      while (performance.now() - t0 < 300) {
+        for (const a of scrim.getAnimations({ subtree: true })) if (a.animationName && a.playState === 'running') ran.add(a.animationName);
+        minOpacity = Math.min(minOpacity, +getComputedStyle(scrim).opacity, +getComputedStyle(menu).opacity);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { ran: [...ran], minOpacity, y: Math.round(new DOMMatrix(getComputedStyle(menu).transform).m42), level: document.documentElement.dataset.motion };
+    })()`);
     // Every vibration the page asks for (C7).
     const stubVibrate = () => evaluate(`window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true`);
     // Decoration, as the page styles it: Review's wrong-answer shake, the tour ring and the voice ring.
@@ -655,6 +670,16 @@ async function main() {
     // Off, chosen by the reader (the device doesn't ask): the reduce-motion behaviour, and no ticks.
     await open(`/page/${CAMEL_PAGE}`, desktop);
     await openMenu();
+    await sleep(300);
+    // Picking a level inside the open menu changes how things move from then on; the menu itself stays put: no entrance
+    // plays again, and it never turns see-through.
+    const toOff = await pickLevel('motion-off');
+    check('C4: picking Off in the open menu: the menu does not blink (no fade replayed, never see-through)',
+      toOff.ran.length === 0 && toOff.minOpacity === 1 && toOff.y === 0, toOff);
+    const toFull = await pickLevel('motion-full');
+    check('C4: picking Full again in the open menu: it does not rise in again, nor its scrim fade in again',
+      toFull.ran.length === 0 && toFull.minOpacity === 1 && toFull.y === 0, toFull);
+    await pickLevel('motion-calm');
     await evaluate(`document.querySelector('#motion-off').click(); true`);
     await sleep(150);
     const offRow = await motionRow();
@@ -668,7 +693,7 @@ async function main() {
     await evaluate(`document.querySelector('#t-press').remove(); true`);
     await watchTransitions();
     const offFade = await openCamelAt(40);
-    check('Off: the word card fades in over 120 ms in place, with no glide', offFade?.wholeAnim === 'motion-fade-in 0.12s' && offFade.anim.startsWith('none') && offFade.x === 0
+    check('Off: the word card fades in over 120 ms in place, with no glide', offFade?.wholeAnim === 'motion-fade-in 0.12s' && cut(offFade.anim) && offFade.x === 0
       && await evaluate('window.__vt === 0'), offFade);
     await sleep(300);
     await stubVibrate();
