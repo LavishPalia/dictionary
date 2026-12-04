@@ -498,11 +498,11 @@ await run('Phone page turn', async (t: any) => {
   await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#book-spread-container .entry-text').length > 0`, 20000);
   await sleep(1000);
   const LEAF = `document.querySelector('#book-spread-container [style*="rotateY"]')`;
-  // A desktop flip whose frames each take 60 ms (a loop that burns the main thread while the leaf is turning). CPU
-  // throttling is no use here: it makes steady 33 ms frames, which look like a 30 Hz screen, and those are not slow.
+  // A desktop flip whose frames each take about 33 ms (a loop burns 30 ms of each frame while the leaf turns): steady, like
+  // a weak phone on a 60 Hz screen, and slow against the screen's own interval, measured while nothing turned.
   const slowFlip = async () => {
     await evaluate(`(() => { const t0 = performance.now();
-      const spin = () => { if (performance.now() - t0 > 8000) return; if (${LEAF}) { const t = performance.now(); while (performance.now() - t < 60); } requestAnimationFrame(spin); };
+      const spin = () => { if (performance.now() - t0 > 8000) return; if (${LEAF}) { const t = performance.now(); while (performance.now() - t < 30); } requestAnimationFrame(spin); };
       requestAnimationFrame(spin); document.querySelector('button[aria-label="Next spread"]').click(); return true; })()`);
     await waitFor(`Boolean(${LEAF})`, 10000);
     await waitFor(`!${LEAF}`, 20000);
@@ -542,11 +542,11 @@ await run('Phone page turn', async (t: any) => {
     return out; })()`);
   check('lite: after a reload the tier holds; the phone turn draws no cast shadow', lite.tier === 'lite' && lite.cast && lite.display === 'none', lite);
   check('lite: the lamp drops its grain (light A, no spotlight filter)', lite.a > 0 && lite.b === 0, lite);
-  // Two phone turns whose frames run slow (each made to take 60 ms) set it too.
+  // Two phone turns whose frames run slow (a steady 33 ms each, on a 60 Hz screen) set it too.
   await load(SHORT);
   check('lite: a new session starts without it', (await tier()).attr === null, await tier());
   const busyTurn = `(async () => { const t0 = performance.now();
-    const spin = () => { if (performance.now() - t0 > 4000) return; if (document.querySelector('.phone-turn-stage')) { const t = performance.now(); while (performance.now() - t < 60); }
+    const spin = () => { if (performance.now() - t0 > 4000) return; if (document.querySelector('.phone-turn-stage')) { const t = performance.now(); while (performance.now() - t < 30); }
       requestAnimationFrame(spin); };
     requestAnimationFrame(spin);
     document.querySelector('button[aria-label="Next page"]').click();

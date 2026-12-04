@@ -100,12 +100,14 @@ function watchOs(): void {
 export function applyMotionChoice(choice: MotionLevel): void {
   chosen = choice;
   watchOs();
+  watchScreen();
   sync();
 }
 
 /** Calls `listener` whenever the level or the tier may have changed; returns the unsubscribe. */
 export function subscribeMotion(listener: () => void): () => void {
   watchOs();
+  watchScreen();
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
@@ -135,15 +137,53 @@ class FrameMonitor {
   }
 }
 
-/** The Duel's rule for one turn, judged against the screen's own pace: a frame is slow only when it is over 20 ms AND over
- *  1.5 times the turn's usual frame time, so a 50 Hz screen (20 ms frames) or a 30 Hz one (power saver) isn't slow just
- *  for being what it is. More than 8% slow frames is a slow turn; fewer than 4 frames are too few to judge. */
-export function turnRanSlow(deltas: number[]): boolean {
-  if (deltas.length < 4) return false;
-  const sorted = [...deltas].sort((x, y) => x - y);
-  // The pace is the median, but no slower than 30 Hz: frames that steadily crawl past that are slow, not the screen's rate.
-  const pace = Math.min(sorted[sorted.length >> 1], 34);
-  return deltas.filter((d) => d > 20 && d > pace * 1.5).length / deltas.length > 0.08;
+// The screen's own frame interval, measured while nothing turns, so a turn is judged against the screen rather than
+// against itself (a weak phone that turns at a steady 33 ms a frame on a 60 Hz screen is slow, however steady).
+const IDLE_FRAMES = 20;
+let screenMs = 0; // 0 until measured: turns are not judged until then
+let measuring = false;
+let turnsRunning = 0;
+let retryTimer = 0;
+let screenWatched = false;
+
+/** Measures the screen's frame interval: the median of 20 rAF gaps while no turn runs. A sample a turn or a hidden tab
+ *  spoils, or one no screen could give (busy start-up work), is taken again a little later. */
+function measureScreen(tries = 0): void {
+  if (measuring || typeof requestAnimationFrame !== 'function' || document.visibilityState !== 'visible') return;
+  measuring = true;
+  window.clearTimeout(retryTimer);
+  const gaps: number[] = [];
+  let last = 0;
+  const again = () => { measuring = false; if (tries < 5) retryTimer = window.setTimeout(() => measureScreen(tries + 1), 1000); };
+  const step = (now: number) => {
+    if (turnsRunning || document.visibilityState !== 'visible') return again();
+    if (last) gaps.push(now - last);
+    last = now;
+    if (gaps.length < IDLE_FRAMES) { requestAnimationFrame(step); return; }
+    const median = [...gaps].sort((x, y) => x - y)[gaps.length >> 1];
+    // Screens draw every 4 ms (240 Hz) to every 33 ms (30 Hz, power saver); anything else means the page was busy.
+    if (median < 4 || median > 40) return again();
+    screenMs = median;
+    measuring = false;
+  };
+  requestAnimationFrame(step);
+}
+
+/** Measures the screen at start-up, and again whenever the tab comes back into view (it may be on another screen). */
+function watchScreen(): void {
+  if (screenWatched || typeof document === 'undefined') return;
+  screenWatched = true;
+  measureScreen();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') measureScreen(); });
+}
+
+/** The Duel's rule for one turn, judged against the screen's own frame interval (`screen`, in ms): a frame is slow when it
+ *  is over 20 ms AND over 1.5 times the screen's, so a 50 Hz screen (20 ms frames) or a 30 Hz one (power saver) isn't
+ *  slow just for being what it is. More than 8% slow frames is a slow turn; fewer than 6 frames, or a screen not yet
+ *  measured, are too little to judge. */
+export function turnRanSlow(deltas: number[], screen: number): boolean {
+  if (deltas.length < 6 || !(screen > 0)) return false;
+  return deltas.filter((d) => d > 20 && d > screen * 1.5).length / deltas.length > 0.08;
 }
 
 /** Frames in the turn's first 100 ms are left out: font swaps, prefetch and layers drawing for the first time. */
@@ -177,6 +217,8 @@ let slowTurnsHere = 0;
  */
 export function watchTurn(): () => void {
   if (typeof requestAnimationFrame !== 'function' || isLite()) return () => {};
+  watchScreen();
+  turnsRunning++;
   const monitor = new FrameMonitor();
   let hidden = document.visibilityState !== 'visible';
   const onVisibility = () => { if (document.visibilityState !== 'visible') hidden = true; };
@@ -184,11 +226,12 @@ export function watchTurn(): () => void {
   monitor.start();
   return () => {
     const frames = monitor.stop();
+    turnsRunning--;
     document.removeEventListener('visibilitychange', onVisibility);
     if (hidden || document.visibilityState !== 'visible') return;
     let at = 0;
     const kept = frames.filter((d) => (at += d) > WARM_UP_MS);
-    if (turnRanSlow(kept.slice(0, -1))) noteSlowTurn();
+    if (turnRanSlow(kept.slice(0, -1), screenMs)) noteSlowTurn();
   };
 }
 
