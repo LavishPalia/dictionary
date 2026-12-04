@@ -124,9 +124,9 @@ class FrameMonitor {
 
 /** The Duel's rule for one turn, judged against the screen's own pace: a frame is slow only when it is over 20 ms AND over
  *  1.5 times the turn's usual frame time, so a 50 Hz screen (20 ms frames) or a 30 Hz one (power saver) isn't slow just
- *  for being what it is. More than 8% slow frames is a slow turn; fewer than 8 frames are too few to judge. */
+ *  for being what it is. More than 8% slow frames is a slow turn; fewer than 4 frames are too few to judge. */
 export function turnRanSlow(deltas: number[]): boolean {
-  if (deltas.length < 8) return false;
+  if (deltas.length < 4) return false;
   const sorted = [...deltas].sort((x, y) => x - y);
   // The pace is the median, but no slower than 30 Hz: frames that steadily crawl past that are slow, not the screen's rate.
   const pace = Math.min(sorted[sorted.length >> 1], 34);

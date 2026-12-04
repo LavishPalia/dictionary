@@ -493,29 +493,28 @@ await run('Phone page turn', async (t: any) => {
   // ── The lite tier (C5): a slow turn drops the extras for the rest of the session ──
   // (Each load above starts a fresh session: the harness empties session storage.)
   const tier = () => evaluate(`({ attr: document.documentElement.dataset.motionTier ?? null, stored: sessionStorage.getItem('panna_motion_lite') })`);
-  // A desktop flip slowed by CPU throttling (20×: React draws each of its frames, so most of them run over 20 ms).
   await setSize({ width: 1440, height: 900, mobile: false });
   await open(`/page/${TALL}`, { panna_tours: QUIET_TOURS, panna_settings: settings('day'), panna_desk: { noted: true } });
   await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#book-spread-container .entry-text').length > 0`, 20000);
   await sleep(1000);
   const LEAF = `document.querySelector('#book-spread-container [style*="rotateY"]')`;
+  // A desktop flip whose frames each take 60 ms (a loop that burns the main thread while the leaf is turning). CPU
+  // throttling is no use here: it makes steady 33 ms frames, which look like a 30 Hz screen, and those are not slow.
+  const slowFlip = async () => {
+    await evaluate(`(() => { const t0 = performance.now();
+      const spin = () => { if (performance.now() - t0 > 8000) return; if (${LEAF}) { const t = performance.now(); while (performance.now() - t < 60); } requestAnimationFrame(spin); };
+      requestAnimationFrame(spin); document.querySelector('button[aria-label="Next spread"]').click(); return true; })()`);
+    await waitFor(`Boolean(${LEAF})`, 10000);
+    await waitFor(`!${LEAF}`, 20000);
+    await sleep(500);
+  };
   // One slow turn is only counted: it takes two to set the tier.
-  await send('Emulation.setCPUThrottlingRate', { rate: 20 });
-  await evaluate(`document.querySelector('button[aria-label="Next spread"]').click(); true`);
-  await waitFor(`Boolean(${LEAF})`, 10000);
-  await waitFor(`!${LEAF}`, 20000);
-  await send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  await sleep(300);
+  await slowFlip();
   const once = await tier();
   check('lite: one slow turn only counts; the session is not on the lite tier yet', once.attr === null && once.stored === null, once);
-  await send('Emulation.setCPUThrottlingRate', { rate: 20 });
-  await evaluate(`document.querySelector('button[aria-label="Next spread"]').click(); true`);
-  await waitFor(`Boolean(${LEAF})`, 10000);
-  await waitFor(`!${LEAF}`, 20000);
-  await send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  await sleep(300);
+  await slowFlip();
   const slowed = await tier();
-  check('lite: a second desktop flip slowed by CPU throttling puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
+  check('lite: a second desktop flip with slow frames puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
   // On the lite tier a phone turn has no cast shadow, and Evening's light is A (no grain): also after a reload (head script)
   // in the same session, at phone size.
   await setSize(P412);

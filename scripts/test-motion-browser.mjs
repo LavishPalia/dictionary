@@ -19,7 +19,7 @@ const DUR = { press: 90, quick: 150, base: 220, sheet: 260, calm: 700 };
 const EASE = { out: [0.2, 0.8, 0.2, 1], in: [0.4, 0, 1, 1], ink: [0.3, 0.7, 0.3, 1], stamp: [0.3, 1.6, 0.5, 1] };
 const MIRROR = JSON.parse(spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', '-e',
   `import('./src/lib/motion.ts').then((m) => console.log(JSON.stringify({ DUR: m.DUR, EASE: m.EASE, sheetExit: m.exitMs(260), scale: m.MOTION_SCALE,
-    slow: [Array(40).fill(17).map((d, i) => (i % 5 ? d : 40)), Array(40).fill(20), Array(40).fill(33), Array(40).fill(70), Array(40).fill(17).map((d, i) => (i === 3 ? 60 : d)), Array(5).fill(90)].map((d) => m.turnRanSlow(d)) })))`],
+    slow: [Array(40).fill(17).map((d, i) => (i % 5 ? d : 40)), Array(40).fill(20), Array(40).fill(33), Array(40).fill(70), Array(40).fill(17).map((d, i) => (i === 3 ? 60 : d)), Array(3).fill(90)].map((d) => m.turnRanSlow(d)) })))`],
   { encoding: 'utf8' }).stdout);
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -203,7 +203,7 @@ async function main() {
     check('tokens: the TypeScript mirror has the same values, an exit takes 70% (a sheet: 182 ms) and the speed scales are 1.3, 1, 0.7, 1',
       JSON.stringify(MIRROR?.DUR) === JSON.stringify(DUR) && JSON.stringify(mirrored) === JSON.stringify(EASE) && MIRROR.sheetExit === 182
         && JSON.stringify(MIRROR.scale) === JSON.stringify({ slow: 1.3, realistic: 1, brisk: 0.7, instant: 1 }), MIRROR);
-    check('C5: a turn is slow only past 8% of frames clearly over the screen own pace (60 Hz hitches yes; 50 Hz and 30 Hz screens no; steady crawl yes; one hitch or too few frames no)',
+    check('C5: a turn is slow only past 8% of frames clearly over the screen own pace (60 Hz hitches yes; 50 Hz and 30 Hz screens no; steady crawl yes; one hitch or fewer than 4 frames no)',
       JSON.stringify(MIRROR?.slow) === '[true,false,false,true,false,false]', MIRROR?.slow);
     await addPressButtons();
     const paper = await press('#t-paper');
