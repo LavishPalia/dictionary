@@ -14,6 +14,12 @@ const NEXT_SPREAD = SPREAD + 2;
 const guideOf = (page) => new Database('data/dictionary.db', { readonly: true })
   .prepare('SELECT headword FROM entries WHERE page_number = ? ORDER BY col_idx, position_in_col LIMIT 1').get(page).headword;
 const [GUIDE, NEXT_GUIDE] = [guideOf(SPREAD), guideOf(NEXT_SPREAD)];
+// The motion tokens (globals.css), and the TypeScript mirror of them (src/lib/motion.ts), read through tsx.
+const DUR = { press: 90, quick: 150, base: 220, sheet: 260, calm: 700 };
+const EASE = { out: [0.2, 0.8, 0.2, 1], in: [0.4, 0, 1, 1], ink: [0.3, 0.7, 0.3, 1], stamp: [0.3, 1.6, 0.5, 1] };
+const MIRROR = JSON.parse(spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', '-e',
+  `import('./src/lib/motion.ts').then((m) => console.log(JSON.stringify({ DUR: m.DUR, EASE: m.EASE, sheetExit: m.exitMs(260), scale: m.MOTION_SCALE })))`],
+  { encoding: 'utf8' }).stdout);
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = 9323 + Number(process.env.PANNA_CDP_OFFSET || 0);
@@ -78,6 +84,36 @@ async function main() {
     const desktop = { width: 1440, height: 900, mobile: false };
     const phone = { width: 390, height: 844, mobile: true };
     const reduce = (on) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] });
+    // The motion tokens as the page resolves them: each --dur-* in ms (after --motion-scale) and each --ease-* curve.
+    const tokens = () => evaluate(`(() => {
+      const probe = document.createElement('div'); document.body.appendChild(probe);
+      const out = { scale: getComputedStyle(document.documentElement).getPropertyValue('--motion-scale').trim(), dur: {}, ease: {} };
+      for (const k of ${JSON.stringify(Object.keys(DUR))}) { probe.style.transitionDuration = 'var(--dur-' + k + ')'; out.dur[k] = Math.round(parseFloat(getComputedStyle(probe).transitionDuration) * 10000) / 10; }
+      for (const k of ${JSON.stringify(Object.keys(EASE))}) { probe.style.transitionTimingFunction = 'var(--ease-' + k + ')'; out.ease[k] = getComputedStyle(probe).transitionTimingFunction.match(/-?[\\d.]+/g).map(Number); }
+      probe.remove();
+      return out;
+    })()`);
+    // Holds the mouse down on an element for `ms`, reads how it looks pressed, then lets go away from it (nothing is clicked).
+    const press = async (selector, ms = 200) => {
+      const c = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const look = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); const s = getComputedStyle(e);
+        return { active: e.matches(':active'), transform: s.transform, filter: s.filter, shadow: s.boxShadow, duration: s.transitionDuration, flash: s.webkitTapHighlightColor }; })()`;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c[0], y: c[1] });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: c[0], y: c[1], button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(ms);
+      const down = await evaluate(look);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2, button: 'left', buttons: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(300);
+      return { down, up: await evaluate(look) };
+    };
+    // Buttons with no actions, to press: one of each kind the shared press rules cover.
+    const addPressButtons = () => evaluate(`(() => { document.querySelector('#t-press')?.remove();
+      document.body.insertAdjacentHTML('beforeend', '<div id="t-press" style="position:fixed;top:120px;left:20px;z-index:99999;display:flex;gap:12px">'
+        + '<button class="ui-btn" id="t-paper">Paper</button><button class="ui-btn ui-btn--primary" id="t-primary">Primary</button>'
+        + '<button class="ui-btn" id="t-off" disabled>Off</button></div>'); return true; })()`);
+    const scaled = (t) => t === 'matrix(0.97, 0, 0, 0.97, 0, 0)';
+    const sunk = (t) => t === 'matrix(1, 0, 0, 1, 0, 2)';
     const clickEntry = (headword) => evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => e.textContent.startsWith(${JSON.stringify(headword)}) && e.style.cursor === 'pointer'); if (!p) return false; p.click(); return true; })()`);
     // Counts View Transitions started from now on.
     const watchTransitions = () => evaluate(`(() => { window.__vt = 0; const orig = document.startViewTransition?.bind(document); if (orig) document.startViewTransition = (cb) => { window.__vt++; return orig(cb); }; return Boolean(orig); })()`);
@@ -96,6 +132,29 @@ async function main() {
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
     await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.removeItem('panna_settings'); true`);
     check('desktop: page 16 reloads with no saved state', await open(`/page/${CAMEL_PAGE}`, desktop));
+
+    // ── Motion tokens and press feedback ──
+    const normal = await tokens();
+    check('tokens: five durations and four curves on :root, with their exact values (scale 1 at Normal)',
+      normal.scale === '1' && JSON.stringify(normal.dur) === JSON.stringify(DUR) && JSON.stringify(normal.ease) === JSON.stringify(EASE), normal);
+    const mirrored = MIRROR && Object.fromEntries(Object.entries(MIRROR.EASE).map(([k, v]) => [k, v.match(/-?[\d.]+/g).map(Number)]));
+    check('tokens: the TypeScript mirror has the same values, an exit takes 70% (a sheet: 182 ms) and the speed scales are 1.3, 1, 0.7, 1',
+      JSON.stringify(MIRROR?.DUR) === JSON.stringify(DUR) && JSON.stringify(mirrored) === JSON.stringify(EASE) && MIRROR.sheetExit === 182
+        && JSON.stringify(MIRROR.scale) === JSON.stringify({ slow: 1.3, realistic: 1, brisk: 0.7, instant: 1 }), MIRROR);
+    await addPressButtons();
+    const paper = await press('#t-paper');
+    check('press: a .ui-btn shrinks to .97 and darkens while held (in over 90 ms), with no tap flash',
+      paper.down.active && scaled(paper.down.transform) && paper.down.filter === 'brightness(0.9)' && paper.down.duration === '0.09s' && paper.down.flash === 'rgba(0, 0, 0, 0)', paper.down);
+    check('press: let go, it comes back over 150 ms', paper.up.transform === 'none' && paper.up.filter === 'none' && paper.up.duration.startsWith('0.15s'), paper.up);
+    const primary = await press('#t-primary');
+    check('press: a primary button sinks 2 px into its edge instead (shadow 3 px → 1 px), like the Duel\'s',
+      sunk(primary.down.transform) && /0px 1px 0px/.test(primary.down.shadow) && /0px 3px 0px/.test(primary.up.shadow) && primary.up.transform === 'none', primary);
+    const off = await press('#t-off');
+    check('press: a disabled button does not react', off.down.transform === 'none' && off.down.filter === 'none', off.down);
+    const iconbtn = await press('#menu-btn');
+    check('press: the ⋯ icon button answers too', scaled(iconbtn.down.transform), iconbtn.down);
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
+
     const hasVT = await watchTransitions();
     check('desktop: tapping an entry opens its sheet', await clickEntry('Camel'));
     await sleep(80);
@@ -116,6 +175,21 @@ async function main() {
     await key('Escape');
     await sleep(300);
 
+    // Every duration keeps pace with the Page-turn speed.
+    await evaluate(`document.querySelector('#menu-btn').click(); true`);
+    await sleep(200);
+    const atSpeed = {};
+    for (const label of ['Slow', 'Fast', 'Instant', 'Normal']) {
+      await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === ${JSON.stringify(label)}).click(); true`);
+      await sleep(100);
+      const t = await tokens();
+      atSpeed[label] = { scale: t.scale, press: t.dur.press, sheet: t.dur.sheet };
+    }
+    check('tokens: --motion-scale follows the Page-turn speed (Slow 1.3, Fast 0.7, Instant and Normal 1), and the durations with it',
+      JSON.stringify(atSpeed) === JSON.stringify({ Slow: { scale: '1.3', press: 117, sheet: 338 }, Fast: { scale: '0.7', press: 63, sheet: 182 },
+        Instant: { scale: '1', press: 90, sheet: 260 }, Normal: { scale: '1', press: 90, sheet: 260 } }), atSpeed);
+    await key('Escape');
+    await sleep(200);
 
     await evaluate(`document.querySelector('#menu-btn').click(); true`);
     await sleep(200);
@@ -145,9 +219,44 @@ async function main() {
     check('desktop: "Normal" speed still plays the 3D page turn', flipping.path === `/page/${NEXT_SPREAD}` && flipping.guide === GUIDE, flipping);
     await sleep(1500);
 
+    // ── Page 1's ‹ arrow, and the ribbon ──
+    await open('/page/1', desktop);
+    const arrows = await evaluate(`[...document.querySelectorAll('.spread-arrow')].map((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect();
+      return { label: b.getAttribute('aria-label'), bg: s.backgroundColor, shadow: s.boxShadow, border: s.borderTopStyle, w: r.width, h: r.height, transition: s.transitionProperty }; })`);
+    const [first, last] = [arrows.find((a) => a.label === 'Previous spread'), arrows.find((a) => a.label === 'Next spread')];
+    check('page 1: the disabled ‹ is a faint outline (no fill, no shadow) in the same 40 × 64 box as ›',
+      first?.bg === 'rgba(0, 0, 0, 0)' && first.shadow === 'none' && first.border === 'solid' && first.w === last?.w && first.h === last.h && last.w === 40 && last.h === 64
+        && last.shadow !== 'none', arrows);
+    check('the spread arrows transition named properties, not all', arrows.every((a) => a.transition === 'background-color, opacity'), arrows.map((a) => a.transition));
+    const ribbon = await evaluate(`(async () => {
+      const btn = document.querySelector('#silk-ribbon'), silk = btn.firstElementChild, star = btn.lastElementChild;
+      const look = () => ({ box: btn.getBoundingClientRect().height, silk: Math.round(silk.getBoundingClientRect().height),
+        gap: Math.round(silk.getBoundingClientRect().bottom - star.getBoundingClientRect().bottom), star: getComputedStyle(star).visibility });
+      const before = look();
+      btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const mid = { ...look(), moving: silk.getAnimations().map((a) => a.transitionProperty), btnMoving: btn.getAnimations().map((a) => a.transitionProperty) };
+      await new Promise((r) => setTimeout(r, 700));
+      const after = look();
+      btn.click();
+      await new Promise((r) => setTimeout(r, 700));
+      return { before, mid, after, back: look() };
+    })()`);
+    check('the ribbon lengthens by transform (no height animation), with the same 0.45 s drop',
+      ribbon.before.silk === 96 && ribbon.mid.box === 360 && ribbon.mid.silk > 96 && ribbon.mid.silk < 360 && ribbon.mid.moving.join() === 'transform'
+        && ribbon.mid.btnMoving.length === 0 && ribbon.after.silk === 360 && ribbon.back.silk === 96 && ribbon.back.box === 96, ribbon);
+    check('the ribbon\'s star rides down with its tip, and shows only while it marks the pages',
+      ribbon.mid.gap === 42 && ribbon.after.gap === 42 && ribbon.mid.star === 'visible' && ribbon.back.star === 'hidden', ribbon);
+
     // ── Desktop, reduce motion ──────────────────────────────
     await reduce(true);
     check('reduce motion: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
+    await addPressButtons();
+    const [stillPaper, stillPrimary] = [await press('#t-paper'), await press('#t-primary')];
+    check('reduce motion: a pressed button only darkens (no shrink, no sink)',
+      stillPaper.down.active && stillPaper.down.transform === 'none' && stillPaper.down.filter === 'brightness(0.9)'
+        && stillPrimary.down.transform === 'none' && /0px 3px 0px/.test(stillPrimary.down.shadow) && stillPrimary.down.filter === 'brightness(0.92)', { stillPaper, stillPrimary });
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
     await watchTransitions();
     const reduced = await evaluate(`(async () => {
       document.querySelector('button[aria-label="Next spread"]').click();
@@ -184,6 +293,8 @@ async function main() {
     // ── Phone ───────────────────────────────────────────────
     await reduce(false);
     check('phone: app hydrates', await open(`/page/${CAMEL_PAGE}`, phone));
+    const tab = await press('#nav-saved-btn');
+    check('phone: a bottom-bar tab answers a press, with no tap flash', scaled(tab.down.transform) && tab.down.flash === 'rgba(0, 0, 0, 0)', tab.down);
     await clickEntry('Camel');
     await sleep(500);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);

@@ -27,7 +27,7 @@ import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/bac
 import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
 import { flushSync } from 'react-dom';
-import { useReducedMotion, visibleElement } from '@/lib/motion';
+import { MOTION_SCALE, useReducedMotion, visibleElement } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
@@ -123,6 +123,10 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       localStorage.setItem('panna_settings', JSON.stringify({ ...ours, ...others, ...ours })); // ours first, and ours win
     } catch {}
   }, [settingsLoaded, lighting, speedMode, isMuted, dailyGoal]);
+  // Every --dur-* motion token (globals.css) keeps pace with the Page-turn speed.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--motion-scale', String(MOTION_SCALE[speedMode]));
+  }, [speedMode]);
 
   // Usage counts (src/lib/analytics.ts): started here, before the launch effect below gives the address back, so the
   // launch kind is still readable. The switch shows off, and can't be turned on, while the browser asks not to be tracked.

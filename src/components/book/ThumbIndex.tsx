@@ -72,7 +72,9 @@ export const ThumbIndex: React.FC<ThumbIndexProps> = ({
               boxShadow: isActive
                 ? '-2px 2px 6px rgba(0,0,0,0.35)'
                 : '1px 1px 3px rgba(0,0,0,0.15)',
-              transition: 'all 0.15s ease',
+              transitionProperty: 'background-color, color, margin-left, box-shadow',
+              transitionDuration: 'var(--dur-quick)',
+              transitionTimingFunction: 'var(--ease-out)',
             }}
             onMouseEnter={(e) => {
               if (!isActive) {

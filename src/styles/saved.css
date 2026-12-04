@@ -64,7 +64,7 @@
 .saved-toast {
   pointer-events: auto; display: flex; align-items: center; gap: var(--space-4); max-width: calc(100% - 24px);
   padding: 10px 10px 10px 16px; border-radius: var(--radius-md); background: var(--ink); color: var(--parch);
-  font: 15px var(--font-fell); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); animation: ui-sheet-up 0.2s ease-out;
+  font: 15px var(--font-fell); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); animation: ui-sheet-up var(--dur-base) var(--ease-out);
 }
 .saved-undo {
   min-height: 36px; padding: 0 12px; border: 1px solid var(--brass-line); border-radius: var(--radius-pill);

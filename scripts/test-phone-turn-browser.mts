@@ -112,6 +112,22 @@ await run('Phone page turn', async (t: any) => {
   await stageGone();
   check('after the turn #mobile-page is no longer inert', await evaluate(`!document.querySelector('#mobile-page').hasAttribute('inert')`));
 
+  // ── The page pill keeps its spaces on the turning copies ("p. 2,441 ▾", never "p.2,441▾") ──
+  // Widths are layout widths, so the leaf's rotation doesn't change them.
+  const pill = await evaluate(`(async () => {
+    const width = (el) => parseFloat(getComputedStyle(el).width);
+    const live = {}; live[document.querySelector('#page-number-btn').textContent] = width(document.querySelector('#page-number-btn'));
+    document.querySelector('button[aria-label="Next page"]').click();
+    await new Promise((r) => setTimeout(r, 150));
+    const copies = [...document.querySelectorAll('.phone-turn-stage .page-number-copy')].map((c) => ({ page: c.textContent, w: width(c),
+      text: getComputedStyle(c, '::before').content + c.textContent + getComputedStyle(c, '::after').content }));
+    for (let i = 0; i < 60 && document.querySelector('.phone-turn-stage'); i++) await new Promise((r) => setTimeout(r, 25));
+    live[document.querySelector('#page-number-btn').textContent] = width(document.querySelector('#page-number-btn'));
+    return { live, copies };
+  })()`);
+  check('mid-turn, both copies of the page pill read "p. N ▾" and are as wide as the live pill for their page',
+    pill.copies.length === 2 && pill.copies.every((c: any) => c.text === `"p.\u00a0"${c.page}"\u00a0▾"` && Math.abs(c.w - pill.live[c.page]) < 0.5), pill);
+
   // ── A turn onto a shorter page: the old page doesn't show under the copy (spec §5b, pages of different heights) ──
   // 2440 is 656 px tall at 412 px and 2441 is 592: the copy underneath is shorter than the live page it lies over.
   await load(TALL);

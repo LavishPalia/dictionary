@@ -8,7 +8,7 @@ html[data-first-visit] #today-screen { visibility: hidden; }
 .offer-dock {
   /* Under the header (40, and so under its search results) and the phone bottom bar (60); over the book (30s). */
   position: fixed; right: 24px; bottom: 24px; z-index: 39; width: min(420px, calc(100vw - 48px));
-  animation: offer-in 240ms ease-out;
+  animation: offer-in var(--dur-base) var(--ease-out);
 }
 .offer-card { box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3); }
 .offer-card .today-actions { flex-wrap: wrap; }

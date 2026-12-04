@@ -85,17 +85,19 @@ async function main() {
         spot: spot ? { top: spot.top, left: spot.left, bottom: spot.bottom, right: spot.right } : null,
         tip: { top: t.top, left: t.left, bottom: t.bottom, right: t.right }, vw: innerWidth, vh: innerHeight,
         sheet: Boolean(document.querySelector('#word-sheet')), menu: Boolean(document.querySelector('#reading-menu')),
+        moving: document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity),
       };
     })()`);
     const surrounds = (s, selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
       const r = el.getBoundingClientRect(); const s = ${JSON.stringify(s?.spot ?? null)};
       return !!s && s.top <= r.top + 1 && s.left <= r.left + 1 && s.bottom >= r.bottom - 1 && s.right >= r.right - 1; })()`);
-    // The step is showing and its spotlight has settled (sheets slide in, and the spotlight glides after them).
+    // The step is showing and its spotlight has settled (sheets slide in, and the spotlight glides after them). A spot that
+    // holds still is not enough: a sheet can wait a moment before it slides (a View Transition), so nothing may be moving.
     const waitStep = async (count) => {
       let prev = null;
       for (let i = 0; i < 60; i++) {
         const s = await step();
-        if (s?.count?.endsWith(count) && s.spot && prev && JSON.stringify(prev.spot) === JSON.stringify(s.spot)) return s;
+        if (s?.count?.endsWith(count) && s.spot && !s.moving && prev && JSON.stringify(prev.spot) === JSON.stringify(s.spot)) return s;
         prev = s?.count?.endsWith(count) && s.spot ? s : null;
         await sleep(150);
       }

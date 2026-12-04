@@ -48,7 +48,7 @@ export const DogEar: React.FC<DogEarProps> = ({
           filter: isLeftPage
             ? 'drop-shadow(2px 3px 5px rgba(60,35,10,0.45))'
             : 'drop-shadow(-2px 3px 5px rgba(60,35,10,0.45))',
-          transition: 'transform 0.18s ease',
+          transition: 'transform var(--dur-quick) var(--ease-out)',
         }}
         onMouseEnter={(e) => {
           e.currentTarget.style.transform = 'scale(1.05)';
@@ -124,7 +124,7 @@ export const DogEar: React.FC<DogEarProps> = ({
         background: isLeftPage
           ? 'linear-gradient(135deg, rgba(120,80,30,0.12) 0%, transparent 60%)'
           : 'linear-gradient(225deg, rgba(120,80,30,0.12) 0%, transparent 60%)',
-        transition: 'all 0.2s ease',
+        transition: 'opacity 0.2s ease', // the gradient swaps at once (gradients can't animate)
         opacity: 0.6,
       }}
       onMouseEnter={(e) => {

@@ -341,6 +341,8 @@ async function main() {
           if (el.closest('script, style, noscript, [disabled], [aria-disabled="true"], .ui-visually-hidden')) continue;
           // Drawn over a ::before dot the walk cannot see (the A–Z rail's current letter, 5.1:1 on its brass dot).
           if (el.matches('.letter-rail-letter[data-current="true"]')) continue;
+          // Drawn on the silk, a sibling layer the walk cannot see either (the ribbon's star: checked on the silk below).
+          if (el.matches('.ribbon-star')) continue;
           const box = el.getBoundingClientRect();
           const s = getComputedStyle(el);
           if (!box.width || !box.height || s.visibility === 'hidden') continue;
@@ -427,6 +429,9 @@ async function main() {
     const bubble = await inPage(`const b = document.querySelector('#letter-bubble'); if (!b) return null;
       return { bright: bright(['#mobile-page'], 0.5), text: textOn([['bubble letter', '.letter-bubble-letter']], parseAll(getComputedStyle(b).backgroundColor)[0]) };`);
     check('phone: with the ribbon on and the rail bubble showing, nothing is bright', bubble && bubble.bright.length === 0, bubble);
+    const starOnSilk = await inPage(`const silk = document.querySelector('#mobile-ribbon > span');
+      return parseAll(getComputedStyle(silk).backgroundImage).flatMap((stop) => textOn([['ribbon star', '#mobile-ribbon .ribbon-star']], stop));`);
+    check('phone: the ribbon star passes 4.5:1 on every shade of the silk', starOnSilk?.length === 3 && starOnSilk.every((t) => t.ok), starOnSilk);
     check('phone: the rail bubble letter passes 4.5:1', bubble?.text.every((t) => t.ok), bubble?.text);
     const phoneAxe = await axeContrast('#mobile-page');
     check('phone: axe finds no contrast problem on the page in Evening', phoneAxe?.length === 0, phoneAxe);

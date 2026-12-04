@@ -2,8 +2,25 @@
 
 import { useEffect, useState } from 'react';
 
-// Motion helpers. Every animation in the app checks the reader's "reduce motion" setting: page turns become
-// instant, the cover opens without swinging, and decorative flourishes are skipped.
+// Motion helpers and tokens. Every animation in the app checks the reader's "reduce motion" setting: page turns
+// become instant, the cover opens without swinging, and decorative flourishes are skipped.
+
+/**
+ * The motion tokens, mirroring the --dur-* and --ease-* custom properties in globals.css. New motion uses these, never
+ * new numbers. Durations are in ms at Normal speed; in CSS they are multiplied by --motion-scale.
+ */
+export const DUR = { press: 90, quick: 150, base: 220, sheet: 260, calm: 700 } as const;
+export const EASE = {
+  out: 'cubic-bezier(.2, .8, .2, 1)', // anything arriving
+  in: 'cubic-bezier(.4, 0, 1, 1)', // anything leaving
+  ink: 'cubic-bezier(.3, .7, .3, 1)', // ink, folds, the headword glide
+  stamp: 'cubic-bezier(.3, 1.6, .5, 1)', // stamps and springs
+} as const;
+/** An exit takes 70% of its entrance (a sheet: 260 ms in, 182 ms out). */
+export const exitMs = (ms: number): number => Math.round(ms * 0.7);
+/** --motion-scale for each Page-turn speed: every duration keeps pace with the reader's choice. Instant turns pages at
+ *  once but leaves the rest of the motion as it is. */
+export const MOTION_SCALE: Record<'slow' | 'realistic' | 'brisk' | 'instant', number> = { slow: 1.3, realistic: 1, brisk: 0.7, instant: 1 };
 
 const QUERY = '(prefers-reduced-motion: reduce)';
 
