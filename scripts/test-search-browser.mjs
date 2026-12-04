@@ -160,7 +160,8 @@ async function main() {
       // 300 ms are they there to be chosen; then they dim and a press on one does nothing (nor reaches the book below).
       await type('cam');
       await evaluate(`(() => { const f = window.__realFetch = window.__realFetch || window.fetch;
-        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, ...a)) : f(u, ...a); return true; })()`);
+        window.__answered = 0;
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, ...a)).then((res) => { window.__answered++; return res; }) : f(u, ...a); return true; })()`);
       const slow = await evaluate(`(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms)), input = document.querySelector('#lookup-input');
         window.__look = () => { const p = document.querySelector('#lookup-panel'), o = p?.querySelector('.lookup-option');
@@ -168,8 +169,13 @@ async function main() {
             opacity: o ? +getComputedStyle(o.closest('#lookup-panel > *')).opacity : null }; };
         window.__from = location.pathname;
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'came'); input.dispatchEvent(new Event('input', { bubbles: true }));
+        const t0 = performance.now();
         await wait(200); const early = window.__look();
-        await wait(300); const late = window.__look();
+        while (!document.querySelector('#lookup-panel[data-stale]') && performance.now() - t0 < 1200) await wait(20);
+        const staleAt = Math.round(performance.now() - t0);
+        // The dimming is a 150 ms fade: waited for by frames (Evening's lamp makes headless frames slow on desktop).
+        for (let i = 0; i < 60 && window.__look().opacity === 1; i++) await new Promise((r) => requestAnimationFrame(r));
+        const late = { ...window.__look(), staleAt };
         const o = document.querySelector('#lookup-panel .lookup-option').getBoundingClientRect();
         return { early, late, x: o.left + o.width / 2, y: o.top + o.height / 2 };
       })()`);
@@ -183,14 +189,14 @@ async function main() {
         const pressed = { path: location.pathname === window.__from, card: Boolean(document.querySelector('#word-sheet')), focus: document.activeElement?.id === 'lookup-input' };
         for (let i = 0; i < 40 && document.querySelector('#lookup-panel[data-stale]'); i++) await wait(100);
         await wait(200);
-        return { pressed, after: window.__look(), first: document.querySelector('#lookup-panel .lookup-hw')?.textContent };
+        return { pressed, after: window.__look(), answered: window.__answered };
       })()`));
       check(`${sizeName}: slow results: for the first 300 ms the old rows hold still and can be chosen`, slow.early.state === 'open' && !slow.early.stale && slow.early.events === 'auto' && slow.early.opacity === 1, slow);
       check(`${sizeName}: slow results: after 300 ms the panel still holds still, its rows dimmed and out of reach`,
-        slow.late.state === 'open' && slow.late.stale && slow.late.events === 'none' && slow.late.opacity < 1, slow);
+        slow.late.state === 'open' && slow.late.stale && slow.late.staleAt >= 280 && slow.late.staleAt < 700 && slow.late.events === 'none' && slow.late.opacity < 1, slow);
       check(`${sizeName}: slow results: a press on a dimmed row does nothing (no word opens, the page stays) and the box keeps focus`,
         slow.pressed.path && !slow.pressed.card && slow.pressed.focus, slow.pressed);
-      check(`${sizeName}: slow results: when they arrive, the rows are live again`, slow.after.state === 'open' && !slow.after.stale && slow.after.events === 'auto' && /^Came/.test(slow.first ?? ''), slow);
+      check(`${sizeName}: slow results: when they arrive, the rows are live again`, slow.after.state === 'open' && !slow.after.stale && slow.after.events === 'auto' && slow.after.opacity === 1 && slow.answered === 1, slow);
       // A server error is answered like no connection, instead of leaving the last query's rows standing.
       await evaluate(`(() => { const f = window.__realFetch;
         window.fetch = (u, ...a) => String(u).includes('/api/search') ? Promise.resolve(new Response('oops', { status: 500 })) : f(u, ...a); return true; })()`);
