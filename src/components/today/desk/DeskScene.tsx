@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Light } from '@/lib/lighting';
-import { useLite, useReducedMotion } from '@/lib/motion';
+import { isLite, prefersReducedMotion, useLite, useReducedMotion } from '@/lib/motion';
 import { aimToScene, clampScene, DEFAULT_AIM, lampGeometry, readDesk, SCENE_W, type Aim, type LightVersion } from '@/lib/desk';
 import { LampArt, lampLabel, shadeHitStyle } from '@/components/desk/LampArt';
 import { createDeskLight } from './deskLight';
@@ -61,7 +61,9 @@ export function DeskScene({ wide, light, onToggleLamp, book, notebook }: DeskSce
   // was found too slow for it.
   useEffect(() => {
     const supported = typeof window !== 'undefined' && 'SVGFESpotLightElement' in window;
-    setVersion(!reduced && !lite && supported && readDesk().light !== 'A' ? 'B' : 'A');
+    // The hooks still say Full and not lite while hydrating: read <html> too, so B never mounts only to be thrown away.
+    const plain = reduced || lite || prefersReducedMotion() || isLite();
+    setVersion(!plain && supported && readDesk().light !== 'A' ? 'B' : 'A');
   }, [reduced, lite]);
   useEffect(() => {
     const scene = sceneRef.current;

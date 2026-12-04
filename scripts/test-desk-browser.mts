@@ -339,10 +339,16 @@ await run('Desk scene', async (t: any) => {
     check('light: A’s darkness also stays under the book and the notebook', await evaluate(`(() => { const z = (s) => Number(getComputedStyle(document.querySelector(s)).zIndex);
       return z('.desk-dark') < z('.desk-book') && z('.desk-dark') < z('.desk-notebook'); })()`));
     await reduceMotion(true);
+    // Every light B the page mounts, from the first moment of the load (hydration included).
+    const watchB = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__lightB = 0; new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('#desk-light-b') || n.querySelector('#desk-light-b'))) window.__lightB++; })
+      .observe(document, { childList: true, subtree: true });` })).identifier;
     await open('/', { ...QUIET, panna_settings: settings({ lighting: 'evening' }), panna_desk: { noted: true } });
     await waitFor(`Boolean(document.querySelector('.desk-scene'))`);
     await sleep(300);
     check('reduced motion: the CSS light (A)', !(await exists('#desk-light-b')));
+    check('reduced motion: light B never mounts, not even for a moment while the page hydrates', (await evaluate('window.__lightB')) === 0, await evaluate('window.__lightB'));
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: watchB });
     const r0 = await evaluate(`getComputedStyle(document.querySelector('.desk-scene')).getPropertyValue('--tx')`);
     await evaluate(`document.querySelector('#desk-lamp').focus(); true`);
     await press('ArrowRight', 'ArrowRight', 39);

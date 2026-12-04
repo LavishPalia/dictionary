@@ -530,9 +530,15 @@ await run('Phone page turn', async (t: any) => {
   // in the same session, at phone size.
   await setSize(P412);
   await evaluate(`localStorage.setItem('panna_settings', ${JSON.stringify(JSON.stringify(settings('evening')))}); true`);
+  // Every light B the page mounts, from the first moment of the load (hydration included).
+  const watchB = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__lightB = 0; new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('.book-light--b, #book-spot-filter') || n.querySelector('.book-light--b, #book-spot-filter'))) window.__lightB++; })
+    .observe(document, { childList: true, subtree: true });` })).identifier;
   await go(`/page/${SHORT}`);
   await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#mobile-page .entry-text').length > 0`, 20000);
   await sleep(1500);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: watchB });
+  check('lite: reloaded, the lamp never mounts light B, not even for a moment while the page hydrates', (await evaluate('window.__lightB')) === 0, await evaluate('window.__lightB'));
   const lite = await evaluate(`(async () => { document.querySelector('button[aria-label="Next page"]').click();
     await new Promise((r) => setTimeout(r, 150));
     const cast = document.querySelector('.phone-turn-cast');

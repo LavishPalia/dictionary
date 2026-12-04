@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Light } from '@/lib/lighting';
 import { readDesk, type LightVersion } from '@/lib/desk';
-import { useLite } from '@/lib/motion';
+import { isLite, prefersReducedMotion, useLite } from '@/lib/motion';
 import type { LampSwitch } from '@/components/desk/useLampSwitch';
 import { LampNote } from '@/components/desk/LampNote';
 import { BookLightFilter } from './BookLightLayer';
@@ -24,7 +24,10 @@ export function useBookLightVersion(reduced: boolean, recheck: unknown): [LightV
   const lite = useLite();
   useEffect(() => {
     const supported = typeof window !== 'undefined' && 'SVGFESpotLightElement' in window;
-    setVersion(!reduced && !lite && supported && readDesk().light !== 'A' ? 'B' : 'A');
+    // The hooks still say Full and not lite while hydrating: read <html> too, so a reload of a lite or reduced session
+    // never mounts light B only to throw it away.
+    const plain = reduced || lite || prefersReducedMotion() || isLite();
+    setVersion(!plain && supported && readDesk().light !== 'A' ? 'B' : 'A');
   }, [reduced, lite, recheck]);
   return [version, () => setVersion('A')];
 }
