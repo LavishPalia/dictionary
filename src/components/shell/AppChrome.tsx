@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui';
-import { DUR, isCovered, liveExitMs, motionLevel, starLanding } from '@/lib/motion';
+import { DUR, isCovered, liveExitMs, motionLevel, starLanding, whenOverlaysGone } from '@/lib/motion';
 import { BookIcon, CardsIcon, MoreIcon, PlayIcon, StarIcon, SunIcon } from '@/components/ui/icons';
 
 // Top bar. Desktop: wordmark, search, Book, Today, Saved, Review, Play, ⋯. Phones: search and ⋯ only (Saved lives in the bottom bar).
@@ -101,23 +101,20 @@ function SavedLabel({ count, loaded }: { count: number; loaded: boolean }) {
     const seen = button && button.getBoundingClientRect().width > 0;
     if (quiet || count < from || motionLevel() === 'off' || !seen) { apply(false); return; }
     let live = true;
-    let timer = 0;
+    let cancel = () => {};
     const tick = async () => {
       const flight = starLanding();
       if (flight) await flight;
       if (!live) return;
       if (button && isCovered(button)) {
-        // Hidden under the word panel: wait until it has gone (a closing panel still slides out over it).
-        await new Promise<void>((resolve) => {
-          const poll = () => { if (!live) return resolve(); if (isCovered(button) || document.querySelector('[data-state="closing"]')) timer = window.setTimeout(poll, 40); else resolve(); };
-          poll();
-        });
+        // Hidden under a sheet (the word panel): wait until every sheet has gone, slide-out included.
+        await new Promise<void>((resolve) => { cancel = whenOverlaysGone(resolve); });
         if (!live) return;
       }
       apply(true);
     };
     void tick();
-    return () => { live = false; window.clearTimeout(timer); };
+    return () => { live = false; cancel(); };
   }, [count, loaded]);
 
   // The roll is over after its --dur-base (220 ms); the plain number takes its place.

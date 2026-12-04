@@ -5,6 +5,7 @@ import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import { buildSync } from 'esbuild'; // already installed with tsx: bundles the usePresence probe below
 // The page Camel is on: tests open it to tap a known entry (page numbers change when the book grows).
 const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
@@ -23,6 +24,27 @@ const MIRROR = JSON.parse(spawnSync(process.execPath, ['node_modules/tsx/dist/cl
       [Array(40).fill(70), 16.7], [Array(40).fill(17).map((d, i) => (i === 3 ? 60 : d)), 16.7], [Array(5).fill(90), 16.7], [Array(6).fill(90), 16.7], [Array(40).fill(70), 0]]
       .map(([d, screen]) => m.turnRanSlow(d, screen)) })))`],
   { encoding: 'utf8' }).stdout);
+
+// usePresence on its own: a bundle of React and src/lib/motion.ts that renders one element through the hook, for a blank
+// page. `render(props)` renders synchronously; `log` holds every presence the hook returned.
+const PRESENCE_PROBE = buildSync({
+  stdin: { resolveDir: process.cwd(), loader: 'tsx', sourcefile: 'presence-probe.tsx', contents: `
+    import { createElement as h, useRef } from 'react';
+    import { flushSync } from 'react-dom';
+    import { createRoot } from 'react-dom/client';
+    import { overlaysShown, usePresence, whenOverlaysGone } from './src/lib/motion';
+    const log = [];
+    function Thing({ open, exitTime, withRef, covers, cls }) {
+      const ref = useRef(null);
+      const presence = usePresence(open, exitTime, { ref: withRef ? ref : undefined, covers });
+      log.push(presence);
+      return presence ? h('div', { ref, id: 'thing', className: cls ?? 'thing', 'data-state': presence }) : null;
+    }
+    const root = createRoot(document.getElementById('probe-root'));
+    window.__presence = { log, overlaysShown, whenOverlaysGone, render: (props) => flushSync(() => root.render(h(Thing, props))) };` },
+  bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
+  define: { 'process.env.NODE_ENV': '"production"' },
+}).outputFiles[0].text;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = 9323 + Number(process.env.PANNA_CDP_OFFSET || 0);
@@ -83,6 +105,59 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+
+    // ── usePresence on a blank page (C3, C4): when an exit ends, an exit time of 0, reopening, the overlay store ──
+    await send('Page.navigate', { url: 'about:blank' });
+    await sleep(300);
+    await evaluate(`document.body.innerHTML = '<div id="probe-root"></div>'; const st = document.createElement('style');
+      st.textContent = '.thing, .plain { width: 20px; height: 20px; } .thing[data-state="closing"] { animation: probe-out 100ms forwards; } @keyframes probe-out { to { opacity: 0; } }';
+      document.head.appendChild(st); true`);
+    await evaluate(`${PRESENCE_PROBE}; true`);
+    // Renders it open, then closed: its state right after closing, the presences returned since, and how long until it went.
+    const exitTook = (props) => evaluate(`(async () => {
+      const p = window.__presence, props = ${JSON.stringify(props)};
+      p.render({ ...props, open: true });
+      await new Promise((r) => setTimeout(r, 50));
+      p.log.length = 0;
+      const t0 = performance.now(); p.render({ ...props, open: false });
+      const state = document.querySelector('#thing')?.dataset.state ?? null;
+      while (document.querySelector('#thing') && performance.now() - t0 < 2000) await new Promise((r) => requestAnimationFrame(r));
+      return { state, ms: Math.round(performance.now() - t0), log: [...p.log] };
+    })()`);
+    const zero = await exitTook({ exitTime: 0 });
+    check('C3: usePresence with an exit time of 0 unmounts at once, with no closing render', zero.state === null && !zero.log.includes('closing') && zero.ms < 50, zero);
+    const timed = await exitTook({ exitTime: 300 });
+    check('C3: without a ref, the exit ends on its timer (300 ms plus two frames\' slack)', timed.state === 'closing' && timed.ms >= 300 && timed.ms < 700, timed);
+    const ended = await exitTook({ exitTime: 300, withRef: true });
+    check('C3: with a ref, the exit ends when its animation does (100 ms here), well before the 300 ms cap', ended.state === 'closing' && ended.ms >= 90 && ended.ms < 250, ended);
+    const capped = await exitTook({ exitTime: 300, withRef: true, cls: 'plain' });
+    check('C3: with a ref but no exit animation to end, the timer is the cap', capped.state === 'closing' && capped.ms >= 300 && capped.ms < 700, capped);
+    const reopened = await evaluate(`(async () => { const p = window.__presence;
+      p.render({ open: true, exitTime: 300, withRef: true }); await new Promise((r) => setTimeout(r, 50));
+      p.render({ open: false, exitTime: 300, withRef: true }); await new Promise((r) => setTimeout(r, 40));
+      const during = document.querySelector('#thing')?.dataset.state;
+      p.render({ open: true, exitTime: 300, withRef: true }); const back = document.querySelector('#thing')?.dataset.state;
+      await new Promise((r) => setTimeout(r, 500));
+      const later = document.querySelector('#thing')?.dataset.state ?? null;
+      p.render({ open: false, exitTime: 0 }); return { during, back, later }; })()`);
+    check('C3: reopened during its exit, it is open again at once and stays', reopened.during === 'closing' && reopened.back === 'open' && reopened.later === 'open', reopened);
+    const store = await evaluate(`(async () => { const p = window.__presence, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const props = { exitTime: 300, withRef: true, covers: true };
+      const before = p.overlaysShown();
+      p.render({ ...props, open: true }); await wait(50);
+      const open = p.overlaysShown();
+      const t0 = performance.now(); let doneAt = null;
+      p.render({ ...props, open: false }); await wait(0);
+      p.whenOverlaysGone(() => { doneAt = performance.now() - t0; });
+      const closing = p.overlaysShown();
+      while (document.querySelector('#thing') && performance.now() - t0 < 2000) await new Promise((r) => requestAnimationFrame(r));
+      const goneAt = performance.now() - t0;
+      await wait(50);
+      const t1 = performance.now(); const capAt = await new Promise((r) => p.whenOverlaysGone(() => r(performance.now() - t1)));
+      return { before, open, closing, after: p.overlaysShown(), doneAt: doneAt && Math.round(doneAt), goneAt: Math.round(goneAt), capAt: Math.round(capAt) }; })()`);
+    check('C3: a covering presence counts in the overlay store while open and while leaving, and whenOverlaysGone fires as it goes',
+      store.before === 0 && store.open === 1 && store.closing === 1 && store.after === 0 && store.doneAt !== null && store.doneAt >= 90 && store.doneAt <= store.goneAt + 40, store);
+    check('C3: with no overlay counted, whenOverlaysGone falls back to its 1 s cap', store.capAt >= 990 && store.capAt < 1300, store);
 
     const desktop = { width: 1440, height: 900, mobile: false };
     const phone = { width: 390, height: 844, mobile: true };
@@ -259,9 +334,12 @@ async function main() {
     const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName), count: document.querySelector('#open-bookmarks-btn .app-count')?.textContent ?? null })`);
     check('W3: saving stamps the star, but none flies to Saved (it is under the panel), and the count has not ticked yet',
       !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
+    // Something else on its way out elsewhere (not a sheet: a toast, a row folding) must not hold the count back.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="t-stray" data-state="closing"></div>'); true`);
     await key('Escape');
     const arrived = await countArrives();
-    check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1',
+    await evaluate(`document.querySelector('#t-stray')?.remove(); true`);
+    check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1; something else closing elsewhere does not hold it',
       arrived.after >= 120 && arrived.after < 600 && arrived.look.count === '1', arrived);
     check('N3: the first count stamps in, 220 ms, and the Saved star fills with ink over 250 ms, ease-out',
       arrived.stamp?.includes('count-stamp') && arrived.look.fill.some((f) => f.startsWith('saved-fill 250 ') && /cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)/.test(f)) && arrived.look.filled, arrived);

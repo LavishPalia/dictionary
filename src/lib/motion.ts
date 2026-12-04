@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { isLite, motionLevel, osReducesMotion, prefersReducedMotion, subscribeMotion, type MotionLevel } from './motion-level';
 
 // Motion helpers and tokens. Every animation in the app checks the motion level (motion-level.ts): under Off (the
@@ -42,14 +42,24 @@ const EXIT_SLACK_MS = 34;
 
 export type Presence = 'open' | 'closing' | null;
 
+export interface PresenceOptions {
+  /** The element that carries data-state. Given, the exit ends as soon as everything in it has finished playing
+   *  (animationend), with the exit time as the cap; without it, on the timer. */
+  ref?: RefObject<HTMLElement | null>;
+  /** It covers the page while on screen or leaving (a sheet): it is counted in the overlay store (overlaysShown), and
+   *  what waits for the page to show again (the Saved count) waits for it. */
+  covers?: boolean;
+}
+
 /**
  * Keeps something on screen while it leaves (C3). Returns 'open' while `open`, then 'closing' for the length of its
  * exit, then null: unmount it then. Put the result on the element as data-state, where the CSS plays the exit for
  * [data-state='closing'] (with --ease-in, forwards). Reopening during the exit makes it 'open' again at once; an exit
  * time of 0 unmounts at once. `exitTime` is the exit at Normal speed, e.g. exitMs(DUR.sheet); see liveExitMs.
  * Give the element the class motion-fade too: under reduced motion it then fades in and out over FADE_MS (motion.css).
+ * Pass `ref` (the same element) so the exit ends when its animations do; see PresenceOptions.
  */
-export function usePresence(open: boolean, exitTime: number): Presence {
+export function usePresence(open: boolean, exitTime: number, { ref, covers = false }: PresenceOptions = {}): Presence {
   const [closing, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -58,10 +68,55 @@ export function usePresence(open: boolean, exitTime: number): Presence {
   }
   useEffect(() => {
     if (!closing) return;
-    const timer = window.setTimeout(() => setClosing(false), liveExitMs(exitTime) + EXIT_SLACK_MS);
-    return () => window.clearTimeout(timer);
-  }, [closing, exitTime]);
+    const end = () => setClosing(false);
+    const timer = window.setTimeout(end, liveExitMs(exitTime) + EXIT_SLACK_MS);
+    const el = ref?.current;
+    if (!el) return () => window.clearTimeout(timer);
+    // Over once nothing in it still plays (a loop inside never ends: the timer covers that). getAnimations() brings
+    // styles up to date first, so an exit that has not drawn its first frame yet is already counted.
+    const onEnd = () => {
+      const playing = el.getAnimations({ subtree: true })
+        .some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+      if (!playing) end();
+    };
+    el.addEventListener('animationend', onEnd);
+    return () => { window.clearTimeout(timer); el.removeEventListener('animationend', onEnd); };
+  }, [closing, exitTime, ref]);
+  const shown = open || closing;
+  useEffect(() => (covers && shown ? holdOverlay() : undefined), [covers, shown]);
   return open ? 'open' : closing ? 'closing' : null;
+}
+
+// ── The overlay store: what covers the page (sheets) while on screen or leaving ──
+let overlays = 0;
+const overlayListeners = new Set<() => void>();
+function holdOverlay(): () => void {
+  overlays++;
+  overlayListeners.forEach((listener) => listener());
+  return () => { overlays--; overlayListeners.forEach((listener) => listener()); };
+}
+
+/** How many page-covering overlays (usePresence with `covers`: sheets) are on screen or on their way out. */
+export function overlaysShown(): number {
+  return overlays;
+}
+
+/** Calls `listener` whenever an overlay comes or goes; returns the unsubscribe. */
+export function subscribeOverlays(listener: () => void): () => void {
+  overlayListeners.add(listener);
+  return () => { overlayListeners.delete(listener); };
+}
+
+/**
+ * Calls `done` once no page-covering overlay is on screen or leaving. With none counted (something else covers the
+ * page), it calls `done` after `capMs` instead of waiting on the screen. Returns a cancel.
+ */
+export function whenOverlaysGone(done: () => void, capMs = 1000): () => void {
+  let timer = 0;
+  const finish = () => { stop(); window.clearTimeout(timer); done(); };
+  const stop = subscribeOverlays(() => { if (overlays === 0) finish(); });
+  if (overlays === 0) timer = window.setTimeout(finish, capMs);
+  return () => { stop(); window.clearTimeout(timer); };
 }
 
 /** What a closing element keeps showing: `value` while `open`, then the last value it had while open (its content

@@ -127,7 +127,10 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
   returnFocusRef.current = returnFocusTo;
   const backClosesRef = useRef(backCloses);
   backClosesRef.current = backCloses;
-  const presence = usePresence(open, exitMs(DUR.sheet));
+  // The scrim carries data-state: its exit (the sheet sliding out, its dark layer fading) ends the closing state. A sheet
+  // covers the page, so it counts in the overlay store while on screen or leaving.
+  const scrim = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open, exitMs(DUR.sheet), { ref: scrim, covers: true });
   const shown = useLastOpen(children, open);
 
   useEffect(() => {
@@ -169,7 +172,7 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
   if (!presence) return null;
   const closing = presence === 'closing';
   return (
-    <div id={scrimId} className={cx('ui-scrim', variant === 'side' && 'ui-scrim--side', 'motion-fade')} data-state={presence} inert={closing}
+    <div ref={scrim} id={scrimId} className={cx('ui-scrim', variant === 'side' && 'ui-scrim--side', 'motion-fade')} data-state={presence} inert={closing}
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
         ref={panel}

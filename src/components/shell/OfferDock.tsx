@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Button, Card } from '@/components/ui';
 import type { Offer } from '@/lib/offers';
 import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
@@ -10,11 +10,12 @@ import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 // It slides away with the card it showed (offers.css).
 export function OfferDock({ offer, hidden, children }: { offer: Offer | null; hidden: boolean; children: ReactNode }) {
   const open = !hidden && offer !== null;
-  const presence = usePresence(open, exitMs(DUR.base));
+  const dock = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open, exitMs(DUR.base), { ref: dock });
   const shown = useLastOpen(children, open);
   if (!presence) return null;
   return (
-    <div className="offer-dock motion-fade" id="offer-dock" role="region" aria-label="Suggestion" data-state={presence} inert={presence === 'closing'}>
+    <div ref={dock} className="offer-dock motion-fade" id="offer-dock" role="region" aria-label="Suggestion" data-state={presence} inert={presence === 'closing'}>
       {shown}
     </div>
   );

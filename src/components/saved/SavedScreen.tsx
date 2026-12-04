@@ -136,7 +136,8 @@ export function SavedScreen(props: SavedScreenProps) {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The message slides out with its text, after it has gone from state.
-  const toastPresence = usePresence(toast !== null, exitMs(DUR.base));
+  const toastRef = useRef<HTMLDivElement>(null);
+  const toastPresence = usePresence(toast !== null, exitMs(DUR.base), { ref: toastRef });
   const shownToast = useLastOpen(toast, toast !== null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -463,7 +464,7 @@ export function SavedScreen(props: SavedScreenProps) {
 
       <div className="saved-toast-slot" role="status" aria-live="polite">
         {toastPresence && shownToast && (
-          <div className="saved-toast motion-fade" data-state={toastPresence} inert={toastPresence === 'closing'}>
+          <div ref={toastRef} className="saved-toast motion-fade" data-state={toastPresence} inert={toastPresence === 'closing'}>
             <span>{shownToast.text}</span>
             {shownToast.undo && (
               <button type="button" className="saved-undo" onClick={() => { shownToast.undo?.(); clearTimeout(toastTimer.current); setToast(null); }}>Undo</button>

@@ -214,7 +214,8 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   const shownRef = useRef(false);
   const panelHeld = panelOpen || (isOpen && trimmed !== '' && shownRef.current);
   useEffect(() => { shownRef.current = panelHeld; }, [panelHeld]);
-  const panelPresence = usePresence(panelHeld, exitMs(PANEL_IN_MS));
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelPresence = usePresence(panelHeld, exitMs(PANEL_IN_MS), { ref: panelRef });
   const active = panelOpen && options[selectedIndex] ? selectedIndex : -1;
 
   useEffect(() => {
@@ -433,7 +434,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       <div className="ui-visually-hidden" role="status" aria-live="polite">{statusText}</div>
 
       {panelPresence && (
-        <div className="lookup-panel motion-fade" id="lookup-panel" data-state={panelPresence} inert={panelPresence === 'closing'}>
+        <div ref={panelRef} className="lookup-panel motion-fade" id="lookup-panel" data-state={panelPresence} inert={panelPresence === 'closing'}>
           {panelBody}
         </div>
       )}
