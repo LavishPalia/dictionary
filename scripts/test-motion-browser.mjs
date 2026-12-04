@@ -316,6 +316,41 @@ async function main() {
     await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: animWatch });
     await evaluate(`localStorage.removeItem('panna_saved_words'); true`);
 
+    // The flight (N3). At 1920 × 1080 the header's Saved button is clear of the 460 px word panel, so this is the normal
+    // desktop path: at Full a star flies there and the count ticks once it has landed; at Calm no star, the count ticks at once.
+    const wide = { width: 1920, height: 1080, mobile: false };
+    const saveAndWatch = () => evaluate(`(async () => {
+      const b = document.querySelector('#open-bookmarks-btn').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      const clear = Boolean(hit && (hit.closest('#open-bookmarks-btn') || hit.classList.contains('ui-scrim')));
+      const t0 = performance.now(); document.querySelector('#save-word-btn').click();
+      let starAt = null, starGone = null, countAt = null;
+      while (performance.now() - t0 < 2500) {
+        const now = Math.round(performance.now() - t0), star = document.querySelector('.motion-flying-star');
+        if (star && starAt === null) starAt = now;
+        if (!star && starAt !== null && starGone === null) starGone = now;
+        if (countAt === null && document.querySelector('#open-bookmarks-btn .app-count')) countAt = now;
+        if (countAt !== null && (starAt === null ? now > 1000 : starGone !== null)) break;
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { clear, starAt, starGone, countAt, count: document.querySelector('#open-bookmarks-btn .app-count')?.textContent ?? null };
+    })()`);
+    for (const level of ['full', 'calm']) {
+      await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'calm' ? ", motion: 'calm'" : ''} })); true`);
+      await open(`/page/${CAMEL_PAGE}`, wide);
+      await clickEntry('Camel');
+      await sleep(700);
+      const flight = await saveAndWatch();
+      if (level === 'full') {
+        check('N3 1920: Full: a star flies from Save to the Saved button (which the panel leaves clear), and the count ticks only once it has landed',
+          flight.clear && flight.starAt !== null && flight.starAt < 150 && flight.starGone >= 500 && flight.countAt >= flight.starGone && flight.count === '1', flight);
+      } else {
+        check('N3 1920: Calm: no star flies, and the count ticks at once',
+          flight.clear && flight.starAt === null && flight.countAt !== null && flight.countAt < 200 && flight.count === '1', flight);
+      }
+      await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+      await key('Escape');
+      await sleep(400);
+    }
     await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
     await open(`/page/${CAMEL_PAGE}`, desktop);
 
