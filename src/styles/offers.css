@@ -10,10 +10,12 @@ html[data-first-visit] #today-screen { visibility: hidden; }
   position: fixed; right: 24px; bottom: 24px; z-index: 39; width: min(420px, calc(100vw - 48px));
   animation: offer-in var(--dur-base) var(--ease-out);
 }
+/* Going (answered, or hidden for a sheet): it slides back down as it fades (OfferDock keeps it on screen meanwhile). */
+.offer-dock[data-state='closing'] { pointer-events: none; animation: offer-out var(--dur-base-exit) var(--ease-in) forwards; }
 .offer-card { box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3); }
 .offer-card .today-actions { flex-wrap: wrap; }
 @keyframes offer-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .offer-dock { animation: none; } }
+@keyframes offer-out { to { opacity: 0; transform: translateY(12px); } }
 
 @media (max-width: 1023px) {
   .offer-dock { left: 16px; right: 16px; width: auto; bottom: calc(62px + env(safe-area-inset-bottom) + 12px); }

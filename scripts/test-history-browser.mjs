@@ -90,7 +90,7 @@ async function main() {
     const waitFor = async (expression, tries = 30) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return true; await sleep(100); } return false; };
     const type = async (text) => {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-      await waitFor(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`, 30);
+      await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 30);
       await sleep(150);
     };
     const history = () => evaluate(`JSON.parse(localStorage.getItem('panna_history') || 'null')`);
@@ -135,7 +135,7 @@ async function main() {
 
       // ── Search ──
       await type('camel');
-      await evaluate(`[...document.querySelectorAll('#lookup-panel [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
       await sleep(1500);
       let h = await history();
       check(`${sizeName}: search records a lookup`, h?.[0]?.normalized === 'camel' && h[0].source === 'search' && h[0].count === 1 && h[0].meaning_hi.length > 0, h?.[0]);
@@ -149,11 +149,11 @@ async function main() {
 
       // ── Search box recents ──
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); input.blur(); input.focus(); return true; })()`);
-      await waitFor(`Boolean(document.querySelector('#lookup-panel .lookup-recent-word'))`, 20);
+      await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] .lookup-recent-word'))`, 20);
       h = await history();
       const recents = await evaluate(`(() => { const p = document.querySelector('#lookup-panel'); return p ? { words: [...p.querySelectorAll('.lookup-recent-word')].map((e) => e.textContent), link: document.querySelector('#lookup-history-link')?.textContent ?? null, clear: [...p.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Clear') } : null; })()`);
       check(`${sizeName}: search box recents come from history`, recents?.words[0] === h?.[0]?.headword && recents.link?.includes('History') && !recents.clear, { recents, first: h?.[0]?.headword });
-      await evaluate(`[...document.querySelectorAll('#lookup-panel [role="option"]')][0].click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')][0].click(); true`);
       await sleep(1500);
       w = await find('camel');
       check(`${sizeName}: picking a recent word records it as a search`, w?.source === 'search' && w.count === 1, w);
@@ -241,13 +241,13 @@ async function main() {
       // Look words up after the migration (a search pick, then a search-box recent): the old key stays as it was.
       const SEEDED = JSON.stringify([{ headword: 'Heal', page: 40 }]);
       await type('camel');
-      await evaluate(`[...document.querySelectorAll('#lookup-panel [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
       await sleep(1500);
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); input.blur(); input.focus(); return true; })()`);
-      await waitFor(`Boolean(document.querySelector('#lookup-panel .lookup-recent-word'))`, 20);
+      await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] .lookup-recent-word'))`, 20);
       const link = await evaluate(`(() => { const r = document.querySelector('#lookup-history-link')?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null; })()`);
       check(`${sizeName}: "History ›" is a 44px target`, link && link.h >= 43.5 && link.w >= 43.5, link);
-      await evaluate(`[...document.querySelectorAll('#lookup-panel [role="option"]')].find((o) => o.textContent.includes('Heal'))?.click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.textContent.includes('Heal'))?.click(); true`);
       await sleep(1500);
       await evaluate(`document.activeElement?.blur(); true`);
       h = await history();
@@ -352,8 +352,8 @@ async function main() {
       await sleep(300);
       check(`${sizeName}: Clear history, with Undo`, Array.isArray(cleared) && cleared.length === 0 && emptyShown && (await history())?.map((x) => x.normalized).join('|') === beforeClear
         && (await tabHist())?.rows.length === 4, { cleared, emptyShown, after: (await history())?.map((x) => x.normalized), beforeClear });
-      for (let i = 0; i < 5; i++) { await openRecents(); if (await waitFor(`Boolean(document.querySelector('#lookup-panel .lookup-recent-word'))`, 10)) break; }
-      const recentBeforeClear = await evaluate(`document.querySelectorAll('#lookup-panel .lookup-recent-word').length`);
+      for (let i = 0; i < 5; i++) { await openRecents(); if (await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] .lookup-recent-word'))`, 10)) break; }
+      const recentBeforeClear = await evaluate(`document.querySelectorAll('#lookup-panel[data-state="open"] .lookup-recent-word').length`);
       await evaluate(`document.activeElement?.blur(); true`);
       await sleep(300);
       await click('#history-edit-btn'); // clearing left Edit mode
@@ -362,7 +362,7 @@ async function main() {
       await sleep(300);
       const inputThere = await openRecents();
       await sleep(500);
-      const recentAfterClear = await evaluate(`document.querySelectorAll('#lookup-panel .lookup-recent-word').length`);
+      const recentAfterClear = await evaluate(`document.querySelectorAll('#lookup-panel[data-state="open"] .lookup-recent-word').length`);
       check(`${sizeName}: Clear also empties search box recents`, inputThere && recentBeforeClear > 0 && recentAfterClear === 0 && (await history())?.length === 0, { recentBeforeClear, recentAfterClear });
       await evaluate(`document.activeElement?.blur(); true`);
       check(`${sizeName}: empty state copy`, await evaluate(`document.querySelector('#history-empty')?.textContent`) === 'Words you look up appear here, so you can come back to them, and save the ones worth learning.',
@@ -395,7 +395,7 @@ async function main() {
       await seedWord('camel', 'Camel', 'ऊँट', [2, 1], 3);
       await open(`/page/${CAMEL_PAGE}`, size);
       await type('camel');
-      await evaluate(`[...document.querySelectorAll('#lookup-panel [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
       await sleep(1500);
       await evaluate(`document.activeElement?.blur(); [...document.querySelectorAll('.entry-text')].find((p) => p.textContent.startsWith('Camel') && p.style.cursor === 'pointer' && p.getBoundingClientRect().width > 0)?.click(); true`);
       await waitFor(`document.querySelector('#word-sheet-title')?.textContent === 'Camel'`, 40);

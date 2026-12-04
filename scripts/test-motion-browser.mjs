@@ -127,6 +127,51 @@ async function main() {
       return { ms, path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
     })()`);
 
+    // The word card and its scrim as the page resolves them: how far into its animation, how solid, where, which animation,
+    // the scrim's dark layer (its ::before) and the scrim itself, its closing state, and what has focus.
+    const sheetLook = `(() => { const d = document.querySelector('#word-sheet'), s = document.querySelector('#word-drawer-backdrop');
+      if (!d || !s) return null;
+      const cs = getComputedStyle(d), ss = getComputedStyle(s), sb = getComputedStyle(s, '::before'), m = new DOMMatrix(cs.transform), f = document.activeElement;
+      return { at: Math.round(s.getAnimations({ subtree: true })[0]?.currentTime ?? -1), opacity: cs.opacity, x: Math.round(m.m41), y: Math.round(m.m42),
+        anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), dark: +sb.opacity,
+        darkAnim: [sb.animationName, sb.animationDuration, sb.animationTimingFunction].join(' '), whole: +ss.opacity, wholeAnim: [ss.animationName, ss.animationDuration].join(' '),
+        state: s.dataset.state, inert: s.inert, role: d.getAttribute('role'), focus: f?.closest('.entry-open') ? f.textContent : f?.id || f?.tagName };
+    })()`;
+    // Opens Camel's card from its headword (which has focus, so it is the opener) and reads the card `ms` into its entrance.
+    const openCamelAt = (ms) => evaluate(`(async () => {
+      const b = [...document.querySelectorAll('.entry-open')].find((e) => e.textContent === 'Camel' && e.getBoundingClientRect().width > 0);
+      b.focus(); b.click();
+      for (let i = 0; i < 90; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const a = document.querySelector('#word-drawer-backdrop')?.getAnimations({ subtree: true })[0];
+        if (a && a.currentTime >= ${ms}) break;
+      }
+      return ${sheetLook};
+    })()`);
+    // The card once it has started closing (the closers below are asynchronous: Back goes through popstate).
+    const closingLook = () => evaluate(`(async () => {
+      for (let i = 0; i < 30 && document.querySelector('#word-drawer-backdrop')?.dataset.state !== 'closing'; i++) await new Promise((r) => requestAnimationFrame(r));
+      return ${sheetLook};
+    })()`);
+    // The search panel the moment it is put on the page (before a frame has passed), and once it has settled.
+    const searchFor = (text) => evaluate(`(async () => {
+      const look = (p) => { const cs = getComputedStyle(p); return { opacity: +cs.opacity, y: new DOMMatrix(cs.transform).m42, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; };
+      const input = document.querySelector('#lookup-input');
+      const first = new Promise((resolve) => {
+        const mo = new MutationObserver(() => { const p = document.querySelector('#lookup-panel'); if (p) { mo.disconnect(); resolve(look(p)); } });
+        mo.observe(document.body, { childList: true, subtree: true });
+      });
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const appeared = await first;
+      for (let i = 0; i < 40 && !document.querySelector('#lookup-panel[data-state="open"] .lookup-option ~ .lookup-option'); i++) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 300));
+      return { appeared, settled: look(document.querySelector('#lookup-panel')) };
+    })()`);
+    const panelLook = () => evaluate(`(() => { const p = document.querySelector('#lookup-panel'); if (!p) return null; const cs = getComputedStyle(p);
+      return { state: p.dataset.state, inert: p.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), expanded: document.querySelector('#lookup-input').getAttribute('aria-expanded') }; })()`);
+
     // ── Desktop, normal motion ──────────────────────────────
     await reduce(false);
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
@@ -174,6 +219,87 @@ async function main() {
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await key('Escape');
     await sleep(300);
+
+    // ── Coming and going: the word card slides in solid and back out (W1, W2, C3) ──
+    const opening = await openCamelAt(60);
+    check('W1: 60 ms into opening, the desktop word card is solid (opacity 1) and still sliding in from the right edge',
+      opening?.at >= 60 && opening.at < 120 && opening.opacity === '1' && opening.x > 0 && opening.x < 460 && opening.y === 0, opening);
+    check('W1: it slides in over 260 ms, ease-out; only the scrim behind it fades in, over 200 ms (and is still fading)',
+      opening?.anim === 'ui-sheet-side 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)' && opening.darkAnim === 'motion-fade-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)'
+        && opening.dark > 0 && opening.dark < 1 && opening.whole === 1, opening);
+    await sleep(400);
+    await key('Escape');
+    const closing = await evaluate(sheetLook);
+    check('W2: right after Escape the card is still there, closing (inert, no longer a dialog), sliding out over 182 ms, ease-in, as its scrim fades',
+      closing?.state === 'closing' && closing.inert && closing.role === null && closing.anim === 'ui-sheet-side-out 0.182s cubic-bezier(0.4, 0, 1, 1)'
+        && closing.darkAnim === 'motion-fade-out 0.182s cubic-bezier(0.4, 0, 1, 1)', closing);
+    check('W2: focus is already back on the headword that opened it', closing?.focus === 'Camel', closing?.focus);
+    const midway = await evaluate(`new Promise((r) => setTimeout(r, 90)).then(() => ${sheetLook})`);
+    check('W2: on its way out it stays solid and moves right', midway?.state === 'closing' && midway.opacity === '1' && midway.x > 0 && midway.x < 460, midway);
+    await sleep(250);
+    check('W2: once the exit has played, the card and its scrim are gone, and focus stays on the headword',
+      await evaluate(`!document.querySelector('#word-sheet') && !document.querySelector('#word-drawer-backdrop') && document.activeElement?.textContent === 'Camel'`),
+      await evaluate(sheetLook));
+    // The close button, a click on the scrim, and the browser's Back play the same exit.
+    for (const how of ['the close button', 'a click on the scrim', "the browser's Back"]) {
+      await openCamelAt(0);
+      await sleep(400);
+      if (how === 'the close button') await evaluate(`document.querySelector('#close-word-drawer').click(); true`);
+      else if (how === "the browser's Back") await evaluate(`history.back(); true`);
+      else {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 200, y: 450, button: 'left', buttons: 1, clickCount: 1 });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 200, y: 450, button: 'left', buttons: 0, clickCount: 1 });
+      }
+      const c = await closingLook();
+      await sleep(300);
+      check(`W2: ${how} closes it with the same exit, then it goes`,
+        c?.state === 'closing' && c.anim.startsWith('ui-sheet-side-out') && await evaluate(`!document.querySelector('#word-sheet')`), c);
+    }
+    // Reopened during its exit: it comes straight back, and stays.
+    await openCamelAt(0);
+    await sleep(400);
+    await key('Escape');
+    await sleep(60);
+    await openCamelAt(0);
+    await sleep(400);
+    const back = await evaluate(sheetLook);
+    check('C3: reopening the card during its exit brings it back open, and it stays',
+      back?.state === 'open' && back.role === 'dialog' && !back.inert && back.x === 0, back);
+    await key('Escape');
+    await sleep(400);
+    // A centred dialog (the ⋯ menu on desktop) must not show text through text either: it rises solid from below.
+    const menuIn = await evaluate(`(async () => {
+      document.querySelector('#menu-btn').click();
+      for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const a = document.querySelector('#reading-menu')?.getAnimations()[0]; if (a && a.currentTime >= 60) break; }
+      const cs = getComputedStyle(document.querySelector('#reading-menu'));
+      return { opacity: cs.opacity, y: Math.round(new DOMMatrix(cs.transform).m42), anim: cs.animationName };
+    })()`);
+    check('W1: a centred dialog (the ⋯ menu) rises from below the screen, solid all the way', menuIn.opacity === '1' && menuIn.y > 0 && menuIn.anim === 'ui-sheet-rise', menuIn);
+    await sleep(400);
+    await key('Escape');
+    const menuOut = await evaluate(`(() => { const d = document.querySelector('#reading-menu'); return d && { anim: getComputedStyle(d).animationName, focus: document.activeElement?.id }; })()`);
+    check('W2: …and drops back out, focus back on ⋯', menuOut?.anim === 'ui-sheet-drop' && menuOut.focus === 'menu-btn', menuOut);
+    await sleep(300);
+
+    // ── S1: search results fade in with a 4 px drop, the highlight glides, and the panel fades out ──
+    await evaluate(`localStorage.setItem('panna_history', '[]'); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const search = await searchFor('cam');
+    check('S1: the results panel starts transparent and 4 px up, and fades down into place over 140 ms, ease-out',
+      search.appeared.opacity === 0 && search.appeared.y === -4 && search.appeared.anim === 'lookup-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1)'
+        && search.settled.opacity === 1 && search.settled.y === 0, search);
+    await key('ArrowDown');
+    const glide = await evaluate(`[...document.querySelectorAll('#lookup-panel .lookup-option')].slice(0, 2).map((o) => ({ on: o.getAttribute('aria-selected'),
+      gliding: o.getAnimations().some((a) => a.transitionProperty === 'background-color'), how: getComputedStyle(o).transitionDuration + ' ' + getComputedStyle(o).transitionTimingFunction }))`);
+    check('S1: arrowing down, the highlight leaves one row and reaches the next over 80 ms (not a jump)',
+      glide.length === 2 && glide[0].on === 'false' && glide[1].on === 'true' && glide.every((g) => g.gliding && g.how === '0.08s linear'), glide);
+    await key('Escape');
+    const fadingOut = await panelLook();
+    check('S1: Escape fades the panel out (98 ms, ease-in): it stays a moment, closed and inert', fadingOut?.state === 'closing' && fadingOut.inert
+      && fadingOut.expanded === 'false' && fadingOut.anim === 'lookup-out 0.098s cubic-bezier(0.4, 0, 1, 1)', fadingOut);
+    await sleep(250);
+    check('S1: …then it is gone', !(await panelLook()));
+    await evaluate(`document.activeElement.blur(); true`);
 
     // Every duration keeps pace with the Page-turn speed.
     await evaluate(`document.querySelector('#menu-btn').click(); true`);
@@ -262,6 +388,25 @@ async function main() {
       stillPaper.down.active && stillPaper.down.transform === 'none' && stillPaper.down.filter === 'brightness(0.9)'
         && stillPrimary.down.transform === 'none' && /0px 3px 0px/.test(stillPrimary.down.shadow) && stillPrimary.down.filter === 'brightness(0.92)', { stillPaper, stillPrimary });
     await evaluate(`document.querySelector('#t-press').remove(); true`);
+    // C4: the card and its scrim fade in and out together over 120 ms, nothing slides; never a hard cut.
+    const fadeIn = await openCamelAt(40);
+    check('reduce motion: the word card and its scrim fade in together over 120 ms, in place (no slide, no hard cut)',
+      fadeIn?.wholeAnim === 'motion-fade-in 0.12s' && fadeIn.whole > 0 && fadeIn.whole < 1 && fadeIn.anim.startsWith('none') && fadeIn.x === 0
+        && fadeIn.darkAnim.startsWith('none') && fadeIn.dark === 1, fadeIn);
+    await sleep(300);
+    await key('Escape');
+    const fadeOut = await evaluate(`new Promise((r) => setTimeout(r, 60)).then(() => ${sheetLook})`);
+    check('reduce motion: Escape fades them out together over 120 ms, in place, focus back on the headword',
+      fadeOut?.state === 'closing' && fadeOut.wholeAnim === 'motion-fade-out 0.12s' && fadeOut.whole > 0 && fadeOut.whole < 1 && fadeOut.x === 0 && fadeOut.focus === 'Camel', fadeOut);
+    await sleep(250);
+    check('reduce motion: …then the card is gone', await evaluate(`!document.querySelector('#word-sheet')`));
+    const stillSearch = await searchFor('cam');
+    check('reduce motion: the search panel fades in over 120 ms, without the drop', stillSearch.appeared.anim.startsWith('motion-fade-in 0.12s')
+      && stillSearch.appeared.y === 0 && stillSearch.appeared.opacity === 0 && stillSearch.settled.opacity === 1, stillSearch);
+    await key('Escape');
+    check('reduce motion: …and fades out over 120 ms', (await panelLook())?.anim.startsWith('motion-fade-out 0.12s'), await panelLook());
+    await sleep(250);
+    await evaluate(`document.activeElement.blur(); true`);
     await watchTransitions();
     const reduced = await evaluate(`(async () => {
       document.querySelector('button[aria-label="Next spread"]').click();
@@ -300,7 +445,9 @@ async function main() {
     check('phone: app hydrates', await open(`/page/${CAMEL_PAGE}`, phone));
     const tab = await press('#nav-saved-btn');
     check('phone: a bottom-bar tab answers a press, with no tap flash', scaled(tab.down.transform) && tab.down.flash === 'rgba(0, 0, 0, 0)', tab.down);
-    await clickEntry('Camel');
+    const rising = await openCamelAt(60);
+    check('W1 phone: 60 ms in, the bottom sheet is solid and still rising from below (260 ms, ease-out)',
+      rising?.opacity === '1' && rising.y > 0 && rising.x === 0 && rising.anim === 'ui-sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)', rising);
     await sleep(500);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     const landing = await evaluate(`(async () => {
@@ -312,6 +459,10 @@ async function main() {
     check('phone: the saved star lands on the Saved tab',
       landing.last && Math.abs(landing.last[0] - landing.tab[0]) < 30 && Math.abs(landing.last[1] - landing.tab[1]) < 30, landing);
     await evaluate(`document.querySelector('#save-word-btn').click(); localStorage.removeItem('panna_settings'); true`);
+    await key('Escape');
+    const sinking = await evaluate(sheetLook);
+    check('W2 phone: Escape drops the sheet back down (182 ms, ease-in), then it goes',
+      sinking?.state === 'closing' && sinking.anim === 'ui-sheet-down 0.182s cubic-bezier(0.4, 0, 1, 1)' && await sleep(300).then(() => evaluate(`!document.querySelector('#word-sheet')`)), sinking);
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

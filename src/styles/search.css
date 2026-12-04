@@ -12,7 +12,12 @@
   max-height: min(64vh, 560px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--paper-gradient); border: 1px solid var(--rule); border-radius: var(--radius-md);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); color: var(--ink); text-align: left;
+  animation: lookup-in calc(140ms * var(--motion-scale, 1)) var(--ease-out);
 }
+/* S1: the panel fades in with a 4 px drop, and fades back up as it goes (70% of the time). */
+.lookup-panel[data-state='closing'] { pointer-events: none; animation: lookup-out calc(140ms * .7 * var(--motion-scale, 1)) var(--ease-in) forwards; }
+@keyframes lookup-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes lookup-out { to { opacity: 0; transform: translateY(-4px); } }
 
 .lookup-group {
   position: sticky; top: 0; z-index: 1; padding: 7px 14px 5px;
@@ -31,6 +36,7 @@
 .lookup-option {
   display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 14px;
   border-bottom: 1px solid var(--rule-faint); cursor: pointer;
+  transition: background-color calc(80ms * var(--motion-scale, 1)) linear; /* the highlight glides from row to row (S1) */
 }
 .lookup-option:last-child { border-bottom: 0; }
 .lookup-option[aria-selected='true'] { background: rgba(201, 162, 74, 0.22); box-shadow: inset 3px 0 0 var(--brass); }

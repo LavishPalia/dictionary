@@ -148,7 +148,7 @@ async function main() {
     const tours = () => evaluate(`JSON.parse(localStorage.getItem('panna_tours') || '{}')`);
     const type = async (value) => {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-      for (let i = 0; i < 30; i++) { await sleep(150); if (await evaluate(`document.querySelectorAll('#lookup-panel [role="option"]').length > 3`)) break; }
+      for (let i = 0; i < 30; i++) { await sleep(150); if (await evaluate(`document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]').length > 3`)) break; }
       await sleep(200);
     };
 
@@ -175,7 +175,7 @@ async function main() {
       await type('ca');
       const covered = await evaluate(`(() => { const p = document.querySelector('#lookup-panel').getBoundingClientRect();
         // the results shown: inside the list's own box (it scrolls) and on screen
-        const opts = [...document.querySelectorAll('#lookup-panel [role="option"]')].filter((o) => { const r = o.getBoundingClientRect(); const y = r.top + r.height / 2; return r.height > 0 && y > p.top && y < p.bottom && y < innerHeight; });
+        const opts = [...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].filter((o) => { const r = o.getBoundingClientRect(); const y = r.top + r.height / 2; return r.height > 0 && y > p.top && y < p.bottom && y < innerHeight; });
         return opts.filter((o) => { const r = o.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !top || !document.querySelector('#lookup-panel').contains(top); }).map((o) => o.textContent.slice(0, 20)); })()`);
       check(`${sizeName}: every search result on screen is above the hint card`, Array.isArray(covered) && covered.length === 0, covered);
       await key('Escape'); await sleep(300);
@@ -189,6 +189,10 @@ async function main() {
       // Got it: gone, the welcome is done, and the book's tip never comes.
       let mark = events().length;
       await click('#first-visit-ok');
+      const dockOut = await evaluate(`(() => { const d = document.querySelector('#offer-dock'); if (!d) return null; const cs = getComputedStyle(d);
+        return { state: d.dataset.state, inert: d.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
+      check(`${sizeName}: Got it slides the dock away (154 ms, ease-in), no longer usable as it goes`,
+        dockOut?.state === 'closing' && dockOut.inert && dockOut.anim === 'offer-out 0.154s cubic-bezier(0.4, 0, 1, 1)', dockOut);
       await sleep(400);
       check(`${sizeName}: Got it hides the hint`, !(await exists('#first-visit-hint')));
       check(`${sizeName}: …and counts as the welcome answered`, (await tours()).welcomeDone === true, await tours());
@@ -210,7 +214,7 @@ async function main() {
       mark = events().length;
       await click('#first-visit-tour');
       check(`${sizeName}: Take the tour starts the Getting started tour`, await waitFor(() => exists('#tour-tip'), 4000) && /Getting started/.test((await text('#tour-count')) ?? ''), await text('#tour-count'));
-      check(`${sizeName}: …the hint is gone`, !(await exists('#first-visit-hint')));
+      check(`${sizeName}: …the hint is gone (once its card has slid away)`, await waitFor(async () => !(await exists('#first-visit-hint')), 1000));
       check(`${sizeName}: …and counted`, await waitFor(() => named('first_visit_hint', mark).some((e) => e.properties?.action === 'tour')));
       await click('#tour-close-btn');
       await sleep(400);

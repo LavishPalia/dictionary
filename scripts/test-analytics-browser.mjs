@@ -124,11 +124,11 @@ async function main() {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       for (let i = 0; i < 30; i++) {
         await sleep(150);
-        if (await evaluate(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`)) break;
+        if (await evaluate(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`)) break;
       }
       await sleep(150);
     };
-    const pickFirst = () => evaluate(`(() => { const o = document.querySelector('#lookup-panel [role="option"]'); if (!o) return false; o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); o.click(); return true; })()`);
+    const pickFirst = () => evaluate(`(() => { const o = document.querySelector('#lookup-panel[data-state="open"] [role="option"]'); if (!o) return false; o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); o.click(); return true; })()`);
     const openMenu = async () => { await evaluate(`document.querySelector('#menu-btn').click(); true`); await sleep(500); };
     const closeMenu = async () => { await key('Escape'); await sleep(400); };
     const switchState = () => evaluate(`(() => { const s = document.querySelector('#usage-counts-switch'); return s && { checked: s.getAttribute('aria-checked'), disabled: s.disabled, sub: document.querySelector('#usage-counts-sub')?.textContent }; })()`);

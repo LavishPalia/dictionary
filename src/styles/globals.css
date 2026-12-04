@@ -53,13 +53,17 @@
   --tap: 44px; /* minimum touch target */
 
   /* Motion. New motion uses these, never new numbers; src/lib/motion.ts mirrors them. Every duration follows the
-     reader's Page-turn speed through --motion-scale (DictionaryApp sets it on <html>). Exits take 70% of their entrance. */
+     reader's Page-turn speed through --motion-scale (DictionaryApp sets it on <html>). Exits take 70% of their entrance
+     and use --ease-in. */
   --motion-scale: 1;
   --dur-press: calc(90ms * var(--motion-scale, 1));   /* button press and release */
   --dur-quick: calc(150ms * var(--motion-scale, 1));  /* hovers, highlighted rows, toggles */
   --dur-base: calc(220ms * var(--motion-scale, 1));   /* panels, toasts, offer cards, tab pills */
   --dur-sheet: calc(260ms * var(--motion-scale, 1));  /* sheets coming in */
   --dur-calm: calc(700ms * var(--motion-scale, 1));   /* light and lamp changes */
+  --dur-sheet-exit: calc(var(--dur-sheet) * .7);     /* sheets going out (182 ms) */
+  --dur-base-exit: calc(var(--dur-base) * .7);       /* toasts, offer cards and tips going out (154 ms) */
+  --dur-fade: 120ms; /* reduced motion: what comes and goes fades over this instead of moving (not scaled) */
   --ease-out: cubic-bezier(.2, .8, .2, 1);    /* anything arriving */
   --ease-in: cubic-bezier(.4, 0, 1, 1);       /* anything leaving */
   --ease-ink: cubic-bezier(.3, .7, .3, 1);    /* ink, folds, the headword glide */

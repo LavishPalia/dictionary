@@ -102,8 +102,8 @@ export function VoiceSearch({ online, ready, onReadyDone, onHeardText, onHeardWo
           <MicIcon />
         </button>
       )}
-      {phase !== 'closed' && createPortal(
-        <Sheet open onClose={close} ariaLabel="Voice search" className="voice-sheet" returnFocusTo={() => micRef.current}>
+      {createPortal(
+        <Sheet open={phase !== 'closed'} onClose={close} ariaLabel="Voice search" className="voice-sheet" returnFocusTo={() => micRef.current}>
           {showsError ? (
             <div className="voice-body">
               <div role="alert"><Message phase={phase} /></div>

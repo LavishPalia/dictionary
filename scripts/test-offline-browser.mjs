@@ -110,7 +110,7 @@ async function main() {
 
     const type = async (text) => {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-      for (let i = 0; i < 30; i++) { await sleep(150); if (await evaluate(`Boolean(document.querySelector('#lookup-panel [role="option"], #lookup-panel .noentry'))`)) break; }
+      for (let i = 0; i < 30; i++) { await sleep(150); if (await evaluate(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"], #lookup-panel[data-state="open"] .noentry'))`)) break; }
       await sleep(200);
     };
     const panel = () => evaluate(`(() => { const p = document.querySelector('#lookup-panel'); return p ? { text: p.innerText, options: [...p.querySelectorAll('[role="option"] .lookup-hw')].map((o) => o.textContent) } : null; })()`);
@@ -277,7 +277,7 @@ async function main() {
       else {
         // Reached the way a reader would offline: search the saved book, then tap the word on its page.
         await type('ceremony');
-        await click('#lookup-panel [role="option"]');
+        await click('#lookup-panel[data-state="open"] [role="option"]');
         await sleep(2500);
         await evaluate(`[...document.querySelectorAll('.entry-text')].find((e) => e.textContent.startsWith('Ceremony') && e.style.cursor === 'pointer').click(); true`);
         await sleep(900);
@@ -312,7 +312,7 @@ async function main() {
       await type(far.toLowerCase());
       p = await panel();
       check(`${sizeName}: offline search covers the whole saved book`, p?.options[0] === far && !p.text.includes('only pages you’ve opened'), { far, p });
-      await click('#lookup-panel [role="option"]');
+      await click('#lookup-panel[data-state="open"] [role="option"]');
       await sleep(2500);
       check(`${sizeName}: and opens a page never visited`, await appShows(far), far);
       await type('qqqzzz');

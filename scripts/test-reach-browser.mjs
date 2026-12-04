@@ -207,7 +207,7 @@ async function main() {
       // Path B: a sentence fills the box, and only the 3 closest matches show.
       await speak({ transcripts: ['so many words here', 'so many word here'] });
       await tapMic();
-      await waitFor(`Boolean(document.querySelector('#lookup-panel'))`, 40);
+      await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"]'))`, 40);
       await sleep(400);
       const value = await evaluate(`document.querySelector('#lookup-input').value`);
       let list = await results();
@@ -222,12 +222,12 @@ async function main() {
       await key('Escape');
       await speak({ transcripts: [MANY] });
       await tapMic();
-      await waitFor(`document.querySelectorAll('#lookup-panel [role="option"]').length > 0`, 40);
+      await waitFor(`document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]').length > 0`, 40);
       await sleep(400);
       list = await results();
       check(`${sizeName}: heard words with many matches show only the first 3, best first (typed, the search finds ${typed.length})`,
         typed.length > 3 && JSON.stringify(list) === JSON.stringify(typed.slice(0, 3)), { list, typed: typed.slice(0, 4) });
-      check(`${sizeName}: the 3 are one flat list, without group headings`, await evaluate(`document.querySelectorAll('#lookup-panel .lookup-group').length === 0`));
+      check(`${sizeName}: the 3 are one flat list, without group headings`, await evaluate(`document.querySelectorAll('#lookup-panel[data-state="open"] .lookup-group').length === 0`));
       // Typing the same words is not voice: the full grouped list comes back.
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(MANY + ' ')}); input.dispatchEvent(new Event('input', { bubbles: true })); set.call(input, ${JSON.stringify(MANY)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       await sleep(900);
@@ -328,18 +328,18 @@ async function main() {
       check(`${sizeName}: sharing one book word opens its card`, await waitFor(`document.querySelector('#word-sheet-title')?.textContent === 'Calm'`, 40) && (await evaluate(`!document.querySelector('#word-heard') && location.search === ''`)));
       await open('/?share_text=zzxqvw', size);
       check(`${sizeName}: sharing a word not in the book puts it in the search box`, await waitFor(`document.querySelector('#lookup-input').value === 'zzxqvw' && !document.querySelector('#word-sheet')`, 40));
-      check(`${sizeName}: and opens the list for it (No entry)`, await waitFor(`Boolean(document.querySelector('#lookup-panel .noentry')) && document.querySelector('#lookup-input').getAttribute('aria-expanded') === 'true'`, 30));
+      check(`${sizeName}: and opens the list for it (No entry)`, await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] .noentry')) && document.querySelector('#lookup-input').getAttribute('aria-expanded') === 'true'`, 30));
       // A shared word not in the book that starts many (plann: planned, planner…): only its 3 closest matches show, as for a
       // heard word; a phone keeps the keyboard away.
       await open('/?share_text=plann', size);
-      await waitFor(`document.querySelectorAll('#lookup-panel [role="listbox"] [role="option"]').length > 0`, 40);
-      const missList = await evaluate(`({ n: document.querySelectorAll('#lookup-panel [role="listbox"] [role="option"]').length, value: document.querySelector('#lookup-input').value, focus: document.activeElement?.id })`);
+      await waitFor(`document.querySelectorAll('#lookup-panel[data-state="open"] [role="listbox"] [role="option"]').length > 0`, 40);
+      const missList = await evaluate(`({ n: document.querySelectorAll('#lookup-panel[data-state="open"] [role="listbox"] [role="option"]').length, value: document.querySelector('#lookup-input').value, focus: document.activeElement?.id })`);
       check(`${sizeName}: sharing a word not in the book shows a list of its closest matches, at most 3`, missList?.value === 'plann' && missList.n >= 1 && missList.n <= 3, missList);
       if (size.mobile) check(`${sizeName}: the shared miss does not focus the search box (no keyboard)`, missList?.focus !== 'lookup-input', missList);
       // Hindi only: searched, with its results open.
       await open(`/?share_text=${encodeURIComponent('प्यार')}`, size);
-      check(`${sizeName}: sharing Hindi only searches for it, with the results open`, await waitFor(`document.querySelector('#lookup-input').value === 'प्यार' && Boolean(document.querySelector('#lookup-panel'))`, 40),
-        await evaluate(`({ value: document.querySelector('#lookup-input').value, panel: Boolean(document.querySelector('#lookup-panel')) })`));
+      check(`${sizeName}: sharing Hindi only searches for it, with the results open`, await waitFor(`document.querySelector('#lookup-input').value === 'प्यार' && Boolean(document.querySelector('#lookup-panel[data-state="open"]'))`, 40),
+        await evaluate(`({ value: document.querySelector('#lookup-input').value, panel: Boolean(document.querySelector('#lookup-panel[data-state="open"]')) })`));
       await open('/?share_url=https%3A%2F%2Fx.com', size);
       const NOTE = `[...document.querySelectorAll('#share-note')].some((n) => n.textContent === 'Share a word or sentence, not a link')`;
       check(`${sizeName}: sharing only a link says to share a word or sentence`, await waitFor(NOTE, 40) && (await evaluate(`document.querySelector('#lookup-input').value === ''`)));
@@ -427,7 +427,8 @@ async function main() {
       // "Open the full card": this sheet closes and the word sheet opens on the word.
       await openSentence(SENTENCE);
       await click('#sentence-open-card');
-      await waitFor(`document.querySelector('#word-sheet-title')?.textContent === 'obfuscate'`, 30);
+      // (The sentence sheet slides out first: it is gone once its exit has played.)
+      await waitFor(`!document.querySelector('${SHEET}') && document.querySelector('#word-sheet-title')?.textContent === 'obfuscate'`, 30);
       check(`${sizeName}: "Open the full card" closes the sentence sheet and opens the word sheet`, await evaluate(`!document.querySelector('${SHEET}') && document.querySelector('#word-sheet-title')?.textContent === 'obfuscate'`),
         await evaluate(`({ sheet: Boolean(document.querySelector('${SHEET}')), title: document.querySelector('#word-sheet-title')?.textContent })`));
       await click('#close-word-drawer');
@@ -445,9 +446,9 @@ async function main() {
       sv = await openSentence('Zxqv Qwrtz', '#sentence-search-btn');
       check(`${sizeName}: with no book words it says so, and the sentence is plain`, sv?.words.length === 0 && sv.card.trim() === 'Zxqv Qwrtz' && sv.text.includes('None of these words are in Panna yet.'), sv);
       await click('#sentence-search-btn');
-      await waitFor(`document.querySelector('#lookup-input').value === 'Zxqv'`, 30);
+      await waitFor(`!document.querySelector('${SHEET}') && document.querySelector('#lookup-input').value === 'Zxqv'`, 30);
       check(`${sizeName}: its Search button closes the sheet and puts the first word in the search box`, await evaluate(`!document.querySelector('${SHEET}') && document.querySelector('#lookup-input').value === 'Zxqv'`), await evaluate(`document.querySelector('#lookup-input').value`));
-      check(`${sizeName}: and opens the list for it`, await waitFor(`Boolean(document.querySelector('#lookup-panel')) && document.querySelector('#lookup-input').getAttribute('aria-expanded') === 'true'`, 30));
+      check(`${sizeName}: and opens the list for it`, await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"]')) && document.querySelector('#lookup-input').getAttribute('aria-expanded') === 'true'`, 30));
       await evaluate(`document.querySelector('.lookup-clear')?.click(); document.activeElement.blur(); true`);
       await key('Escape');
       // A reduced (offline) analysis says so in one line under the card.
@@ -458,7 +459,7 @@ async function main() {
       sv = await openSentence(SENTENCE);
       check(`${sizeName}: online, there is no offline note`, Boolean(sv) && !sv.text.includes('Connect for the full sentence view'), sv?.text);
       await key('Escape');
-      await sleep(200);
+      await sleep(400);
       check(`${sizeName}: Escape closes the sentence sheet`, !(await sentence()));
       // An emoji across the 2,000-character cut must not leave half an emoji to break the look-up.
       sv = await openSentence('a '.repeat(999) + 'a😀 calm', '.sentence-card:not([aria-busy])');

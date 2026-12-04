@@ -31,7 +31,7 @@ import { MOTION_SCALE, useReducedMotion, visibleElement } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
-import { TourLayer } from '@/components/tour/TourLayer';
+import { TourLayers } from '@/components/tour/TourLayer';
 import { ToursSheet } from '@/components/tour/ToursSheet';
 import { useTours } from '@/components/tour/useTours';
 import { unseenTours } from '@/lib/tours';
@@ -1898,7 +1898,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         onTipsOff={tours.tipsOff}
         onOpenGuide={() => goTo('learn')}
       />
-      {tours.layer && <TourLayer key={tours.layer.kind} {...tours.layer} />}
+      <TourLayers layer={tours.layer} />
 
       <BackupManager ref={backupRef} dataVersion={meta.data_version} totalPages={meta.total_pages} onBackedUp={setLastBackupAt} />
 

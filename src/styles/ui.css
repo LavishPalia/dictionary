@@ -118,7 +118,17 @@
 .ui-switch:disabled { opacity: .55; cursor: not-allowed; }
 
 /* ---------- sheet (bottom sheet on phones, centred panel on wider screens) ---------- */
-.ui-scrim { position: fixed; inset: 0; z-index: 900; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
+/* A sheet slides in solid and slides back out (W1, W2); only the scrim behind it fades, so the sheet's text never lies
+   over the page's. While it leaves, Sheet keeps it on screen with data-state="closing" (usePresence). Reduced motion:
+   the scrim and sheet fade together (.motion-fade, motion.css). The scrim's dark layer is its ::before, so it can fade
+   on its own, under the sheet. */
+.ui-scrim { position: fixed; inset: 0; z-index: 900; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; }
+.ui-scrim::before {
+  content: ''; position: absolute; inset: 0; background: var(--scrim);
+  animation: motion-fade-in calc(200ms * var(--motion-scale, 1)) var(--ease-out);
+}
+.ui-scrim[data-state='closing'] { pointer-events: none; }
+.ui-scrim[data-state='closing']::before { animation: motion-fade-out var(--dur-sheet-exit) var(--ease-in) forwards; }
 .ui-sheet {
   position: relative; width: 100%; max-height: 88vh; overflow-y: auto; overscroll-behavior: contain;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
@@ -126,16 +136,20 @@
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45); color: var(--ink);
   animation: ui-sheet-up var(--dur-sheet) var(--ease-out);
 }
+.ui-scrim[data-state='closing'] > .ui-sheet { animation: ui-sheet-down var(--dur-sheet-exit) var(--ease-in) forwards; }
 .ui-sheet-grab { width: 40px; height: 4px; border-radius: 2px; background: var(--rule); margin: 0 auto var(--space-3); }
+/* Wider screens: a centred dialog, which rises from below the screen and drops back. */
 @media (min-width: 768px) {
   .ui-scrim { align-items: center; }
-  .ui-sheet { max-width: 560px; border-radius: var(--radius-lg); padding: var(--space-5); animation-name: ui-sheet-in; }
+  .ui-sheet { max-width: 560px; border-radius: var(--radius-lg); padding: var(--space-5); animation-name: ui-sheet-rise; }
+  .ui-scrim[data-state='closing'] > .ui-sheet { animation-name: ui-sheet-drop; }
   .ui-sheet-grab { display: none; }
 }
-@keyframes ui-sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes ui-sheet-in { from { transform: scale(0.98); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ui-sheet-up { from { transform: translateY(100%); } }
+@keyframes ui-sheet-down { to { transform: translateY(100%); } }
+@keyframes ui-sheet-rise { from { transform: translateY(calc(50vh + 50%)); } }
+@keyframes ui-sheet-drop { to { transform: translateY(calc(50vh + 50%)); } }
 @media (prefers-reduced-motion: reduce) {
-  .ui-sheet { animation: none; }
   .ui-btn, .ui-switch, .ui-switch::after { transition: none; }
 }
 
@@ -145,13 +159,17 @@
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-/* Side panel: on wide screens the sheet docks to the right edge, leaving the book visible on the left. */
+/* Side panel: on wide screens the sheet docks to the right edge, leaving the book visible on the left. It slides in
+   from that edge and back out to it. */
 @media (min-width: 1024px) {
-  .ui-scrim--side { justify-content: flex-end; align-items: stretch; background: rgba(15, 9, 5, 0.45); }
+  .ui-scrim--side { justify-content: flex-end; align-items: stretch; }
+  .ui-scrim--side::before { background: rgba(15, 9, 5, 0.45); }
   .ui-sheet--side {
     max-width: 460px; height: 100%; max-height: none; border-radius: var(--radius-lg) 0 0 var(--radius-lg);
     padding: var(--space-6) 28px; animation-name: ui-sheet-side;
   }
+  .ui-scrim[data-state='closing'] > .ui-sheet--side { animation-name: ui-sheet-side-out; }
 }
-@keyframes ui-sheet-side { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes ui-sheet-side { from { transform: translateX(100%); } }
+@keyframes ui-sheet-side-out { to { transform: translateX(100%); } }
 .ui-sheet:focus { outline: none; }

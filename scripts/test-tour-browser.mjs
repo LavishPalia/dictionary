@@ -378,8 +378,12 @@ async function main() {
         await sleep(2000);
       }
       await click('#tip-got-it-btn');
+      const tipOut = await evaluate(`(() => { const l = document.querySelector('#tip-card')?.closest('.tour-layer'); if (!l) return null; const cs = getComputedStyle(l);
+        return { state: l.dataset.state, inert: l.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
+      check(`${sizeName}: "Got it" fades the tip out (154 ms, ease-in), no longer usable as it goes`,
+        tipOut?.state === 'closing' && tipOut.inert && tipOut.anim === 'motion-fade-out 0.154s cubic-bezier(0.4, 0, 1, 1)', tipOut);
       await sleep(300);
-      check(`${sizeName}: "Got it" closes it`, !(await visible('#tip-card')));
+      check(`${sizeName}: "Got it" closes it`, !(await visible('#tip-card')) && !(await evaluate(`Boolean(document.querySelector('#tip-card'))`)));
       await open(`/page/${CAMEL_PAGE}`, size);
       await sleep(1500);
       check(`${sizeName}: and it does not come back`, !(await visible('#tip-card')));

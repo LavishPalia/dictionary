@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { resolveTarget, stepText, type Tip, type Tour } from '@/lib/tours';
 import { CloseIcon } from '@/components/ui/icons';
+import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 
 type Rect = { top: number; left: number; width: number; height: number };
 
@@ -13,8 +14,19 @@ type Rect = { top: number; left: number; width: number; height: number };
 // beside it with an arrow.
 export type TourLayerProps = { phone: boolean; reducedMotion: boolean } & (
   | { kind: 'tour'; tour: Tour; step: number; onNext: () => void; onBack: () => void; onEnd: () => void; onMissing: () => void }
-  | { kind: 'tip'; tip: Tip; onShown: () => void; onGone: () => void; onDismiss: () => void; onTipsOff: () => void }
+  | { kind: 'tip'; tip: Tip; onShown: () => void; onGone: () => void; onDismiss: () => void; onTipsOff: () => void; closing?: boolean }
 );
+
+/** The tour, or a one-time tip. A tip fades out when it goes (tour.css), still showing what it said; a tour step's
+ *  tip is replaced by the next step's at once. */
+export function TourLayers({ layer }: { layer: TourLayerProps | null }) {
+  const tipOpen = layer?.kind === 'tip';
+  const presence = usePresence(tipOpen, exitMs(DUR.base));
+  const tip = useLastOpen(tipOpen ? layer : null, tipOpen);
+  if (layer?.kind === 'tour') return <TourLayer key="tour" {...layer} />;
+  if (!presence || !tip) return null;
+  return <TourLayer key="tip" {...tip} closing={presence === 'closing'} />;
+}
 
 const MISSING_AFTER_MS = 1500;
 
@@ -160,9 +172,9 @@ export function TourLayer(props: TourLayerProps) {
   const titleId = 'tour-tip-title';
 
   if (props.kind === 'tip') {
-    const { tip } = props;
+    const { tip, closing } = props;
     return createPortal(
-      <div className={`tour-layer tour-layer--tip${motion}`}>
+      <div className={`tour-layer tour-layer--tip motion-fade${motion}`} data-state={closing ? 'closing' : 'open'} inert={closing}>
         <div className="tour-ring" style={{ top: rect!.top - PAD, left: rect!.left - PAD, width: rect!.width + 2 * PAD, height: rect!.height + 2 * PAD }} />
         {/* Not a dialog: page shortcuts (← →, 1–4, /) pause while a dialog is open, and a tip must not stop them. */}
         <aside ref={tipRef} id="tip-card" className={`tour-tip tour-tip--small${phone ? ' tour-tip--phone' : ''}`} style={tipStyle}

@@ -249,8 +249,8 @@ await run('Phone page turn', async (t: any) => {
   await sleep(300);
   await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'seem');
     input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await waitFor(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`, 8000);
-  await evaluate(`document.querySelector('#lookup-panel [role="option"]').click(); true`);
+  await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 8000);
+  await evaluate(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); true`);
   const searched = await waitFor(`document.querySelector('#book-title').textContent === 'Page ${SHORT}'`, 8000);
   await sleep(400);
   check('jumps don\'t turn: Go to page, the A–Z rail and a search result never mount a stage',

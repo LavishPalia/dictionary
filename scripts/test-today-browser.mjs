@@ -89,7 +89,7 @@ async function main() {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       for (let i = 0; i < 20; i++) {
         await sleep(150);
-        if (await evaluate(`Boolean(document.querySelector('#lookup-panel [role="option"], #lookup-panel .noentry'))`)) break;
+        if (await evaluate(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"], #lookup-panel[data-state="open"] .noentry'))`)) break;
       }
       await sleep(150);
     };
@@ -188,7 +188,7 @@ async function main() {
       // The search box works from every screen: a result, a recent search or "Browse" shows the book.
       w = await go(`document.querySelector('${todayBtn}').click()`);
       await type('Camel');
-      w = await go(`document.querySelector('#lookup-panel [role="option"]').click()`);
+      w = await go(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click()`);
       check(`${sizeName}: a search from Today shows the book at the word`, w.screen === 'book' && w.path === '/word/Camel', w);
       check(`${sizeName}: the found word is on the open page`, await evaluate(`[...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === 'Camel' && el.getBoundingClientRect().width > 0)`));
       w = await go(`history.back()`);
@@ -196,12 +196,12 @@ async function main() {
       w = await go(`document.querySelector(${JSON.stringify(sizeName === 'phone' ? '#nav-saved-btn' : '#open-bookmarks-btn')}).click()`);
       await evaluate(`(() => { const i = document.querySelector('#lookup-input'); i.focus(); i.click(); return true; })()`);
       await sleep(400);
-      w = await go(`[...document.querySelectorAll('#lookup-panel [role="option"]')].find((o) => o.textContent.includes('Camel')).click()`);
+      w = await go(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.textContent.includes('Camel')).click()`);
       check(`${sizeName}: a recent search from Saved shows the book at the word`, w.screen === 'book' && w.path === '/word/Camel', w);
       w = await go(`document.querySelector(${JSON.stringify(sizeName === 'phone' ? '#nav-review-btn' : '#open-review-btn')}).click()`);
       await type('ceremonis'); // "Browse C" is offered on the No entry card
       const browsePage = await evaluate(`(async () => '/page/' + (await (await fetch('/api/meta')).json()).thumb_index.C)()`);
-      w = await go(`[...document.querySelectorAll('#lookup-panel button')].find((b) => b.textContent.startsWith('Browse C')).click()`);
+      w = await go(`[...document.querySelectorAll('#lookup-panel[data-state="open"] button')].find((b) => b.textContent.startsWith('Browse C')).click()`);
       check(`${sizeName}: "Browse C" from Review shows the book at C`, w.screen === 'book' && w.path === browsePage, { w, browsePage });
 
       // Reading moves "Continue reading" along (once the desktop page turn has finished).

@@ -9,6 +9,7 @@ import { Button, IconButton, Segmented } from '@/components/ui';
 import { BookIcon, CloseIcon, SearchIcon, StarIcon } from '@/components/ui/icons';
 import { sourceLabel, type HistoryWord } from '@/lib/history';
 import { searchSaved, SAVED_SEARCH_FROM, type SavedMark } from '@/lib/saved-search';
+import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 
 /** A saved word; saved_at is missing for words saved before it was recorded. */
 export type SavedWord = DictionaryEntry & { saved_at?: number };
@@ -134,6 +135,9 @@ export function SavedScreen(props: SavedScreenProps) {
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The message slides out with its text, after it has gone from state.
+  const toastPresence = usePresence(toast !== null, exitMs(DUR.base));
+  const shownToast = useLastOpen(toast, toast !== null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Move focus to the screen's heading so keyboard and screen-reader users start here.
@@ -458,11 +462,11 @@ export function SavedScreen(props: SavedScreenProps) {
       )}
 
       <div className="saved-toast-slot" role="status" aria-live="polite">
-        {toast && (
-          <div className="saved-toast">
-            <span>{toast.text}</span>
-            {toast.undo && (
-              <button type="button" className="saved-undo" onClick={() => { toast.undo?.(); clearTimeout(toastTimer.current); setToast(null); }}>Undo</button>
+        {toastPresence && shownToast && (
+          <div className="saved-toast motion-fade" data-state={toastPresence} inert={toastPresence === 'closing'}>
+            <span>{shownToast.text}</span>
+            {shownToast.undo && (
+              <button type="button" className="saved-undo" onClick={() => { shownToast.undo?.(); clearTimeout(toastTimer.current); setToast(null); }}>Undo</button>
             )}
           </div>
         )}

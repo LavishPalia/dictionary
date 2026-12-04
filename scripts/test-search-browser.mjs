@@ -72,7 +72,7 @@ async function main() {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       for (let i = 0; i < 20; i++) {
         await sleep(150);
-        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel'); return Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
+        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel[data-state="open"]'); return Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
         if (ready) break;
       }
       await sleep(150);
@@ -108,7 +108,7 @@ async function main() {
       check(`${sizeName}: Hinglish "chhod" finds Leave and Quit and highlights छोड़ना`,
         ['leave', 'Quit'].every((w) => p?.options.includes(w)) && p.marks.includes('छोड़ना'), p);
       await type('kitab');
-      await evaluate(`(() => { document.querySelector('#lookup-panel [role="option"]').click(); return true; })()`);
+      await evaluate(`(() => { document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); return true; })()`);
       await sleep(1500);
       check(`${sizeName}: choosing a Hinglish result opens the word`, await evaluate(`location.pathname === '/word/Book'`), await evaluate('location.pathname'));
 
@@ -147,7 +147,7 @@ async function main() {
       check(`${sizeName}: typo shows "No entry" with Ceremony suggested and its Hindi meaning`,
         p?.text.includes('No entry for “ceremonis”') && p.options[0] === 'Ceremony' && p.text.includes('समारोह'), p?.text);
       check(`${sizeName}: suggestion says which form it matched`, p?.text.includes('from ceremonies'), p?.text);
-      await evaluate(`[...document.querySelectorAll('#lookup-panel button')].find((b) => b.textContent.startsWith('Browse C')).click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] button')].find((b) => b.textContent.startsWith('Browse C')).click(); true`);
       await sleep(2000);
       const browsed = await evaluate(`(async () => { const meta = await (await fetch('/api/meta')).json(); return { path: location.pathname, expected: '/page/' + meta.thumb_index.C }; })()`);
       check(`${sizeName}: "Browse C" turns to the first page of C`, browsed.path === browsed.expected, browsed);

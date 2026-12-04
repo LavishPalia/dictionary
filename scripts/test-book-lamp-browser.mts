@@ -815,8 +815,8 @@ await run('Book lamp', async (t: any) => {
   await watchSpot();
   await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     set.call(input, ${JSON.stringify(jumpHw)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await waitFor(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`, 5000);
-  await evaluate(`document.querySelector('#lookup-panel [role="option"]').click(); true`);
+  await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 5000);
+  await evaluate(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); true`);
   await waitFor(`Boolean(document.querySelector('[data-book-base][data-flipping]'))`, 5000);
   await sleep(200);
   const midFlip = await series();

@@ -64,13 +64,28 @@
 
 /* The Day/Evening fade (html.light-fading) lives in globals.css, next to the theme tokens it animates. */
 
+/* Coming and going (C3, C4). Sheets with their scrims, the search panel, the offer dock, the undo toast and tips each
+   have an entrance, and an exit that plays while usePresence (src/lib/motion.ts) keeps them on screen with
+   data-state="closing". When motion is reduced, each one (.motion-fade) fades in and out over 120 ms as a whole
+   instead of moving, never a hard cut: its parts' own slides stop. This is the one place that says so. */
+@keyframes motion-fade-in { from { opacity: 0; } }
+@keyframes motion-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade { animation: motion-fade-in var(--dur-fade) var(--ease-out) !important; }
+  .motion-fade[data-state='closing'] { animation: motion-fade-out var(--dur-fade) var(--ease-in) forwards !important; }
+  .motion-fade::before, .motion-fade > * { animation: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pencil-underlined { animation: none; }
   .motion-stamp svg { animation: none; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  /* Everything else is cut to an instant, except the fades above. */
+  *:not(.motion-fade), *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
 .word-title { view-transition-name: word-headword; }
+/* A card on its way out is not where the next headword glides to (two of the same name would cancel the glide). */
+.ui-scrim[data-state='closing'] .word-title { view-transition-name: none; }
 
 /* Ink lines while a page loads (src/components/book/InkLines.tsx): a fresh sheet covers the page and faint lines write
    themselves left to right, again and again, until the page arrives. The veil fades in, so a quick load shows little. */
