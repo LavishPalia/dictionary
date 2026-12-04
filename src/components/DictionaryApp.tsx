@@ -1556,6 +1556,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           />
         }
         savedCount={savedCount}
+        savedReady={savedLoaded && markAnchors !== null}
         onOpenSaved={() => goTo(section === 'saved' ? homeSection : 'saved')}
         onOpenReview={() => goTo(section === 'review' ? homeSection : 'review')}
         onOpenBook={openBook}
@@ -1922,6 +1923,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       <BottomNav
         active={section}
         savedCount={savedCount}
+        savedReady={savedLoaded && markAnchors !== null}
         dueCount={dueCount}
         onBook={openBook}
         onSaved={() => goTo('saved')}

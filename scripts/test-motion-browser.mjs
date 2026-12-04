@@ -253,8 +253,8 @@ async function main() {
       !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
     await key('Escape');
     const arrived = await countArrives();
-    check('W3: the count ticks once the panel is on its way out (after its 182 ms slide), and reads 1',
-      arrived.after >= 120 && arrived.look.count === '1', arrived);
+    check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1',
+      arrived.after >= 120 && arrived.after < 600 && arrived.look.count === '1', arrived);
     check('N3: the first count stamps in, 220 ms, and the Saved star fills with ink over 250 ms, ease-out',
       arrived.stamp?.includes('count-stamp') && arrived.look.fill.some((f) => f.startsWith('saved-fill 250 ') && /cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)/.test(f)) && arrived.look.filled, arrived);
     check('N3: screen readers hear only the final number: the digits are hidden, the name reads "Saved 1 item"',
@@ -702,6 +702,8 @@ async function main() {
     check('W1 phone: 60 ms in, the bottom sheet is solid and still rising from below (260 ms, ease-out)',
       rising?.opacity === '1' && rising.y > 0 && rising.x === 0 && rising.anim === 'ui-sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)', rising);
     await sleep(500);
+    const navBoxes = `[...document.querySelectorAll('.app-bottomnav > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10); })`;
+    const navBefore = await evaluate(navBoxes);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     // The sheet sits over the bottom bar too, so nothing flies there either; the tab's count ticks once the sheet is on its way out.
     const noFlight = await evaluate(`(async () => {
@@ -726,6 +728,9 @@ async function main() {
     check('N3 phone: the tab count ticks to 1 (the star fills over 250 ms), read as "Saved 1 item" with the digits hidden',
       navCount.count === '1' && navCount.hidden === 'true' && navCount.name === 'Saved 1 item' && navCount.filled && navCount.fill.includes('saved-fill 250'), navCount);
     await sleep(400);
+    const navAfter = await evaluate(navBoxes);
+    check('W4 phone: the first save moves nothing in the bottom bar (every item box identical)',
+      JSON.stringify(navBefore) === JSON.stringify(navAfter), { navBefore, navAfter });
     await clickEntry('Camel');
     await sleep(700);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
