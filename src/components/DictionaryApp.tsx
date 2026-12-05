@@ -1851,7 +1851,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         onSpeedChange={setSpeedMode}
         motion={motionChoice}
         motionForced={osReducedMotion}
-        onMotionChange={setMotionChoice}
+        onMotionChange={(level) => { applyMotionChoice(level); setMotionChoice(level); }} // the level is applied before the pill is placed
         soundsOn={!isMuted}
         onSoundsChange={(on) => { setIsMuted(!on); soundEngine.setMuted(!on); }}
         busy={isFlipping}
