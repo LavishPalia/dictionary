@@ -802,6 +802,21 @@ async function main() {
     check('N8: the unfolded corner ends exactly as a fresh page draws it (every element, its look, and its pixels)',
       unfoldedAnimated.id === `dog-ear-trigger-${SPREAD + 1}` && unfoldedAnimated.look === unfoldedFresh.look && unfoldedAnimated.png === unfoldedFresh.png,
       { animated: unfoldedAnimated.look, fresh: unfoldedFresh.look, samePixels: unfoldedAnimated.png === unfoldedFresh.png });
+    // A fold cut short by a page turn must not replay when that page shows again.
+    await open(`/page/${SPREAD}`, desktop);
+    const staleFold = await evaluate(`(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const earAnims = () => document.getAnimations({ subtree: true }).filter((a) => a.constructor.name === 'Animation' && a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding')).length;
+      document.querySelector('[id="dog-ear-trigger-${SPREAD + 1}"]').click();
+      await wait(0);
+      document.querySelector('button[aria-label="Next spread"]').click(); // the turn lands during the 240 ms fold
+      await wait(1800);
+      document.querySelector('button[aria-label="Previous spread"]').click();
+      let most = 0;
+      for (let t = 0; t < 1800; t += 16) { most = Math.max(most, earAnims()); await wait(16); }
+      return { most, folded: Boolean(document.querySelector('[id="dog-ear-corner-${SPREAD + 1}"]')) };
+    })()`);
+    check('N8: a fold cut short by a page turn does not replay when the page comes back', staleFold?.folded && staleFold.most === 0, staleFold);
     await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
 
     // ── Page 1's ‹ arrow, and the ribbon ──

@@ -105,6 +105,9 @@ export const DogEar: React.FC<DogEarProps> = ({
   const paperRef = useRef<HTMLDivElement>(null);
   const leavingRef = useRef<HTMLSpanElement>(null);
 
+  // A fold cancelled mid-play (a turn, a quick re-toggle) must not replay when this page shows again.
+  useLayoutEffect(() => { setFold((f) => (f && f.page !== pageNumber ? null : f)); }, [pageNumber]);
+
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     soundEngine.playPageTurn();

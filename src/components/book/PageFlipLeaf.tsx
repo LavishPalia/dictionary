@@ -163,7 +163,7 @@ function easeInOutCubic(t: number): number {
 }
 
 // BookSpread's perspective, whose origin is on the spine: the leaf's outer edge is seen further out than cos × its width.
-const PERSPECTIVE = 2200;
+export const PERSPECTIVE = 2200;
 
 /** Where a band of light is across a face, in % of its own width (60% of the face): it crosses outward from the spine. */
 function sheenX(t: number, spineAtLeft: boolean): number {
@@ -271,7 +271,7 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, direction, highlightedWord }, turning);
 
   /** Puts the leaf at `angle` without a React render. */
-  const draw = (angle: number, forward: boolean) => {
+  const draw = (angle: number, forward: boolean, sheen = true, cast = true) => {
     const f = leafFrame(angle, forward);
     const set = (el: HTMLElement | null, transform: string | null, opacity: string | null) => {
       if (!el) return;
@@ -281,9 +281,11 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     set(leafRef.current, f.leaf, null);
     set(frontShadeRef.current, null, f.shade);
     set(backShadeRef.current, null, f.shade);
-    set(frontSheenRef.current, f.sheenFront, f.sheenFrontOpacity);
-    set(backSheenRef.current, f.sheenBack, f.sheenBackOpacity);
-    set(castRef.current, f.cast, f.castOpacity);
+    if (sheen) {
+      set(frontSheenRef.current, f.sheenFront, f.sheenFrontOpacity);
+      set(backSheenRef.current, f.sheenBack, f.sheenBackOpacity);
+    }
+    if (cast) set(castRef.current, f.cast, f.castOpacity);
   };
   /** Flat and hidden. The inline transforms go too, so only a turning leaf carries one. */
   const rest = (hide: boolean) => {
@@ -308,7 +310,11 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     if (leafRef.current) leafRef.current.style.display = '';
     if (castClipRef.current) castClipRef.current.style.display = '';
     const forward = direction === 'forward';
-    draw(0, forward);
+    // Lite and Calm hide these layers (display: none): skip their writes, checked once per turn.
+    const isShown = (el: HTMLElement | null) => !!el && getComputedStyle(el).display !== 'none';
+    const sheen = isShown(frontSheenRef.current?.parentElement ?? null);
+    const cast = isShown(castClipRef.current);
+    draw(0, forward, sheen, cast);
     const targetAngle = forward ? -180 : 180;
     let raf = 0;
     let start = 0;
@@ -316,7 +322,7 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     const tick = (now: number) => {
       if (!start) start = now;
       const raw = Math.min(1, (now - start) / duration);
-      draw(easeInOutCubic(raw) * targetAngle, forward);
+      draw(easeInOutCubic(raw) * targetAngle, forward, sheen, cast);
       // Sound / midpoint callback
       if (raw >= 0.44 && !midpointFired) {
         midpointFired = true;
@@ -360,14 +366,14 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
         {/* ── FRONT FACE: page being turned away ──────────────────────── */}
         <div className="flip-leaf-face" data-face="front">
           <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
-          <div className="flip-leaf-sheen"><i ref={frontSheenRef} /></div>
+          {!shown.showGhost && <div className="flip-leaf-sheen"><i ref={frontSheenRef} /></div>}
           <div ref={frontShadeRef} className="flip-leaf-shade" />
         </div>
 
         {/* ── BACK FACE: page revealed after full flip ─────────────────── */}
         <div className="flip-leaf-face flip-leaf-face--back" data-face="back">
           <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
-          <div className="flip-leaf-sheen"><i ref={backSheenRef} /></div>
+          {!shown.showGhost && <div className="flip-leaf-sheen"><i ref={backSheenRef} /></div>}
           <div ref={backShadeRef} className="flip-leaf-shade" />
         </div>
       </div>

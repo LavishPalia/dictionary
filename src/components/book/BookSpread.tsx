@@ -22,7 +22,7 @@ import { GuideWords } from './GuideWords';
 import { PageColumn } from './PageColumn';
 import { PronunciationFooter } from './PronunciationFooter';
 import { ThumbIndex } from './ThumbIndex';
-import { PageFace, PageFlipLeaf } from './PageFlipLeaf';
+import { PageFace, PageFlipLeaf, PERSPECTIVE } from './PageFlipLeaf';
 import { SilkRibbon } from './SilkRibbon';
 import { DogEar } from './DogEar';
 import { Marginalia } from './Marginalia';
@@ -206,7 +206,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
         boxShadow: '0 30px 60px rgba(0,0,0,.6)',
         borderRadius: '3px',
         // CSS 3D perspective container — makes rotateY look truly 3D
-        perspective: '2200px',
+        perspective: `${PERSPECTIVE}px`,
         perspectiveOrigin: '50% 42%',
       }}
     >
