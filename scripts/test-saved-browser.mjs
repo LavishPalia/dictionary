@@ -141,9 +141,9 @@ async function main() {
 
       // SV1: one pill under the chosen segment; it slides when the choice changes and is right after a resize and on first draw.
       const pillState = (sel) => evaluate(`(() => { const seg = document.querySelector(${JSON.stringify(sel)}); const pill = seg.querySelector('.ui-seg-pill');
-        const b = seg.querySelector('[aria-checked="true"]'); const m = getComputedStyle(pill).clipPath.match(/[0-9.]+(?=px)/g);
-        return { left: m ? +m[3] : null, right: m ? +m[1] : null, want: [b.offsetLeft, seg.clientWidth - b.offsetLeft - b.offsetWidth], moving: pill.getAnimations().length }; })()`);
-      const pillAt = (st) => st.left !== null && Math.abs(st.left - st.want[0]) < 1.5 && Math.abs(st.right - st.want[1]) < 1.5;
+        const b = seg.querySelector('[aria-checked="true"]'); const m = new DOMMatrix(getComputedStyle(pill).transform);
+        return { left: m.e, right: seg.clientWidth - m.e - m.a * 100, want: [b.offsetLeft, seg.clientWidth - b.offsetLeft - b.offsetWidth], moving: pill.getAnimations().length }; })()`);
+      const pillAt = (st) => Math.abs(st.left - st.want[0]) < 1.5 && Math.abs(st.right - st.want[1]) < 1.5;
       let ps = await pillState('.saved-tabs .ui-seg');
       check(`${sizeName}: Saved opens with its pill already under Words, not moving (SV1)`, pillAt(ps) && ps.moving === 0, ps);
       check(`${sizeName}: the list has not faded on the first draw`, await evaluate(`!document.querySelector('.saved-swap')?.hasAttribute('data-swapped')`));

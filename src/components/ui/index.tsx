@@ -62,17 +62,17 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   const pillRef = useRef<HTMLElement>(null);
   const lastValue = useRef<T | null>(null);
   const lastClip = useRef('');
-  // One pill under the chosen segment (SV1). It is the full width of the control, clipped to the segment, so only
-  // clip-path moves. The first draw, a resize and a change of the labels set it at once; only a change of choice slides.
+  // One pill under the chosen segment (SV1): a block 100 px wide that is moved and stretched with transform alone. The
+  // first draw, a resize and a change of the labels set it at once; only a change of choice slides.
   const placePill = (slide: boolean) => {
     const group = groupRef.current, pill = pillRef.current;
     const button = refs.current[options.findIndex((o) => o.value === value)];
     if (!group || !pill || !button || !group.clientWidth) return;
-    const clip = `inset(0 ${group.clientWidth - button.offsetLeft - button.offsetWidth}px 0 ${button.offsetLeft}px)`;
-    if (lastClip.current === clip) return;
-    lastClip.current = clip;
+    const transform = `translateX(${button.offsetLeft}px) scaleX(${button.offsetWidth / 100})`;
+    if (lastClip.current === transform) return;
+    lastClip.current = transform;
     if (!slide) pill.style.transition = 'none';
-    pill.style.clipPath = clip;
+    pill.style.transform = transform;
     if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
     group.dataset.pill = '';
   };

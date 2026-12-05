@@ -103,11 +103,11 @@
   font: 13px var(--font-fell-sc); cursor: pointer;
 }
 .ui-seg button[aria-checked='true'] { background: var(--binding); color: var(--on-binding); }
-/* The chosen segment's fill is one pill that slides (SV1): the full control, clipped to the segment (set in Segmented).
+/* The chosen segment's fill is one pill that slides (SV1): 100 px wide, moved and stretched by Segmented with transform.
    Until it has been placed (before the script runs) the button paints its own fill, above. */
 .ui-seg-pill {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--binding); clip-path: inset(0 100% 0 0);
-  transition: clip-path var(--dur-base) var(--ease-out);
+  position: absolute; top: 0; bottom: 0; left: 0; width: 100px; z-index: 0; pointer-events: none; background: var(--binding);
+  transform-origin: 0 0; transform: scaleX(0); transition: transform var(--dur-base) var(--ease-out);
 }
 .ui-seg[data-pill] button[aria-checked='true'] { background: transparent; }
 .ui-seg--disabled { opacity: .55; }
