@@ -997,6 +997,18 @@ async function main() {
     await lift();
     check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, fromContent);
     await atRest();
+    // A flick that starts on a text field (the report form's note) must not close the sheet and lose what was typed.
+    await evaluate(`document.querySelector('#report-btn')?.click(); true`);
+    await sleep(500);
+    await evaluate(`const n = document.querySelector('#report-note'); if (n) { n.focus(); n.value = n.value; } true`);
+    const [nx, ny] = await centreOf('#report-note');
+    await finger(nx, ny, 200, { steps: 4, msEach: 8 });
+    const noteLift = await lift();
+    const noteAfter = await atRest();
+    check('M1: a downward flick that starts on the focused report note does not drag or close the sheet',
+      noteLift?.state === 'open' && noteLift.y === 0 && noteAfter?.state === 'open' && noteAfter.y === 0 && await evaluate(`document.activeElement?.id === 'report-note'`), { noteLift, noteAfter });
+    await evaluate(`document.querySelector('#report-cancel-btn')?.click(); true`);
+    await sleep(400);
     await touch('touchStart', hx, hy, Date.now() / 1000);
     await touch('touchEnd', hx, hy, Date.now() / 1000 + 0.06);
     const tapped = await closingLook();

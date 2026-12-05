@@ -5,12 +5,16 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 // M1: a phone bottom sheet follows a finger down. Let go past 30% of its height, or flick it down faster than 0.5 px/ms,
 // and it closes through onClose, so it leaves by its own exit (ui.css), from wherever the finger left it: the exit's
 // keyframes give only their end. Otherwise it springs back (ui.css, [data-drag='back']).
-// The drag starts on the handle or the sheet's header, or on its content when that is scrolled to the top and the
+// The drag starts on the handle or the sheet's header, or on its content (not a text field) when that is scrolled to the top and the
 // finger moves down. Upward and sideways moves are left to the browser, and so is content that is scrolled down.
 // While it follows, only the sheet's transform and the scrim's dark layer change (through --sheet-dim), with no render.
 const CLOSE_AT = 0.3; // of the sheet's height
 const FLICK = 0.5; // px per ms, over the last 100 ms
 const FLICK_WINDOW = 100;
+// A finger on a text field, or any text field focused in the sheet: a flick there must not close the sheet and lose what was
+// typed, so only the handle and header drag then.
+const FIELD = 'input, textarea, select, [contenteditable]';
+
 // A move this small (px) says nothing about direction yet; the browser does not scroll that little either.
 const SLOP = 4;
 // From this width the sheet is a centred dialog with no handle (ui.css).
@@ -20,7 +24,7 @@ const CLOSE_WAIT = 400;
 // The header ends this far (px) below the title, however the consumer wraps its children.
 const HEAD_PAD = 16;
 
-type Gesture = { id: number; x0: number; y0: number; head: boolean; target: Element; drag: boolean; dy: number; h: number; pts: Array<[number, number]> };
+type Gesture = { id: number; x0: number; y0: number; head: boolean; body: boolean; target: Element; drag: boolean; dy: number; h: number; pts: Array<[number, number]> };
 
 const touchOf = (list: TouchList, id: number) => Array.from(list).find((t) => t.identifier === id);
 
@@ -77,7 +81,8 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
       if (e.touches.length !== 1 || window.matchMedia(DIALOG).matches) return;
       const t = e.touches[0];
       const top = panel.getBoundingClientRect().top;
-      g = { id: t.identifier, x0: t.clientX, y0: t.clientY, head: t.clientY >= top && t.clientY <= headFoot(), target: e.target as Element,
+      const typing = Boolean((e.target as Element).closest?.(FIELD)) || (panel.contains(document.activeElement) && Boolean(document.activeElement?.matches(FIELD)));
+      g = { id: t.identifier, x0: t.clientX, y0: t.clientY, head: t.clientY >= top && t.clientY <= headFoot(), body: !typing, target: e.target as Element,
         drag: false, dy: 0, h: 0, pts: [[e.timeStamp, t.clientY]] };
     };
     let seen: Event | null = null; // the header and the panel both hear a move
@@ -91,7 +96,7 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
       if (!g.drag) {
         if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
         // Not ours: sideways, upward, content scrolled down, or the browser already scrolling (the move can't be stopped).
-        if (dy <= Math.abs(dx) || !(g.head || atTop(g.target, panel)) || !e.cancelable) { g = null; return; }
+        if (dy <= Math.abs(dx) || !(g.head || (g.body && atTop(g.target, panel))) || !e.cancelable) { g = null; return; }
         g.drag = true;
         g.h = panel.offsetHeight;
         delete layer.dataset.drag;
