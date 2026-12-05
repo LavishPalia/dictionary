@@ -89,7 +89,7 @@ html[data-light="evening"]:where(:not([data-motion='off'])) .book-light, html[da
 .flip-leaf-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .flip-leaf-face--back { transform: rotateY(180deg); }
 /* Each face darkens as the leaf lifts (opacity 0 flat, 1 standing). */
-.flip-leaf-shade { position: absolute; inset: 0; pointer-events: none; background: rgba(15, 8, 0, .09); opacity: 0; }
+.flip-leaf-shade { position: absolute; inset: 0; pointer-events: none; background: rgba(15, 8, 0, .09); opacity: 0; will-change: opacity; }
 /* B1: a soft band of light (60% of the face) crosses each face outward from the spine while that face is up; clipped
    to the face. Decoration: none at Calm (and Off, where pages turn at once). */
 .flip-leaf-sheen { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
