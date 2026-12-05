@@ -17,6 +17,12 @@ export interface DeskState {
   light?: LightVersion;
   /** The one-time note after the first lamp switch has been shown. */
   noted?: boolean;
+  /** Today's notebook as last shown: the words written in, and the count, so only new words are inked in (N1). */
+  ink?: { date: string; words: string[]; count: number };
+  /** The days a goal's brass tick was drawn, and for which goals (N2), so each is drawn once. */
+  ticks?: { date: string; goals: number[] };
+  /** The day today's square in Your progress was last filled with ink (N6). */
+  square?: string;
 }
 
 const KEY = 'panna_desk';
@@ -39,6 +45,13 @@ export function parseDesk(raw: unknown): DeskState {
   if (bookAim && typeof bookAim === 'object' && fraction(bookAim.x) && fraction(bookAim.y)) out.bookAim = { x: bookAim.x as number, y: bookAim.y as number };
   if (r.light === 'A' || r.light === 'B') out.light = r.light;
   if (r.noted === true) out.noted = true;
+  const ink = r.ink as Record<string, unknown> | undefined;
+  if (ink && typeof ink === 'object' && typeof ink.date === 'string' && Array.isArray(ink.words) && ink.words.every((w) => typeof w === 'string')
+    && typeof ink.count === 'number' && Number.isFinite(ink.count)) out.ink = { date: ink.date, words: ink.words as string[], count: ink.count };
+  const ticks = r.ticks as Record<string, unknown> | undefined;
+  if (ticks && typeof ticks === 'object' && typeof ticks.date === 'string' && Array.isArray(ticks.goals) && ticks.goals.every((g) => typeof g === 'number'))
+    out.ticks = { date: ticks.date, goals: ticks.goals as number[] };
+  if (typeof r.square === 'string') out.square = r.square;
   return out;
 }
 
