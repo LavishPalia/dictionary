@@ -79,7 +79,8 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
       const dx = t.clientX - g.x0, dy = t.clientY - g.y0;
       if (!g.drag) {
         if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
-        if (dy <= Math.abs(dx) || !(g.head || atTop(g.target, panel))) { g = null; return; }
+        // Not ours: sideways, upward, content scrolled down, or the browser already scrolling (the move can't be stopped).
+        if (dy <= Math.abs(dx) || !(g.head || atTop(g.target, panel)) || !e.cancelable) { g = null; return; }
         g.drag = true;
         g.h = panel.offsetHeight;
         delete layer.dataset.drag;
