@@ -15,6 +15,10 @@ const FLICK_WINDOW = 100;
 const SLOP = 4;
 // From this width the sheet is a centred dialog with no handle (ui.css).
 const DIALOG = '(min-width: 768px)';
+// A closing release holds the sheet where the finger left it this long for the close to start (a popstate is async).
+const CLOSE_WAIT = 400;
+// The header ends this far (px) below the title, however the consumer wraps its children.
+const HEAD_PAD = 16;
 
 type Gesture = { id: number; x0: number; y0: number; head: boolean; target: Element; drag: boolean; dy: number; h: number; pts: Array<[number, number]> };
 
@@ -54,10 +58,14 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
     let g: Gesture | null = null;
     let check = 0;
     // The top of the sheet down to the foot of its header (the handle, and the child holding the title).
+    // The header is capped at the title's own row, so a consumer that wraps title and body in one child gets no big header.
+    const titleEl = () => (titleRef.current ? document.getElementById(titleRef.current) : null);
     const headFoot = () => {
-      let head = titleRef.current ? document.getElementById(titleRef.current) : null;
+      const title = titleEl();
+      let head: Element | null = title;
       while (head && head.parentElement !== panel) head = head.parentElement;
-      return Math.max(grab.current?.getBoundingClientRect().bottom ?? -Infinity, head?.getBoundingClientRect().bottom ?? -Infinity);
+      const foot = head && title ? Math.min(head.getBoundingClientRect().bottom, title.getBoundingClientRect().bottom + HEAD_PAD) : -Infinity;
+      return Math.max(grab.current?.getBoundingClientRect().bottom ?? -Infinity, foot);
     };
     const springBack = () => {
       layer.dataset.drag = 'back';
@@ -72,7 +80,10 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
       g = { id: t.identifier, x0: t.clientX, y0: t.clientY, head: t.clientY >= top && t.clientY <= headFoot(), target: e.target as Element,
         drag: false, dy: 0, h: 0, pts: [[e.timeStamp, t.clientY]] };
     };
+    let seen: Event | null = null; // the header and the panel both hear a move
     const onMove = (e: TouchEvent) => {
+      if (seen === e) return;
+      seen = e;
       if (!g) return;
       const t = touchOf(e.changedTouches, g.id);
       if (!t) return;
@@ -109,21 +120,44 @@ export function useSheetDrag({ open, scrim, sheet, grab, titleId, onClose }: {
       const speed = t1 > t0 ? (y1 - y0) / (t1 - t0) : 0;
       if (e.type === 'touchend' && done.dy > 0 && (done.dy > CLOSE_AT * done.h || speed > FLICK)) {
         onCloseRef.current();
-        // A sheet whose onClose keeps it open would otherwise stay where the finger left it.
-        check = requestAnimationFrame(() => { check = requestAnimationFrame(springBack); });
+        // Held where the finger left it until the close starts (this effect then ends and clears the wait). A sheet whose
+        // onClose keeps it open springs back after a generous wait.
+        check = window.setTimeout(springBack, CLOSE_WAIT);
       } else springBack();
     };
     const onTransitionEnd = (e: TransitionEvent) => { if (e.target === panel && e.propertyName === 'transform') delete layer.dataset.drag; };
     panel.addEventListener('touchstart', onStart, { passive: true });
-    panel.addEventListener('touchmove', onMove, { passive: false });
+    // Passive-first: the panel's move listener may stop a scroll only while its content is at the top, so scrolled content
+    // never makes the browser wait. The handle and the title's row always can, so a header drag works over scrolled content.
+    const scrolled = new Set<EventTarget>();
+    let blocking = false;
+    const setBlocking = (on: boolean) => {
+      if (on === blocking) return;
+      panel.removeEventListener('touchmove', onMove);
+      panel.addEventListener('touchmove', onMove, { passive: !on });
+      blocking = on;
+    };
+    setBlocking(true);
+    const onScroll = (e: Event) => {
+      const el = e.target as HTMLElement;
+      scrolled.forEach((x) => { if (!(x as Element).isConnected) scrolled.delete(x); });
+      if (el.scrollTop > 1) scrolled.add(el); else scrolled.delete(el);
+      setBlocking(scrolled.size === 0);
+    };
+    panel.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    const title = titleEl();
+    const heads = new Set<HTMLElement>([grab.current, title, title && title.parentElement !== panel ? title.parentElement : null].filter((x): x is HTMLElement => !!x));
+    heads.forEach((el) => el.addEventListener('touchmove', onMove, { passive: false }));
     panel.addEventListener('touchend', onEnd, { passive: false });
     panel.addEventListener('touchcancel', onEnd);
     panel.addEventListener('transitionend', onTransitionEnd);
     // Closing keeps the sheet where the finger left it: its exit starts from there.
     return () => {
-      cancelAnimationFrame(check);
-      panel.removeEventListener('touchstart', onStart);
+      clearTimeout(check);
+      panel.removeEventListener('scroll', onScroll, { capture: true });
       panel.removeEventListener('touchmove', onMove);
+      heads.forEach((el) => el.removeEventListener('touchmove', onMove));
+      panel.removeEventListener('touchstart', onStart);
       panel.removeEventListener('touchend', onEnd);
       panel.removeEventListener('touchcancel', onEnd);
       panel.removeEventListener('transitionend', onTransitionEnd);

@@ -972,7 +972,14 @@ async function main() {
       await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`), await evaluate(`document.activeElement?.outerHTML.slice(0, 80)`));
     await openCard();
     await finger(hx, hy, 80, { steps: 4, msEach: 8 });
+    await evaluate(`window.__sprang = false; new MutationObserver(() => { if (document.querySelector('#word-drawer-backdrop')?.dataset.drag === 'back') window.__sprang = true; })
+      .observe(document.querySelector('#word-drawer-backdrop'), { attributes: true, attributeFilter: ['data-drag'] }); true`);
+    // After the card's own close handler, the main thread stalls for 150 ms (more than the old two-frame wait): a close that
+    // is slow to start must not make the card spring back and then leave.
+    await evaluate(`document.addEventListener('touchend', () => { const t = performance.now(); while (performance.now() - t < 150); }, { once: true }); true`);
     const flick = await lift();
+    check('M1: a closing release is held where it was left: it never springs back before it leaves, even when the main thread stalls after the lift',
+      await evaluate('window.__sprang') === false && await goneSoon('#word-sheet'), flick);
     check('M1: a quick flick (80 px at 2.5 px/ms, under 30%) closes it too', flick?.state === 'closing' && flick.anim.startsWith('ui-sheet-down') && await goneSoon('#word-sheet'), flick);
     await openCard();
     await finger(hx, hy, 80, { steps: 4, msEach: 8, rest: 200 });
