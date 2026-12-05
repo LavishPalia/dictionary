@@ -42,6 +42,8 @@
   font-size: 22px; line-height: 24px; text-align: center; color: var(--brass);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
+/* N10: a copy of an offer card put off with "Not now", flying into the ⋯ button (OfferDock.tsx). */
+.motion-flying-card { position: fixed; top: 0; left: 0; z-index: 2000; margin: 0; pointer-events: none; }
 
 /* The Saved count (N3): only the digits that change roll, the old one sliding up and out and the new one in from below;
    the Saved star fills with ink from the bottom; a first count stamps in. Calm keeps all three (they explain a change);
@@ -113,6 +115,22 @@
 ::view-transition-group(place-bar), ::view-transition-group(place-dock), ::view-transition-group(place-header),
 ::view-transition-new(place-bar), ::view-transition-new(place-dock), ::view-transition-new(place-header) { animation: none; }
 ::view-transition-old(place-bar), ::view-transition-old(place-dock), ::view-transition-old(place-header) { display: none; }
+
+/* Into the Duel (D1, data-vt="duel" on /play; src/lib/duel-entry.ts): Play on Today opens the Duel home through a
+   cross-document transition. While the Duel draws itself (data-vt-hold) Today's picture is held; then the page
+   cross-fades over --dur-sheet, and at Full the DUEL tiles (duel-tiles, Today's side only) glide onto the home's mini
+   board (a script animation: it needs the board's place) and fade as they land. Should the script never let go, the
+   hold fades by itself after 1.6 s. Not under Off (no page starts one). */
+:root[data-vt='duel']::view-transition-group(root) { animation: none; }
+:root[data-vt='duel']::view-transition-old(root) { animation: place-out var(--dur-sheet) var(--ease-out) both; }
+:root[data-vt='duel']::view-transition-new(root) { animation: place-in var(--dur-sheet) var(--ease-out) both; }
+:root[data-vt='duel']::view-transition-group(duel-tiles) { transform-origin: 0 0; }
+:root[data-vt='duel']::view-transition-old(duel-tiles) { animation: duel-tiles-out var(--dur-sheet) linear both; }
+:root[data-vt-hold]::view-transition-old(root), :root[data-vt-hold]::view-transition-old(duel-tiles) { animation: duel-hold-out 1.6s linear both; }
+:root[data-vt-hold]::view-transition-new(root) { animation: duel-hold-in 1.6s linear both; }
+@keyframes duel-tiles-out { 50% { opacity: 1; } to { opacity: 0; } }
+@keyframes duel-hold-out { 0%, 85% { opacity: 1; } to { opacity: 0; } }
+@keyframes duel-hold-in { 0%, 85% { opacity: 0; } to { opacity: 1; } }
 
 /* The Day/Evening fade (html.light-fading) lives in globals.css, next to the theme tokens it animates. */
 

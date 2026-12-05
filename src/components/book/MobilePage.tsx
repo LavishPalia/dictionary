@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookPage } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
-import { haptic } from '@/lib/motion';
+import { EASE, haptic, LONG_JUMP_PAGES, motionLevel, motionScale, overlaysShown, prefersReducedMotion, transitionRunning, whenOverlaysGone, whenTransitionDone } from '@/lib/motion';
 import { PhonePageBody, type TurnControl } from './PhonePageBody';
 import { PhoneLeafTurn } from './PhoneLeafTurn';
 import type { Light } from '@/lib/lighting';
@@ -60,6 +60,11 @@ const TAP_SLOP = 10;
 const REFUSED_MS = 400;
 
 const easeInOut = (k: number) => (1 - Math.cos(Math.PI * k)) / 2;
+// N9, a long jump: three page edges flick past, 60 ms each and 40 ms apart, before the new page fades in (spec numbers,
+// × the Page-turn speed).
+const EDGE_MS = 60;
+const EDGE_GAP_MS = 40;
+const EDGES = 3;
 
 /** A leaf turn on the stage. */
 interface Turn {
@@ -150,6 +155,13 @@ export const MobilePage: React.FC<MobilePageProps> = ({
   useLayoutEffect(() => {
     fadeRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' });
   }, [fade?.key]);
+  // A long jump (N9): the page jumped from stays on top while three page edges flick past it (Full), then fades away over
+  // the new one; Calm and Off only fade. Taps go through to the new page, whose controls sit where the old ones were.
+  const [jump, setJump] = useState<{ page: BookPage; key: number; edges: boolean } | null>(null);
+  const jumpRef = useRef<HTMLDivElement>(null);
+  const shownPageRef = useRef(page);
+  // Whether the page was veiled by ink lines (a slow load) as of the last render.
+  const inkRef = useRef(loadingPage !== null);
 
   const width = () => cardRef.current?.offsetWidth ?? 390;
   const slideTo = (x: number, then?: () => void) => {
@@ -227,6 +239,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     // The neighbour must be the page next to this one (the cache may still hold an older one).
     if (t.other && t.other.page_number !== t.from + dir) t.other = null;
     turnRef.current = t;
+    setJump(null); // a turn takes over from a jump still flicking
     const card = cardRef.current;
     controlsRef.current = ([['next', nextRef.current], ['prev', prevRef.current], ['goto', card?.querySelector('#page-number-btn')],
       ['switch', card?.querySelector('#book-switch')]] as [TurnControl, Element | null | undefined][])
@@ -293,6 +306,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
   }, []);
 
   const startFade = (from: BookPage) => {
+    setJump(null);
     window.clearTimeout(fadeTimerRef.current);
     setFade({ page: from, key: performance.now() });
     fadeTimerRef.current = window.setTimeout(() => setFade(null), FADE_MS);
@@ -306,6 +320,52 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     if (pageNumber === null || (t.phase === 'landed' && pageNumber !== t.from)) finish();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageNumber]);
+
+  // A long jump arrived (Go to, search, the A–Z rail, Continue reading): more pages than the desktop would turn one by one.
+  // Not with Instant turns, nor for a page that was veiled by ink lines while it loaded, nor while the Book is out of sight
+  // (unless it is being switched to: the jump then plays once it is on screen).
+  useLayoutEffect(() => {
+    const was = shownPageRef.current;
+    shownPageRef.current = page;
+    if (!was || !page || mode === 'instant' || turnRef.current || inkRef.current) return;
+    if (Math.abs(page.page_number - was.page_number) <= LONG_JUMP_PAGES) return;
+    if (!cardRef.current?.getClientRects().length && !transitionRunning('place')) return;
+    // A second jump while the first still plays goes on from the page the reader last saw.
+    setJump((on) => ({ page: on?.page ?? was, key: performance.now(), edges: motionLevel() === 'full' }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageNumber]);
+  useLayoutEffect(() => { inkRef.current = loadingPage !== null; });
+
+  // The jump plays once the Book is on screen: after a switch to it (T3), and once a sheet over it (Go to) has gone.
+  useEffect(() => {
+    const layer = jumpRef.current;
+    if (!jump || !layer) return;
+    let live = true;
+    let cancelWait = () => {};
+    const anims: Animation[] = [];
+    const run = () => {
+      if (!live) return;
+      const k = motionScale();
+      let delay = 0;
+      if (jump.edges) {
+        const w = layer.offsetWidth;
+        layer.querySelectorAll<HTMLElement>('.phone-jump-edge').forEach((edge, i) => {
+          anims.push(edge.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-(w + 36)}px)` }],
+            { duration: EDGE_MS * k, delay: i * EDGE_GAP_MS * k, easing: EASE.in, fill: 'both' }));
+        });
+        delay = ((EDGES - 1) * EDGE_GAP_MS + EDGE_MS) * k;
+      }
+      const fade = layer.animate([{ opacity: 1 }, { opacity: 0 }],
+        { duration: prefersReducedMotion() ? FADE_MS : FADE_MS * k, delay, easing: EASE.out, fill: 'forwards' });
+      anims.push(fade);
+      fade.finished.then(() => { if (live) setJump(null); }, () => {});
+    };
+    const cancelSwitch = whenTransitionDone(() => {
+      if (!live) return;
+      if (overlaysShown() > 0) cancelWait = whenOverlaysGone(run); else run();
+    }, 'place');
+    return () => { live = false; cancelSwitch(); cancelWait(); anims.forEach((a) => a.cancel()); };
+  }, [jump]);
 
   // After the stage goes: the pressed arrow takes focus, then a queued tap turns again, or Go to opens.
   const busy = turn !== null;
@@ -540,6 +600,14 @@ export const MobilePage: React.FC<MobilePageProps> = ({
       <p className="ui-visually-hidden" id="phone-turn-status" role="status" aria-live="polite">
         {turn && loadingPage !== null ? `Loading page ${loadingPage}…` : ''}
       </p>
+      {jump && (
+        <div key={jump.key} ref={jumpRef} className="phone-turn-jump" aria-hidden="true">
+          <PhonePageBody page={jump.page} live={false} highlightedWord={highlightedWord} isBookmarked={bookmarkedOf(jump.page.page_number)}
+            lampVersion={lampVersion} light={light} thumbIndex={thumbIndex && onSelectLetter ? thumbIndex : undefined}
+            canPrev={canTurn(jump.page.page_number, -1)} canNext={canTurn(jump.page.page_number, 1)} />
+          {jump.edges && Array.from({ length: EDGES }, (_, i) => <i key={i} className="phone-jump-edge" />)}
+        </div>
+      )}
       {fade && (
         <div key={fade.key} ref={fadeRef} className="phone-turn-fade" aria-hidden="true">
           <PhonePageBody page={fade.page} live={false} highlightedWord={highlightedWord} isBookmarked={bookmarkedOf(fade.page.page_number)}

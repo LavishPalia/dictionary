@@ -26,7 +26,7 @@ import { BackupManager, lastBackupLabel, type BackupHandle } from '@/components/
 import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/backup';
 import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
-import { applyMotionChoice, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
+import { applyMotionChoice, LONG_JUMP_PAGES, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionRunning, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
@@ -44,10 +44,11 @@ import { iosShortcutLink } from '@/lib/ios-shortcut';
 import { readLaunch } from '@/lib/launch';
 import { browserBlocksCounting, pageview, setUsageCounts, startAnalytics, syncBookplate, track, usageCountsChosen } from '@/lib/analytics';
 import { VISITED_KEY } from '@/lib/first-visit';
-import { OfferDock, FirstVisitHint } from '@/components/shell/OfferDock';
+import { OfferDock, FirstVisitHint, sendOfferToMenu } from '@/components/shell/OfferDock';
 import { bookplateOfferDone, endBookplateOffer, loadBookplate, storeBookplate, unshareBookplate, type Bookplate } from '@/lib/bookplate';
 import { BookplateOffer, BookplateSheet } from '@/components/bookplate/Bookplate';
 import { InstallOffer } from '@/components/shell/InstallOffer';
+import { leaveForDuel } from '@/lib/duel-entry';
 import { nextOffer, noteInstallOffer, readInstallOffer, type Offer } from '@/lib/offers';
 import { cleanShared, cutText, tokenize } from '@/lib/sentence';
 import { SentenceSheet } from '@/components/share/SentenceSheet';
@@ -203,6 +204,12 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       { marks: step ? { 'data-vt-slide': step > 0 ? 'right' : 'left' } : {} });
   };
   const showPlay = useDuelVisible();
+  // D1: Play tapped on Today carries the DUEL tiles over into the Duel (src/lib/duel-entry.ts); from anywhere else, or with
+  // a sheet up or a switch under way, Play is a plain link.
+  const playFromToday = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (section !== 'today' || overlaysShown() > 0 || transitionRunning()) return;
+    leaveForDuel(event.nativeEvent, visibleElement('#today-duel .today-duel-tiles'));
+  };
   // The home screen (Today or Book) that Saved, Review and the study guide return to. The guide opened at /learn
   // sits over Today, as the front page would.
   const [homeSection, setHomeSection] = useState<Section>(initialSection === 'book' ? 'book' : 'today');
@@ -495,7 +502,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     const direction = clampedTarget > currentPage ? 'forward' : 'backward';
     // Mobile has no CSS-3D flip engine (BookSpread is unmounted there), so a
     // "flip" would never report completion and isFlipping would latch forever.
-    const riffleMode = !instantTurns && dist > 4;
+    const riffleMode = !instantTurns && dist > LONG_JUMP_PAGES;
 
     if (wordToHighlight !== undefined) {
       setHighlightedWord(wordToHighlight);
@@ -1577,6 +1584,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     >
       <AppHeader
         showPlay={showPlay}
+        onPlay={playFromToday}
         search={
           <LookupBar
             onSelectWord={handleSelectWord}
@@ -1919,7 +1927,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         {offer === 'bookplate' && (
           <BookplateOffer
             onWrite={() => { track('bookplate_offer', { action: 'write' }); openBookplate('bookplate-write'); }}
-            onNotNow={() => { track('bookplate_offer', { action: 'dismiss' }); endBookplateOffer(); setOffersAnswered((n) => n + 1); }} />
+            onNotNow={() => { track('bookplate_offer', { action: 'dismiss' }); sendOfferToMenu('today-bookplate'); endBookplateOffer(); setOffersAnswered((n) => n + 1); }} />
         )}
         {offer === 'install' && (
           <InstallOffer platform={installPlatform}
@@ -1928,10 +1936,11 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
               const outcome = await (offline.install?.() ?? Promise.resolve(null)).catch(() => null);
               const accepted = outcome === 'accepted';
               track('install_offer', { action: accepted ? 'install' : 'cancel', platform: installPlatform });
+              if (!accepted) sendOfferToMenu('install-offer');
               noteInstallOffer(accepted ? 'installed' : 'dismissed', Date.now());
               setOffersAnswered((n) => n + 1);
             }}
-            onDismiss={() => { track('install_offer', { action: 'dismiss', platform: installPlatform }); noteInstallOffer('dismissed', Date.now()); setOffersAnswered((n) => n + 1); }} />
+            onDismiss={() => { track('install_offer', { action: 'dismiss', platform: installPlatform }); sendOfferToMenu('install-offer'); noteInstallOffer('dismissed', Date.now()); setOffersAnswered((n) => n + 1); }} />
         )}
       </OfferDock>
 
@@ -1968,6 +1977,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         onToday={() => goTo('today')}
         onReview={() => goTo('review')}
         showPlay={showPlay}
+        onPlay={playFromToday}
       />
     </main>
   );

@@ -31,14 +31,20 @@ export const EASE = {
 } as const;
 /** An exit takes 70% of its entrance (a sheet: 260 ms in, 182 ms out). */
 export const exitMs = (ms: number): number => Math.round(ms * 0.7);
+/** The Page-turn speed's --motion-scale on <html> (1 at Normal, and wherever it isn't set). */
+export function motionScale(): number {
+  const scale = typeof document === 'undefined' ? 1 : parseFloat(document.documentElement.style.getPropertyValue('--motion-scale'));
+  return scale > 0 ? scale : 1;
+}
 /** How long an exit of `ms` (at Normal speed) takes right now: scaled by the Page-turn speed (--motion-scale on <html>),
  *  or the plain fade when motion is reduced. 0 stays 0. */
 export function liveExitMs(ms: number): number {
   if (ms <= 0) return 0;
   if (prefersReducedMotion()) return FADE_MS;
-  const scale = typeof document === 'undefined' ? 1 : parseFloat(document.documentElement.style.getPropertyValue('--motion-scale'));
-  return ms * (scale > 0 ? scale : 1);
+  return ms * motionScale();
 }
+/** A jump of more pages than this is a long one: the desktop riffles through it, a phone flicks a few page edges past. */
+export const LONG_JUMP_PAGES = 4;
 
 // A CSS animation starts on the frame after the change that starts it; this waits for that frame, so an exit is never
 // cut short. The element has already finished leaving by then, so the extra time is never seen.
@@ -180,6 +186,48 @@ export function starLanding(): Promise<void> | null {
   return landing;
 }
 
+/** How something flies to a button (flyTo). The path is the save star's arc: up to `lift` px above the higher of the two
+ *  ends 45% of the way along, then down onto the button. */
+export interface Flight {
+  ms: number;
+  lift: number;
+  /** Its size at 45% of the way and on landing, as a share of its own. */
+  scale: [number, number];
+  /** Its opacity at 45% of the way and on landing. */
+  opacity: [number, number];
+  /** The button's bump as the ghost lands: how much it grows (at `at` of the way, else halfway), how long, which curve. */
+  bump: { scale: number; ms: number; easing: string; at?: number };
+}
+const FLIGHT_EASE = 'cubic-bezier(.4, 0, .2, 1)';
+const STAR_FLIGHT: Flight = { ms: 650, lift: 60, scale: [1.3, 0.5], opacity: [1, 0.2], bump: { scale: 1.18, ms: 300, easing: 'ease-out' } };
+
+/**
+ * `ghost` (a new element, fixed at the top left of the page by its CSS) flies from the box `from` to `target`, which bumps
+ * once as it lands; the ghost is then removed. Resolves on landing. Whether anything should fly (the motion level, a
+ * target on screen and not covered) is for the caller: flyToSaved, and the offer dock's "Not now" (OfferDock.tsx).
+ */
+export function flyTo(from: DOMRect, target: HTMLElement, ghost: HTMLElement, flight: Flight): Promise<void> {
+  ghost.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(ghost);
+  const b = target.getBoundingClientRect();
+  const [w, h] = [ghost.offsetWidth, ghost.offsetHeight];
+  // Centre to centre; the ghost scales about its own centre.
+  const at = (x: number, y: number, s: number) => `translate(${x - w / 2}px, ${y - h / 2}px) scale(${s})`;
+  const [x0, y0] = [from.left + from.width / 2, from.top + from.height / 2];
+  const [x1, y1] = [b.left + b.width / 2, b.top + b.height / 2];
+  const flown = ghost.animate([
+    { transform: at(x0, y0, 1), opacity: 1 },
+    { transform: at((x0 + x1) / 2, Math.min(y0, y1) - flight.lift, flight.scale[0]), opacity: flight.opacity[0], offset: 0.45 },
+    { transform: at(x1, y1, flight.scale[1]), opacity: flight.opacity[1] },
+  ], { duration: flight.ms, easing: FLIGHT_EASE }).finished.catch(() => undefined);
+  return flown.then(() => {
+    ghost.remove();
+    const { scale, ms, easing, at: peak } = flight.bump;
+    target.animate([{ transform: 'scale(1)' }, { transform: `scale(${scale})`, ...(peak === undefined ? {} : { offset: peak }) }, { transform: 'scale(1)' }],
+      { duration: ms, easing });
+  });
+}
+
 /**
  * A small star flies from `from` to the Saved button that is on screen (header on desktop, bottom bar on phones),
  * so the reader sees where saved words go. Decoration: only at Full motion, and only when there is somewhere to fly to
@@ -189,25 +237,10 @@ export function flyToSaved(from: HTMLElement): void {
   if (motionLevel() !== 'full') return;
   const target = visibleElement('#nav-saved-btn') ?? visibleElement('#open-bookmarks-btn');
   if (!target || typeof document.body.animate !== 'function' || isCovered(target)) return;
-  const a = from.getBoundingClientRect();
-  const b = target.getBoundingClientRect();
   const star = document.createElement('div');
   star.className = 'motion-flying-star';
-  star.setAttribute('aria-hidden', 'true');
   star.textContent = '★';
-  document.body.appendChild(star);
-  const [x0, y0] = [a.left + a.width / 2 - 12, a.top + a.height / 2 - 12];
-  const [x1, y1] = [b.left + b.width / 2 - 12, b.top + b.height / 2 - 12];
-  const lift = Math.min(y0, y1) - 60;
-  const flight = star.animate([
-    { transform: `translate(${x0}px, ${y0}px) scale(1)`, opacity: 1 },
-    { transform: `translate(${(x0 + x1) / 2}px, ${lift}px) scale(1.3)`, opacity: 1, offset: 0.45 },
-    { transform: `translate(${x1}px, ${y1}px) scale(0.5)`, opacity: 0.2 },
-  ], { duration: 650, easing: 'cubic-bezier(.4, 0, .2, 1)' }).finished.catch(() => undefined);
-  const mine: Promise<void> = flight.then(() => {
-    star.remove();
-    target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-  });
+  const mine = flyTo(from.getBoundingClientRect(), target, star, STAR_FLIGHT);
   landing = mine;
   void mine.then(() => { if (landing === mine) landing = null; });
 }
