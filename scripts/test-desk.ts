@@ -1,6 +1,6 @@
 // Checks the desk scene's pure parts (src/lib/desk.ts): the lamp's geometry and what a device remembers.
 // Usage: npx tsx scripts/test-desk.ts
-import { aimToScene, BOOK_DEFAULT_AIM, BOOK_HEAD_MIN, BOOK_REACH, bookLampFits, fitBookReach, shadeBox, shadeReachBox, clampScene, DEFAULT_AIM, lampGeometry, parseDesk, PHONE_POOL, sceneToAim, SCENE_H, SCENE_W, TODAY_REACH, type LampReach } from '../src/lib/desk';
+import { readDesk, writeDesk, aimToScene, BOOK_DEFAULT_AIM, BOOK_HEAD_MIN, BOOK_REACH, bookLampFits, fitBookReach, shadeBox, shadeReachBox, clampScene, DEFAULT_AIM, lampGeometry, parseDesk, PHONE_POOL, sceneToAim, SCENE_H, SCENE_W, TODAY_REACH, type LampReach } from '../src/lib/desk';
 
 let checks = 0, failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -86,5 +86,18 @@ check('a half-size head has its mouth half as far from the hinge', Math.abs(Math
 const steep = lampGeometry({ x: 1120, y: 0 }, { ...BOOK_REACH, angle: [Math.PI / 3, Math.PI] });
 check('an angle floor keeps the head steep', Math.abs(steep.ang - Math.PI / 3) < 1e-9);
 
-console.log(`\nDesk: ${checks - failures}/${checks} checks passed.`);
+// A failed save is kept for the visit, but only until storage works again.
+{
+  const mem = new Map<string, string>(); let broken = true;
+  (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, removeItem: (k: string) => { mem.delete(k); },
+    setItem: (k: string, v: string) => { if (broken) throw new Error('full'); mem.set(k, v); } };
+  writeDesk({ light: 'B' });
+  check('a failed save is still read back within the visit', readDesk().light === 'B');
+  broken = false;
+  writeDesk({ light: 'A' });
+  mem.set('panna_desk', JSON.stringify({ light: 'B', noted: true }));
+  check('once storage works again, what it holds is read, not the old failed save', readDesk().light === 'B' && readDesk().noted === true, readDesk());
+}
+
+console.log(`\nDesk:${checks - failures}/${checks} checks passed.`);
 if (failures) process.exit(1);

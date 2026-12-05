@@ -64,7 +64,11 @@ export function readDesk(): DeskState {
 
 export function writeDesk(patch: Partial<DeskState>): DeskState {
   const next = parseDesk({ ...readDesk(), ...patch });
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { session = { ...session, ...patch }; }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    // Storage works again: what it now holds is the truth, not an older failed patch.
+    if (Object.keys(patch).length) { const rest = { ...session }; for (const k of Object.keys(patch)) delete (rest as Record<string, unknown>)[k]; session = rest; }
+  } catch { session = { ...session, ...patch }; }
   return next;
 }
 
