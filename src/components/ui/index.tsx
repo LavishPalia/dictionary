@@ -61,7 +61,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   const groupRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLElement>(null);
   const lastValue = useRef<T | null>(null);
-  const lastClip = useRef('');
+  const lastTransform = useRef('');
   // One pill under the chosen segment (SV1): a block 100 px wide that is moved and stretched with transform alone. The
   // first draw, a resize and a change of the labels set it at once; only a change of choice slides.
   const placePill = (slide: boolean) => {
@@ -73,8 +73,8 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
     const left = Math.max(0, box.left - edge.left - group.clientLeft);
     const width = Math.min(box.width, group.clientWidth - left);
     const transform = `translateX(${left}px) scaleX(${width / 100})`;
-    if (lastClip.current === transform) return;
-    lastClip.current = transform;
+    if (lastTransform.current === transform) return;
+    lastTransform.current = transform;
     if (!slide) pill.style.transition = 'none';
     pill.style.transform = transform;
     if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
@@ -84,13 +84,15 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
     placePill(lastValue.current !== null && lastValue.current !== value);
     lastValue.current = value;
   });
+  const placeRef = useRef(placePill);
+  placeRef.current = placePill;
   useEffect(() => {
     const group = groupRef.current;
     if (!group || typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(() => placePill(false));
+    const watch = new ResizeObserver(() => placeRef.current(false));
     watch.observe(group);
     return () => watch.disconnect();
-  });
+  }, []);
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
