@@ -66,6 +66,14 @@ export function leaveForDuel(event: MouseEvent, tiles: HTMLElement | null): void
  */
 export function landDuelEntry(): () => void {
   const entry = window.__pannaDuelEntry;
+  if (entry === undefined && document.getElementById(DUEL_ENTRY_STYLE)) {
+    // Opted in but not revealed yet (this ran before the page's first frame): once it is. The head script's listener,
+    // added first, has set the entry by then.
+    let stop = () => {};
+    const revealed = () => { stop = landDuelEntry(); };
+    addEventListener('pagereveal', revealed, { once: true });
+    return () => { removeEventListener('pagereveal', revealed); stop(); };
+  }
   if (!entry) return () => {};
   const html = document.documentElement;
   const board = () => document.querySelector<HTMLElement>(MINI);

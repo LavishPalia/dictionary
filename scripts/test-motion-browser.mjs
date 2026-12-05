@@ -1,5 +1,6 @@
 // Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, the reduce-motion
-// setting, the Motion levels (Full, Calm, Off) with their ticks, and dragging a phone sheet down, at desktop and phone sizes.
+// setting, the Motion levels (Full, Calm, Off) with their ticks, dragging a phone sheet down, a phone's long jump and an
+// offer sent into ⋯, at desktop and phone sizes.
 // Usage: node scripts/test-motion-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -1445,6 +1446,114 @@ async function main() {
     await key('Escape');
     await sleep(500);
     check('overlap: no view-transition errors in the console', vtErrors.length === 0, vtErrors);
+
+    // ── N9: a long jump on a phone flicks three page edges past, then the new page fades in ──
+    // Each frame while it plays: the copy of the page jumped from (its page label and opacity), and where each edge is.
+    const jumpWatch = (ms) => `(async () => { const t0 = performance.now(), rows = []; let timing = null, last = '';
+      while (performance.now() - t0 < ${ms}) {
+        const j = document.querySelector('.phone-turn-jump'), edges = j ? [...j.querySelectorAll('.phone-jump-edge')] : [];
+        if (j && !timing && j.getAnimations().length) timing = { fade: j.getAnimations().map((a) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.easing]; })[0],
+          edges: edges.map((e) => e.getAnimations().map((a) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.easing]; })[0] ?? null), width: j.offsetWidth };
+        const row = j ? { copy: j.querySelector('.page-number-btn')?.textContent, live: document.querySelector('#mobile-page .page-number-btn')?.textContent,
+          opacity: Number(getComputedStyle(j).opacity), hidden: j.getAttribute('aria-hidden'), taps: getComputedStyle(j).pointerEvents,
+          x: edges.map((e) => Math.round(new DOMMatrix(getComputedStyle(e).transform).m41)) } : null;
+        const key = JSON.stringify(row);
+        if (key !== last) { rows.push({ t: Math.round(performance.now() - t0), ...(row ?? { gone: true }) }); last = key; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { rows, timing }; })()`;
+    const goToPage = async (n) => {
+      await evaluate(`document.querySelector('#page-number-btn').click(); true`);
+      await sleep(500);
+      await evaluate(`(() => { const input = document.querySelector('#goto-page-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(input, '${n}'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      const watch = evaluate(jumpWatch(1500));
+      await evaluate(`document.querySelector('#goto-go-btn').click(); true`);
+      return watch;
+    };
+    await reduce(false);
+    for (const level of ['full', 'calm', 'off']) {
+      await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'full' ? '' : `, motion: '${level}'`} })); true`);
+      await open('/page/40', phone);
+      await sleep(600);
+      const jump = await goToPage(200);
+      const seen = jump.rows.filter((r) => !r.gone);
+      const moved = (i) => seen.findIndex((r) => r.x[i] < 0);
+      const gone = jump.rows.at(-1)?.gone === true;
+      if (level === 'full') {
+        check('N9 phone: Go to page 200 from 40 keeps page 40 on top of page 200, out of the way of taps and screen readers, then lets it go',
+          seen.length > 0 && seen.every((r) => r.copy === '40' && r.live === '200' && r.hidden === 'true' && r.taps === 'none') && gone, jump.rows);
+        check('N9 phone: three page edges flick past, right to left, one after the other (60 ms each, 40 ms apart, ease-in), then the page fades in over 120 ms: 260 ms in all',
+          jump.timing?.edges.length === 3 && jump.timing.edges.every((e, i) => e && e[0] === 60 && e[1] === i * 40 && e[2] === 'cubic-bezier(0.4, 0, 1, 1)')
+            && jump.timing.fade[0] === 120 && jump.timing.fade[1] === 140 && jump.timing.fade[1] + jump.timing.fade[0] < 300, jump.timing);
+        check('N9 phone: each edge crosses the whole page, starting after the one before',
+          seen.some((r) => r.x.every((x) => x === -(jump.timing.width + 36))) && moved(0) >= 0 && moved(0) <= moved(1) && moved(1) <= moved(2)
+            && seen.slice(0, moved(2)).every((r) => r.opacity === 1), { moved: [0, 1, 2].map(moved), rows: jump.rows });
+        // Five pages or fewer is not a long jump (the desktop riffles from six).
+        await sleep(400);
+        const near = await goToPage(204);
+        check('N9 phone: a jump of four pages has no flick', near.rows.every((r) => r.gone) && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '204', near.rows);
+        await sleep(400);
+        const step = evaluate(jumpWatch(1000));
+        await evaluate(`document.querySelector('button[aria-label="Next page"]').click(); true`);
+        const one = await step;
+        check('N9 phone: a one-page turn has no flick (the leaf turns as before)', one.rows.every((r) => r.gone)
+          && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '205', one.rows);
+      } else {
+        check(`N9 phone, ${level}: the long jump only fades (120 ms, no edges)`, seen.length > 0 && seen.every((r) => r.copy === '40' && r.live === '200' && r.x.length === 0)
+          && jump.timing?.edges.length === 0 && jump.timing.fade[0] === 120 && jump.timing.fade[1] === 0 && gone, jump);
+      }
+    }
+
+    // ── N10: "Not now" sends the offer into ⋯, which bumps once ──
+    const lookedUp = Date.now() - 60000;
+    const notNow = () => evaluate(`(async () => {
+      const card = document.querySelector('#today-bookplate').getBoundingClientRect(), menu = document.querySelector('#menu-btn').getBoundingClientRect();
+      const t0 = performance.now(), rows = []; let ghost = null, bumps = [], bumpAt = null;
+      document.querySelector('#bookplate-not-now').click();
+      while (performance.now() - t0 < 800) {
+        const g = document.querySelector('.motion-flying-card'), real = document.querySelector('#today-bookplate');
+        if (g && !ghost) ghost = { ids: g.querySelectorAll('[id]').length + (g.id ? 1 : 0), hidden: g.getAttribute('aria-hidden'), inert: g.inert,
+          timing: g.getAnimations().map((a) => a.effect.getTiming().duration) };
+        const r = g?.getBoundingClientRect();
+        rows.push({ t: Math.round(performance.now() - t0), ghost: r ? [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), Math.round(r.width)] : null,
+          real: real ? getComputedStyle(real).visibility : null, dock: document.querySelector('#offer-dock')?.dataset.state ?? null });
+        for (const a of document.querySelector('#menu-btn').getAnimations()) if (!bumps.includes(a)) { bumps.push(a); bumpAt ??= rows.at(-1).t; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      const goneAt = rows.find((r, i) => i > 0 && r.ghost === null && rows[i - 1].ghost !== null)?.t ?? null;
+      return { card: [Math.round(card.left + card.width / 2), Math.round(card.top + card.height / 2), Math.round(card.width)],
+        menu: [Math.round(menu.left + menu.width / 2), Math.round(menu.top + menu.height / 2)], ghost, rows,
+        bumps: bumps.map((a) => ({ ms: a.effect.getTiming().duration, frames: a.effect.getKeyframes().map((k) => k.transform) })), bumpAt, goneAt,
+        after: { card: Boolean(document.querySelector('#today-bookplate')), ghost: Boolean(document.querySelector('.motion-flying-card')), dock: Boolean(document.querySelector('#offer-dock')),
+          stored: JSON.parse(localStorage.getItem('panna_settings') || '{}').bookplateOffer ?? null } };
+    })()`);
+    for (const level of ['full', 'calm']) {
+      await evaluate(`localStorage.setItem('panna_tours', JSON.stringify({ welcomeDone: true, tipsOff: true }));
+        localStorage.setItem('panna_history', JSON.stringify([{ normalized: 'calm', headword: 'Calm', meaning_hi: 'शांत', first_at: ${lookedUp}, last_at: ${lookedUp}, count: 1, lookups: [${lookedUp}], source: 'search', page: null }]));
+        localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'calm' ? ", motion: 'calm'" : ''} })); true`);
+      await open('/page/40', phone);
+      const offered = await evaluate(`(async () => { for (let i = 0; i < 60 && !document.querySelector('#offer-dock #today-bookplate'); i++) await new Promise((r) => setTimeout(r, 100)); return Boolean(document.querySelector('#offer-dock #today-bookplate')); })()`);
+      await sleep(500);
+      const out = offered ? await notNow() : null;
+      const flown = out?.rows.filter((r) => r.ghost) ?? [];
+      if (level === 'full') {
+        check('N10 phone: the bookplate offer shows in the dock', offered);
+        check('N10 phone: Not now hides the card at once, and a copy of it (no ids, hidden from screen readers, inert) flies for 280 ms',
+          out?.rows[0]?.real === 'hidden' && out.ghost?.ids === 0 && out.ghost.hidden === 'true' && out.ghost.inert === true && out.ghost.timing[0] === 280, out);
+        check("N10 phone: the copy leaves from the card's place, rises above ⋯ on the save star's arc, and lands on ⋯ at 6% of its size",
+          flown.length > 3 && Math.abs(flown[0].ghost[0] - out.card[0]) <= 2 && Math.abs(flown[0].ghost[1] - out.card[1]) <= 2
+            && flown.some((r) => r.ghost[1] < out.menu[1] - 10) && Math.abs(flown.at(-1).ghost[0] - out.menu[0]) <= 3 && Math.abs(flown.at(-1).ghost[1] - out.menu[1]) <= 3
+            && flown.at(-1).ghost[2] <= Math.round(out.card[2] * 0.06) + 2, { card: out?.card, menu: out?.menu, flown: flown.map((r) => r.ghost) });
+        check('N10 phone: ⋯ bumps once (200 ms) as the copy lands', out?.bumps.length === 1 && out.bumps[0].ms === 200 && out.bumps[0].frames[1] === 'scale(1.22)' && out.goneAt !== null && out.bumpAt >= out.goneAt, { bumps: out?.bumps, bumpAt: out?.bumpAt, goneAt: out?.goneAt });
+      } else {
+        check('N10 phone, calm: no copy flies and ⋯ stays still: the card leaves with the dock (its slide and fade)',
+          offered && flown.length === 0 && out.bumps.length === 0 && out.rows[0].real === 'visible' && out.rows.some((r) => r.dock === 'closing'), out);
+      }
+      check(`N10 phone, ${level}: afterwards no card, no copy and no dock are left, and the answer is kept`,
+        out?.after.card === false && !out.after.ghost && !out.after.dock && out.after.stored === 'done', out?.after);
+    }
+    await evaluate(`localStorage.removeItem('panna_history'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

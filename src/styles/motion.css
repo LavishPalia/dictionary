@@ -42,8 +42,10 @@
   font-size: 22px; line-height: 24px; text-align: center; color: var(--brass);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
-/* N10: a copy of an offer card put off with "Not now", flying into the ⋯ button (OfferDock.tsx). */
+/* N10: a copy of an offer card put off with "Not now", flying into the ⋯ button (OfferDock.tsx). The lite tier drops its
+   shadow. */
 .motion-flying-card { position: fixed; top: 0; left: 0; z-index: 2000; margin: 0; pointer-events: none; }
+:where([data-motion-tier='lite']) .motion-flying-card { box-shadow: none; }
 
 /* The Saved count (N3): only the digits that change roll, the old one sliding up and out and the new one in from below;
    the Saved star fills with ink from the bottom; a first count stamps in. Calm keeps all three (they explain a change);
