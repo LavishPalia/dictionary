@@ -268,6 +268,105 @@ async function main() {
     const panelLook = () => evaluate(`(() => { const p = document.querySelector('#lookup-panel'); if (!p) return null; const cs = getComputedStyle(p);
       return { state: p.dataset.state, inert: p.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), expanded: document.querySelector('#lookup-input').getAttribute('aria-expanded') }; })()`);
 
+    // B1: turns forward one spread and samples every frame: whether the leaf's cast shadow and sheens are shown, how many
+    // distinct transforms and opacities they take, their peaks, and how far (spread px) the shadow's dark edge is from
+    // the leaf's outer edge as seen, while the leaf stands between 30° and 85° over the page it uncovers. Then its rest.
+    // The sampling reads boxes every frame, so it clears the session's count of slow turns before and after (a slow
+    // sampled turn must not add up with another and put the session on the lite tier).
+    const sampleTurn = () => evaluate(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      sessionStorage.removeItem('panna_motion_slow');
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let leaf = null;
+      for (let i = 0; i < 120 && !leaf; i++) { await frame(); leaf = document.querySelector('.flip-leaf[style*="rotateY"]'); }
+      if (!leaf) return null;
+      const castBox = leaf.parentElement.querySelector('.flip-cast'), shadow = castBox?.firstElementChild;
+      const [front, back] = [...leaf.querySelectorAll('.flip-leaf-sheen > i')];
+      const shown = (el) => Boolean(el) && getComputedStyle(el).display !== 'none' && getComputedStyle(el.parentElement).display !== 'none';
+      const scale = document.querySelector('#book-spread-container').getBoundingClientRect().width / 1120;
+      const cheap = (el) => !el || ([...el.style].every((p) => p === 'transform' || p === 'opacity') && el.getAnimations().length === 0);
+      const out = { tier: document.documentElement.dataset.motionTier ?? null, show: { cast: shown(shadow), sheen: shown(front) && shown(back) }, frames: 0,
+        castPeak: 0, frontPeak: 0, backPeak: 0, edgeFrames: 0, edgeGap: 0, frontLate: 0, backEarly: 0, onlyCheap: true };
+      const seen = { cast: new Set(), castOpacity: new Set(), front: new Set(), back: new Set() };
+      while (document.querySelector('[data-book-base][data-flipping]') && out.frames < 300) {
+        out.frames++;
+        const angle = Math.abs(parseFloat(leaf.style.transform.match(/-?[\\d.]+/)?.[0] ?? '0'));
+        if (shadow) { seen.cast.add(shadow.style.transform); seen.castOpacity.add(shadow.style.opacity); out.castPeak = Math.max(out.castPeak, +shadow.style.opacity); }
+        if (front) { seen.front.add(front.style.transform); out.frontPeak = Math.max(out.frontPeak, +front.style.opacity); if (angle > 95 && +front.style.opacity > 0) out.frontLate++; }
+        if (back) { seen.back.add(back.style.transform); out.backPeak = Math.max(out.backPeak, +back.style.opacity); if (angle < 85 && +back.style.opacity > 0) out.backEarly++; }
+        if (shadow && angle > 30 && angle < 85) {
+          out.edgeFrames++;
+          out.edgeGap = Math.max(out.edgeGap, Math.abs(shadow.getBoundingClientRect().left - leaf.getBoundingClientRect().right) / scale);
+        }
+        out.onlyCheap = out.onlyCheap && cheap(shadow) && cheap(front) && cheap(back);
+        await frame();
+      }
+      for (let i = 0; i < 3; i++) await frame();
+      sessionStorage.removeItem('panna_motion_slow');
+      Object.assign(out, { cast: seen.cast.size, castOpacity: seen.castOpacity.size, front: seen.front.size, back: seen.back.size, edgeGap: Math.round(out.edgeGap * 10) / 10,
+        rest: { castDisplay: castBox && getComputedStyle(castBox).display, leafDisplay: leaf.style.display, inline: [shadow, front, back].map((el) => el?.style.cssText ?? '').join('') } });
+      return out;
+    })()`);
+    // N7: the boxes of everything in the spread (the lifts' art left out), to show a lift moves nothing.
+    const spreadLayout = `JSON.stringify([...document.querySelectorAll('#book-spread-container *')].filter((e) => !e.closest('.page-corner-lift, [data-flip-layer]'))
+      .map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10)); }))`;
+    // N7: a corner's lift as the page resolves it: its transform, a running transform transition, its box, whether its
+    // art stays inside the corner's trigger, and what a click at its centre reaches.
+    const liftLook = (which) => `(() => { const c = document.querySelector('.page-corner[data-corner="${which}"]'), l = c.querySelector('.page-corner-lift'), s = getComputedStyle(l);
+      const t = l.getAnimations().find((a) => a.transitionProperty === 'transform'), cr = c.getBoundingClientRect(), r = l.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const inside = [l, ...l.querySelectorAll('*')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= cr.left - 0.5 && b.right <= cr.right + 0.5 && b.top >= cr.top - 0.5 && b.bottom <= cr.bottom + 0.5; });
+      return { t: s.transform, pe: s.pointerEvents, cursor: getComputedStyle(c).cursor, w: l.offsetWidth, h: l.offsetHeight, inside, hit: hit === c ? 'page-corner' : hit?.className || hit?.tagName,
+        running: t ? { prop: t.transitionProperty, ms: Math.round(parseFloat(s.transitionDuration) * 1000), ease: s.transitionTimingFunction } : null }; })()`;
+    // N7: the lift's hover rule is only inside @media (hover: hover) and (pointer: fine).
+    const liftMedia = `(() => { let inMedia = 0, outside = 0;
+      const walk = (rules, fine) => { for (const r of rules) { if (r.cssRules && !r.selectorText) walk(r.cssRules, fine || (r.media && /hover:\\s*hover/.test(r.media.mediaText) && /pointer:\\s*fine/.test(r.media.mediaText)));
+        else if ((r.selectorText || '').includes(':hover .page-corner-lift')) fine ? inMedia++ : outside++; } };
+      for (const sheet of document.styleSheets) { try { walk(sheet.cssRules, false); } catch {} }
+      return inMedia > 0 && outside === 0; })()`;
+    // N8: one page corner's dog-ear as drawn: every element's tag, state and computed look, what follows it, any animation
+    // on it, and a screenshot of the corner.
+    const cornerState = async (selector) => {
+      const s = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
+        const keys = ['position', 'top', 'left', 'right', 'width', 'height', 'opacity', 'transform', 'filter', 'clipPath', 'backgroundImage', 'backgroundColor',
+          'borderBottom', 'borderLeft', 'borderRight', 'zIndex', 'cursor', 'backfaceVisibility', 'display', 'visibility', 'transition'];
+        const look = (e) => { const cs = getComputedStyle(e); return [e.tagName, e.getAttribute('aria-pressed'), e.getAttribute('aria-hidden'), keys.map((k) => cs[k]).join('|'), [...e.children].map(look)]; };
+        const p = el.parentElement.getBoundingClientRect();
+        return { id: el.id, look: JSON.stringify([look(el), el.nextElementSibling?.className ?? null]),
+          anims: el.parentElement.getAnimations({ subtree: true }).filter((a) => a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding')).length,
+          clip: { x: p.right - 80, y: p.top, width: 80, height: 56, scale: 1 } }; })()`);
+      if (!s) return {};
+      return { ...s, png: (await send('Page.captureScreenshot', { format: 'png', clip: s.clip })).data };
+    };
+    // N8: clicks a dog-ear control and reads the fold it starts: the flap's turn, the shadow's fade, the paper side, how
+    // many distinct poses the flap takes over a few frames; then, once it has played, what is left.
+    const foldPlays = (selector) => `(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const target = document.querySelector('${selector}'); if (!target) return null;
+      const page = target.parentElement;
+      const mine = () => page.getAnimations({ subtree: true }).filter((a) => a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding'));
+      target.click();
+      await new Promise((r) => setTimeout(r, 0)); // the click's render commits and the fold starts
+      const anims = mine().filter((a) => a.constructor.name === 'Animation'); // the fold's own (Web Animations), not CSS transitions
+      const props = (a) => new Set(a.effect.getKeyframes().flatMap((f) => Object.keys(f).filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k))));
+      const describe = (a) => { if (!a) return null; const k = a.effect.getKeyframes(), t = a.effect.getTiming();
+        return { ms: t.duration, ease: t.easing, from: k[0].transform ?? null, to: k[k.length - 1].transform ?? null, props: [...props(a)] }; };
+      const flap = anims.find((a) => props(a).has('transform') && !props(a).has('opacity'));
+      const paper = anims.find((a) => props(a).has('transform') && props(a).has('opacity'));
+      const hole = anims.find((a) => a.effect.getKeyframes().some((f) => f.opacity === '0.35'));
+      const fades = anims.filter((a) => !props(a).has('transform')).map(describe);
+      const out = { n: anims.length, flap: describe(flap), paper: Boolean(paper), hole: describe(hole), fades, button: page.querySelector('[id^="dog-ear-"]')?.id,
+        leaving: page.querySelectorAll('.dog-ear-unfolding').length };
+      const poses = new Set();
+      for (let i = 0; i < 6 && flap; i++) { poses.add(getComputedStyle(flap.effect.target).transform); await frame(); }
+      out.moving = poses.size;
+      await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+      await new Promise((r) => setTimeout(r, 60));
+      for (let i = 0; i < 3; i++) await frame();
+      out.after = { anims: mine().length, paper: Boolean(page.querySelector('[id^="dog-ear-"] [aria-hidden="true"]')), leaving: page.querySelectorAll('.dog-ear-unfolding').length };
+      return out;
+    })()`;
+
     // ── Desktop, normal motion ──────────────────────────────
     await reduce(false);
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
@@ -611,25 +710,99 @@ async function main() {
       if (!leaf) return null;
       const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), dupIds = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
       const layerIds = document.querySelector('[data-flip-layer]').querySelectorAll('[id]').length;
-      const pages = [...leaf.querySelectorAll('[data-face] > :not(.flip-leaf-shade)')];
+      const pages = [...leaf.querySelectorAll('[data-face] > :not(.flip-leaf-shade, .flip-leaf-sheen)')];
       const nodes = pages.flatMap((p) => [p, ...p.querySelectorAll('*')]), shadeNodes = [...leaf.querySelectorAll('.flip-leaf-shade')];
-      const seen = nodes.map(props), shadeSeen = shadeNodes.map(props);
+      // The leaf's other layers of its own (B1: each face's sheen, and its cast shadow beside it) render with it.
+      const extraNodes = [...leaf.querySelectorAll('.flip-leaf-sheen, .flip-leaf-sheen > i'), ...leaf.parentElement.querySelectorAll('.flip-cast, .flip-cast-shadow')];
+      const seen = nodes.map(props), shadeSeen = shadeNodes.map(props), extraSeen = extraNodes.map(props);
       // The spread's base page renders when the turn ends: the same comparison sees that render.
       const base = document.querySelector('[data-book-base] .page-inset'), baseProps = props(base);
-      let frames = 0, rerenders = 0, shadeRenders = 0, after = 0; const angles = new Set(), shades = new Set();
+      let frames = 0, rerenders = 0, shadeRenders = 0, extraRenders = 0, after = 0; const angles = new Set(), shades = new Set();
       while (after < 3 && frames < 300) {
         await frame(); frames++;
         if (!document.querySelector('[data-book-base][data-flipping]')) after++;
         nodes.forEach((el, i) => { if (props(el) !== seen[i]) { rerenders++; seen[i] = props(el); } });
         shadeNodes.forEach((el, i) => { if (props(el) !== shadeSeen[i]) { shadeRenders++; shadeSeen[i] = props(el); } });
+        extraNodes.forEach((el, i) => { if (props(el) !== extraSeen[i]) { extraRenders++; extraSeen[i] = props(el); } });
         angles.add(leaf.style.transform); shades.add(leaf.querySelector('[data-face="front"] .flip-leaf-shade').style.opacity);
       }
-      return { dupIds, layerIds, nodes: nodes.length, frames, rerenders, shadeRenders, angles: angles.size, shades: shades.size, baseRendered: props(base) !== baseProps, path: location.pathname };
+      return { dupIds, layerIds, nodes: nodes.length, frames, rerenders, shadeRenders, extraNodes: extraNodes.length, extraRenders, angles: angles.size, shades: shades.size,
+        baseRendered: props(base) !== baseProps, path: location.pathname };
     })()`);
     check('B2: the desktop leaf turns frame by frame (transform and shade) while its faces render once, not per frame',
       turnRenders?.nodes > 50 && turnRenders.frames >= 20 && turnRenders.angles >= 20 && turnRenders.shades >= 20 && turnRenders.rerenders === 0 && turnRenders.dupIds.length === 0 && turnRenders.layerIds === 0
-        && turnRenders.shadeRenders <= 4 && turnRenders.baseRendered, turnRenders);
+        && turnRenders.shadeRenders <= 4 && turnRenders.extraNodes === 6 && turnRenders.extraRenders <= 2 * turnRenders.extraNodes && turnRenders.baseRendered, turnRenders);
     await sleep(500);
+
+    // ── B1: the leaf's cast shadow and sheen ──
+    const b1Full = await sampleTurn();
+    check('B1: on Full the leaf casts a shadow on the page it uncovers: shown, moving with the turn (transform and opacity only), its dark edge on the leaf\'s outer edge as seen',
+      b1Full?.show.cast && b1Full.cast >= 8 && b1Full.castOpacity >= 15 && b1Full.castPeak > 0.9 && b1Full.edgeFrames >= 5 && b1Full.edgeGap <= 2 && b1Full.onlyCheap, b1Full);
+    check('B1: a sheen crosses each face while that face is up, the front in the first half and the back in the second (transform and opacity only)',
+      b1Full?.show.sheen && b1Full.front >= 10 && b1Full.back >= 10 && b1Full.frontPeak > 0.8 && b1Full.backPeak > 0.8 && b1Full.frontLate === 0 && b1Full.backEarly === 0, b1Full);
+    check('B1: once the turn is over the shadow is hidden with the leaf, and the shadow and sheens carry no inline values',
+      b1Full?.rest.castDisplay === 'none' && b1Full.rest.inline === '' && b1Full.rest.leafDisplay === 'none', b1Full?.rest);
+    // The lite tier (a slow device, set for the session): the leaf turns plain.
+    await evaluate(`sessionStorage.setItem('panna_motion_lite', '1'); true`);
+    await open(`/page/${SPREAD}`, desktop);
+    const b1Lite = await sampleTurn();
+    check('B1 lite: on the lite tier the leaf turns with neither its shadow nor its sheens shown', b1Lite?.tier === 'lite' && b1Lite.frames >= 20 && !b1Lite.show.cast && !b1Lite.show.sheen, b1Lite);
+    await evaluate(`sessionStorage.removeItem('panna_motion_lite'); true`);
+
+    // ── N7: a page's lower outer corner lifts under the pointer ──
+    await open(`/page/${SPREAD}`, desktop);
+    const layoutBefore = await evaluate(spreadLayout);
+    const liftRest = await evaluate(liftLook('next'));
+    const n7at = await evaluate(`(() => { const r = document.querySelector('.page-corner[data-corner="next"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: n7at.x, y: n7at.y });
+    await sleep(30);
+    const liftGoing = await evaluate(liftLook('next'));
+    await sleep(300);
+    const lifted = await evaluate(liftLook('next'));
+    const layoutHover = await evaluate(spreadLayout);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await sleep(30);
+    const liftLeaving = await evaluate(liftLook('next'));
+    await sleep(400);
+    const liftDown = await evaluate(liftLook('next'));
+    check('N7: at rest the corner\'s lift is folded away (scale 0), art only (no pointer events)', liftRest.t === 'matrix(0, 0, 0, 0, 0, 0)' && liftRest.pe === 'none', liftRest);
+    check('N7: the pointer on the lower outer corner lifts it: a transform transition of 160 ms, ease-out, ending flat at full size (about 10 px)',
+      liftGoing.running?.prop === 'transform' && liftGoing.running.ms === 160 && liftGoing.running.ease === 'cubic-bezier(0.2, 0.8, 0.2, 1)' && lifted.t === 'none' && lifted.w === 10 && lifted.h === 10, { liftGoing, lifted });
+    check('N7: lifted, it changes no layout, stays inside the corner\'s own trigger, and a click there still reaches the trigger',
+      layoutHover === layoutBefore && lifted.inside && lifted.hit === 'page-corner', { lifted, same: layoutHover === layoutBefore });
+    check('N7: the pointer leaving lets it down over 200 ms, back to scale 0', liftLeaving.running?.ms === 200 && liftDown.t === 'matrix(0, 0, 0, 0, 0, 0)', { liftLeaving, liftDown });
+    check('N7: the lift is only for a fine pointer that hovers (its rule sits in @media (hover: hover) and (pointer: fine))', await evaluate(liftMedia), await evaluate(liftMedia));
+
+    // ── N8: the dog-ear folds along its diagonal, and rests exactly as before ──
+    // The right page's corner, unfolded, as a fresh page draws it.
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
+    await open(`/page/${SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const rightEar = `[id$="-${SPREAD + 1}"][id^="dog-ear-"]`;
+    const unfoldedFresh = await cornerState(rightEar);
+    const folding = await evaluate(foldPlays(`[id="dog-ear-trigger-${SPREAD + 1}"]`));
+    check('N8: folding, the flap turns over along its diagonal (a 3D turn of its own, 240 ms, ink ease) as the paper side lifts and the shadow beneath fades in',
+      folding?.flap?.ms === 240 && folding.flap.ease === 'cubic-bezier(0.3, 0.7, 0.3, 1)' && /rotate3d\(1, -1, 0, 180deg\)/.test(folding.flap.from) && /rotate3d\(1, -1, 0, 0deg\)/.test(folding.flap.to)
+        && folding.paper && folding.hole?.ms === 240 && folding.moving >= 3 && folding.button === `dog-ear-corner-${SPREAD + 1}`, folding);
+    check('N8: …then nothing is left playing and the paper side is gone', folding?.after.anims === 0 && !folding.after.paper && folding.after.leaving === 0, folding?.after);
+    await sleep(300);
+    const foldedAnimated = await cornerState(rightEar);
+    await open(`/page/${SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const foldedFresh = await cornerState(rightEar);
+    check('N8: a page that opens with its corner folded plays no fold', foldedFresh.anims === 0, foldedFresh.anims);
+    check('N8: the folded corner ends exactly as one drawn folded from the start (every element, its look, and its pixels)',
+      foldedAnimated.id === `dog-ear-corner-${SPREAD + 1}` && foldedAnimated.look === foldedFresh.look && foldedAnimated.png === foldedFresh.png, { animated: foldedAnimated.look, fresh: foldedFresh.look, samePixels: foldedAnimated.png === foldedFresh.png });
+    const unfolding = await evaluate(foldPlays(`[id="dog-ear-corner-${SPREAD + 1}"]`));
+    check('N8: unfolding reverses it (the flap turns back up, 240 ms, ink ease) over the trigger, which is there at once',
+      unfolding?.flap?.ms === 240 && /0deg\)/.test(unfolding.flap.from) && /180deg\)/.test(unfolding.flap.to) && unfolding.leaving === 1 && unfolding.moving >= 3 && unfolding.button === `dog-ear-trigger-${SPREAD + 1}`, unfolding);
+    check('N8: …then the unfolding corner is gone', unfolding?.after.anims === 0 && unfolding.after.leaving === 0 && !unfolding.after.paper, unfolding?.after);
+    await sleep(300);
+    const unfoldedAnimated = await cornerState(rightEar);
+    check('N8: the unfolded corner ends exactly as a fresh page draws it (every element, its look, and its pixels)',
+      unfoldedAnimated.id === `dog-ear-trigger-${SPREAD + 1}` && unfoldedAnimated.look === unfoldedFresh.look && unfoldedAnimated.png === unfoldedFresh.png,
+      { animated: unfoldedAnimated.look, fresh: unfoldedFresh.look, samePixels: unfoldedAnimated.png === unfoldedFresh.png });
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
 
     // ── Page 1's ‹ arrow, and the ribbon ──
     await open('/page/1', desktop);
@@ -853,6 +1026,10 @@ async function main() {
     await sleep(500);
     const calmRiffle = await riffle();
     check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
+    await open(`/page/${SPREAD}`, desktop);
+    const b1Calm = await sampleTurn();
+    check('B1 Calm: the leaf still casts its shadow on the page it uncovers, but no sheen crosses it (decoration)',
+      b1Calm?.show.cast && b1Calm.castPeak > 0.9 && b1Calm.edgeGap <= 2 && !b1Calm.show.sheen, b1Calm);
 
     // Off, chosen by the reader (the device doesn't ask): the reduce-motion behaviour, and no ticks.
     await open(`/page/${CAMEL_PAGE}`, desktop);
@@ -909,6 +1086,30 @@ async function main() {
       return { path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
     })()`);
     check('Off: page turns land at once', offTurn.path === `/page/${NEXT_SPREAD}` && offTurn.guide === NEXT_GUIDE, offTurn);
+    // N7 under Off: the pointer on a corner changes the cursor only.
+    const offCorner = await evaluate(`(() => { const r = document.querySelector('.page-corner[data-corner="next"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: offCorner.x, y: offCorner.y });
+    await sleep(300);
+    const offCornerLift = await evaluate(liftLook('next'));
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    check('N7 Off: under the pointer the corner does not lift; only the cursor changes', offCornerLift.t === 'matrix(0, 0, 0, 0, 0, 0)' && !offCornerLift.running && offCornerLift.cursor === 'pointer', offCornerLift);
+    // N8 under Off: the folded corner fades in and out over 120 ms (no turn), and ends as it is drawn from the start.
+    await sleep(200);
+    const offEar = `[id$="-${NEXT_SPREAD + 1}"][id^="dog-ear-"]`;
+    const offFoldIn = await evaluate(foldPlays(`[id="dog-ear-trigger-${NEXT_SPREAD + 1}"]`));
+    check('N8 Off: folding fades the folded corner in over 120 ms: no turn, no paper side',
+      offFoldIn?.n === 2 && !offFoldIn.flap && !offFoldIn.paper && offFoldIn.fades.every((f) => f.ms === 120 && f.props.join() === 'opacity') && offFoldIn.after.anims === 0, offFoldIn);
+    await sleep(300);
+    const offFolded = await cornerState(offEar);
+    await open(`/page/${NEXT_SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const offFoldedFresh = await cornerState(offEar);
+    check('N8 Off: …and ends exactly as a corner drawn folded', offFolded.look === offFoldedFresh.look && offFolded.png === offFoldedFresh.png && offFoldedFresh.anims === 0,
+      { animated: offFolded.look, fresh: offFoldedFresh.look, samePixels: offFolded.png === offFoldedFresh.png });
+    const offFoldOut = await evaluate(foldPlays(`[id="dog-ear-corner-${NEXT_SPREAD + 1}"]`));
+    check('N8 Off: unfolding fades the corner out over 120 ms, then it is gone',
+      offFoldOut?.leaving === 1 && offFoldOut.n === 1 && offFoldOut.fades[0]?.ms === 120 && offFoldOut.fades[0].props.join() === 'opacity' && offFoldOut.after.leaving === 0 && offFoldOut.after.anims === 0, offFoldOut);
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
     // Back to the settings this section began with (Full, Day, Normal speed).
     await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', evening: false, speed: 'realistic', sounds: true })); true`);
 
