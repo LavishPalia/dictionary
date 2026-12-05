@@ -574,6 +574,8 @@ async function main() {
     await sleep(200);
     const restored = await evaluate(`[...document.querySelectorAll('[role="radio"][aria-checked="true"]')].map((r) => r.textContent)`);
     check('desktop: settings are restored after a reload', restored.includes('Evening') && restored.includes('Instant'), restored);
+    await sleep(800);
+    check('B3: while pages turn instantly no flip layer is mounted in idle time (nothing to warm up)', await evaluate(`!document.querySelector('[data-flip-layer]')`));
     await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Normal').click(); [...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Day').click(); true`);
     await key('Escape');
     await sleep(200);
@@ -586,6 +588,42 @@ async function main() {
     })()`);
     check('desktop: "Normal" speed still plays the 3D page turn', flipping.path === `/page/${NEXT_SPREAD}` && flipping.guide === GUIDE, flipping);
     await sleep(1500);
+
+    // B2/B3: the flip layer waits beneath the pages (mounted in idle time after first paint), its leaf hidden and flat.
+    const layerAtRest = await evaluate(`(() => { const layer = document.querySelector('#book-spread-container [data-flip-layer]'), leaf = layer?.querySelector('.flip-leaf');
+      return layer && { z: layer.style.zIndex, leaves: layer.querySelectorAll('.flip-leaf').length, display: leaf && getComputedStyle(leaf).display, inline: leaf?.style.transform,
+        rotateY: document.querySelectorAll('#book-spread-container [style*="rotateY"]').length }; })()`);
+    check('B3: at rest the flip layer is mounted beneath the pages (z-index 1), with one leaf, hidden and carrying no transform of its own',
+      layerAtRest?.z === '1' && layerAtRest.leaves === 1 && layerAtRest.display === 'none' && layerAtRest.inline === '' && layerAtRest.rotateY === 0, layerAtRest);
+    // B2: during a turn the leaf moves every frame, but the faces don't render again. A React render of a face gives its
+    // DOM nodes a new props object (__reactProps$), so each frame compares those of every node of the faces' pages with
+    // the turn's first, up to just after the turn ends. The leaf's own shade nodes render only as a turn starts and ends.
+    const turnRenders = await evaluate(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const props = (el) => el[Object.keys(el).find((k) => k.startsWith('__reactProps$'))];
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let leaf = null;
+      for (let i = 0; i < 120 && !leaf; i++) { await frame(); leaf = document.querySelector('.flip-leaf[style*="rotateY"]'); }
+      if (!leaf) return null;
+      const pages = [...leaf.querySelectorAll('[data-face] > :not(.flip-leaf-shade)')];
+      const nodes = pages.flatMap((p) => [p, ...p.querySelectorAll('*')]), shadeNodes = [...leaf.querySelectorAll('.flip-leaf-shade')];
+      const seen = nodes.map(props), shadeSeen = shadeNodes.map(props);
+      // The spread's base page renders when the turn ends: the same comparison sees that render.
+      const base = document.querySelector('[data-book-base] .page-inset'), baseProps = props(base);
+      let frames = 0, rerenders = 0, shadeRenders = 0, after = 0; const angles = new Set(), shades = new Set();
+      while (after < 3 && frames < 300) {
+        await frame(); frames++;
+        if (!document.querySelector('[data-book-base][data-flipping]')) after++;
+        nodes.forEach((el, i) => { if (props(el) !== seen[i]) { rerenders++; seen[i] = props(el); } });
+        shadeNodes.forEach((el, i) => { if (props(el) !== shadeSeen[i]) { shadeRenders++; shadeSeen[i] = props(el); } });
+        angles.add(leaf.style.transform); shades.add(leaf.querySelector('[data-face="front"] .flip-leaf-shade').style.opacity);
+      }
+      return { nodes: nodes.length, frames, rerenders, shadeRenders, angles: angles.size, shades: shades.size, baseRendered: props(base) !== baseProps, path: location.pathname };
+    })()`);
+    check('B2: the desktop leaf turns frame by frame (transform and shade) while its faces render once, not per frame',
+      turnRenders?.nodes > 50 && turnRenders.frames >= 20 && turnRenders.angles >= 20 && turnRenders.shades >= 20 && turnRenders.rerenders === 0
+        && turnRenders.shadeRenders <= 4 && turnRenders.baseRendered, turnRenders);
+    await sleep(500);
 
     // ── Page 1's ‹ arrow, and the ribbon ──
     await open('/page/1', desktop);
@@ -1124,8 +1162,89 @@ async function main() {
     await sleep(500);
     try { fs.rmSync(USER_DATA, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch {}
   }
+  // After the main browser has closed, so its work doesn't load the machine while frames are timed.
+  await firstTurnAfterLoad();
   console.log(`Motion: ${checks - failures}/${checks} checks passed.`);
   if (failures) process.exitCode = 1;
+}
+
+/**
+ * B3: the first desktop turn after load has no frame over 50 ms. It needs a browser that has never turned a page or made
+ * a sound (the GPU's first 3D set-up and the first audio context are per browser, not per page), with the GPU on (the
+ * stall is the GPU's), so it gets one of its own. The page waits for its idle-time warm-up before the turn.
+ */
+async function firstTurnAfterLoad() {
+  const port = 9324 + Number(process.env.PANNA_CDP_OFFSET || 0);
+  const userData = path.join(process.cwd(), 'scratch', `panna-motion-gpu-edge-${process.pid}-${Date.now()}`);
+  const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+  let socket;
+  try {
+    let endpoint;
+    for (let i = 0; i < 40 && !endpoint; i++) {
+      await sleep(250);
+      try { endpoint = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl; }
+      catch {}
+    }
+    if (!endpoint) throw new Error('Could not connect to Edge DevTools (GPU browser)');
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let nextId = 1;
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== id) return;
+        socket.removeEventListener('message', onMessage);
+        message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+      };
+      socket.addEventListener('message', onMessage);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async (expression) =>
+      (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    // Storage is set from a plain JSON page on the same origin, so the app loads once only (a load warms the browser up).
+    await send('Page.navigate', { url: `${BASE}/api/meta` });
+    await sleep(1000);
+    await evaluate(`localStorage.setItem('panna_visited', '1'); localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); true`);
+    await send('Page.navigate', { url: `${BASE}/page/${CAMEL_PAGE}` });
+    let warm = false;
+    for (let i = 0; i < 60 && !warm; i++) {
+      await sleep(250);
+      try {
+        warm = await evaluate(`(() => { const el = document.querySelector('#lookup-input'), leaf = document.querySelector('[data-flip-layer] .flip-leaf');
+          return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$')) && leaf && getComputedStyle(leaf).display === 'none'); })()`);
+      } catch {}
+    }
+    await sleep(300);
+    const turn = await evaluate(`(async () => {
+      const gaps = []; let last = 0, going = true;
+      const step = (now) => { if (last) gaps.push(Math.round((now - last) * 10) / 10); last = now; if (going) requestAnimationFrame(step); };
+      await new Promise((r) => requestAnimationFrame(r));
+      requestAnimationFrame(step);
+      const from = location.pathname;
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let started = false;
+      for (let i = 0; i < 200; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        const flipping = Boolean(document.querySelector('[data-book-base][data-flipping]'));
+        if (flipping) started = true;
+        if (started && !flipping) break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+      going = false;
+      return { started, moved: location.pathname !== from, frames: gaps.length, max: Math.max(...gaps), over50: gaps.filter((g) => g > 50) };
+    })()`);
+    check('B3: the first desktop turn after load (a fresh browser, GPU on) has no frame over 50 ms (rAF timestamps)',
+      warm && turn?.started && turn.moved && turn.frames >= 30 && turn.max <= 50, { warm, ...turn });
+  } finally {
+    if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }
+    if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
+    await sleep(500);
+    try { fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch {}
+  }
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

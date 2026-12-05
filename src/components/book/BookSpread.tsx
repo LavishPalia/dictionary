@@ -27,7 +27,7 @@ import { SilkRibbon } from './SilkRibbon';
 import { DogEar } from './DogEar';
 import { Marginalia } from './Marginalia';
 import { soundEngine } from '@/lib/audio';
-import { useMotionLevel } from '@/lib/motion';
+import { useMotionLevel, useReducedMotion } from '@/lib/motion';
 import { InkLines } from './InkLines';
 import { BookLightLayer } from './lamp/BookLightLayer';
 import type { LightVersion } from '@/lib/desk';
@@ -118,10 +118,13 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   // At Calm a riffle turns one leaf, like a single turn (it still sounds like a riffle).
   const ghostLeaves = useMotionLevel() === 'full';
 
-  // The flip layer, mounted once in idle time after first paint (and at once if a turn comes first). The audio context
-  // is made then too, in an idle callback of its own: both cost the first turn a long frame otherwise.
+  // The flip layer, mounted once in idle time after first paint (and at once if a turn comes first); not while pages
+  // turn instantly (Instant, or motion Off), until they no longer do. The audio context is made in idle time too, in a
+  // callback of its own (Instant turns sound as well): each costs the first turn a long frame otherwise.
+  const reducedMotion = useReducedMotion();
+  const turnsAnimate = flipDuration > 0 && !reducedMotion;
   const [flipLayerReady, setFlipLayerReady] = useState(false);
-  useEffect(() => whenIdle(() => setFlipLayerReady(true)), []);
+  useEffect(() => (turnsAnimate && !flipLayerReady ? whenIdle(() => setFlipLayerReady(true)) : undefined), [turnsAnimate, flipLayerReady]);
   useEffect(() => whenIdle(() => soundEngine.warm()), []);
   const ghostRiffle = isRiffle && ghostLeaves;
 
