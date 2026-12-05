@@ -27,16 +27,19 @@ class SoundEngine {
   private armed = false;
 
   /**
-   * Makes the audio context at the first pointerdown or keydown, ahead of the first sound: creating it takes 50-100 ms,
-   * which would otherwise stall the first page turn at its midpoint. A gesture lets it start without a browser warning.
+   * Makes the audio context at the first gesture, ahead of the first sound: creating it takes 50-100 ms, which would
+   * otherwise stall the first page turn at its midpoint. A gesture lets it start without a browser warning. A touch
+   * counts only when it lifts (pointerup): its pointerdown is not a user activation, and making the context there
+   * would delay the first swipe's finger-follow.
    * Idempotent. While sounds are muted the listeners stay, so unmuting later still gets a warm context.
    */
   public warm() {
     if (this.armed || this.ctx || typeof window === 'undefined') return;
     this.armed = true;
-    const events = ['pointerdown', 'keydown'] as const;
-    const onGesture = () => {
+    const events = ['pointerdown', 'pointerup', 'keydown'] as const;
+    const onGesture = (e: Event) => {
       if (this.isMuted) return;
+      if (e.type === 'pointerdown' && (e as PointerEvent).pointerType === 'touch') return;
       this.initContext();
       events.forEach((e) => window.removeEventListener(e, onGesture));
     };
