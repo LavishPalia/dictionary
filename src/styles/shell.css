@@ -74,6 +74,10 @@
     position: absolute; top: 0; left: 0; width: 0; height: 2px; border-radius: 2px; background: var(--brass); opacity: 0; pointer-events: none;
     transition: transform var(--dur-base) var(--ease-out);
   }
+  /* Until AppChrome has placed the marker (it sets data-mark), the server-rendered page still shows the current tab's. */
+  .app-bottomnav:not([data-mark]) button[aria-current='page']::before {
+    content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--brass);
+  }
   .app-bottomnav button:focus-visible, .app-bottomnav a:focus-visible { outline: 2px solid var(--brass); outline-offset: -4px; }
   .app-bottomnav .app-count { top: 6px; right: auto; left: calc(50% + 12px); min-width: 0; height: auto; padding: 0; background: none; color: var(--brass-muted); font-size: 11px; }
   .app-bottomnav .ui-badge { position: absolute; top: 6px; left: calc(50% + 8px); }

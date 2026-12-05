@@ -182,7 +182,7 @@ export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, o
     if (!tab || !nav.clientWidth) { mark.style.opacity = '0'; return; }
     const left = tab.offsetLeft + tab.offsetWidth * 0.3;
     const width = tab.offsetWidth * 0.4;
-    const now = !placed.current || !slide;
+    const now = !placed.current || !slide || mark.style.opacity !== '1'; // hidden (Learn) or first draw: no slide
     const key = `${left}|${width}`;
     if (lastKey.current === key && mark.style.opacity === '1') return;
     lastKey.current = key;
@@ -190,21 +190,25 @@ export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, o
     mark.style.width = `${width}px`;
     mark.style.transform = `translateX(${left}px)`;
     mark.style.opacity = '1';
+    nav.dataset.mark = ''; // from here the marker element draws it, not the server-rendered ::before
     if (now) { void mark.offsetWidth; mark.style.transition = ''; }
     placed.current = true;
   };
   const lastActive = useRef(active);
+  // Tabs share the width equally, so only a change of tab or of the Play tab moves the marker (no read on every render).
   useLayoutEffect(() => {
     placeMark(lastActive.current !== active);
     lastActive.current = active;
-  });
+  }, [active, showPlay]);
+  const placeRef = useRef(placeMark);
+  placeRef.current = placeMark;
   useEffect(() => {
     const nav = navRef.current;
     if (!nav || typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(() => placeMark(false));
+    const watch = new ResizeObserver(() => placeRef.current(false));
     watch.observe(nav);
     return () => watch.disconnect();
-  });
+  }, []);
   return (
     <nav ref={navRef} className="app-bottomnav" aria-label="Sections">
       <i ref={markRef} className="app-bottomnav-mark" aria-hidden="true" />
