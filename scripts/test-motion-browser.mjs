@@ -58,6 +58,26 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// View Transitions started from now on (T3, W6): for each, what <html> said and what was named as it started, whether it
+// was cut short, and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [n + '@' + (e.id || (typeof e.className === 'string' ? e.className.split(' ')[0] : e.tagName))] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.catch((e) => { rec.cut = e?.name ?? String(e); });
+    t.finished.then(() => setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, named: named() }; }, 50));
+    return t; };
+  return true; })()`;
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
+// What <html> and the page still carry: transition marks, and elements with a view-transition-name.
+const VT_LEFT = `({ marks: ['data-vt', 'data-vt-slide'].filter((a) => document.documentElement.hasAttribute(a)),
+  named: [...document.querySelectorAll('body *')].filter((e) => getComputedStyle(e).viewTransitionName !== 'none').map((e) => e.id || e.className) })`;
 
 async function main() {
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -105,6 +125,16 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
 
     // ── usePresence on a blank page (C3, C4): when an exit ends, an exit time of 0, reopening, the overlay store ──
     await send('Page.navigate', { url: 'about:blank' });
@@ -1388,6 +1418,33 @@ async function main() {
         && await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`), offLift);
     await reduce(false);
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+    // ── One View Transition at a time (T3 with W6): one started before the last is over cuts it short, cleanly ──
+    await reduce(false);
+    check('overlap: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
+    await sleep(500);
+    const shownNow = () => evaluate(`document.querySelector('#review-screen') ? 'review' : document.querySelector('#saved-screen') ? 'saved' : 'book'`);
+    await evaluate(VT_WATCH);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); document.querySelector('#open-review-btn').click(); true`);
+    let vtLog = await evaluate(VT_LOG);
+    let left = await evaluate(VT_LEFT);
+    check('T3: a second switch before the first is over cuts it short (no error): Review shows, and no mark or name is left',
+      vtLog.length === 2 && vtLog.every((r) => r.kind === 'place') && vtLog[0].cut === 'AbortError' && !vtLog[1].cut
+        && (await shownNow()) === 'review' && left.marks.length === 0 && left.named.length === 0, { vtLog, left });
+    await evaluate(`history.back(); true`);
+    await sleep(700);
+    check('T3: the quick pair spent one Back step, as two taps one after the other would', (await shownNow()) === 'book', await shownNow());
+    await evaluate(VT_WATCH);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click();
+      [...document.querySelectorAll('.entry-text')].find((p) => p.textContent.startsWith('Camel') && p.style.cursor === 'pointer').click(); true`);
+    vtLog = await evaluate(VT_LOG);
+    left = await evaluate(VT_LEFT);
+    check('T3 + W6: a word tapped while a switch is starting cuts the switch short: the glide names only that headword, and after it only the title of the card',
+      vtLog.map((r) => r.kind).join() === 'place,glide' && vtLog[1].named.length === 1 && vtLog[1].named[0].startsWith('word-headword@') && !vtLog[1].cut
+        && (await evaluate(`document.querySelector('#word-sheet-title')?.textContent`)) === 'Camel' && left.marks.length === 0 && left.named.join() === 'word-sheet-title', { vtLog, left });
+    await key('Escape');
+    await sleep(500);
+    check('overlap: no view-transition errors in the console', vtErrors.length === 0, vtErrors);
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

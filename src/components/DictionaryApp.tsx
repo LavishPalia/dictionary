@@ -935,23 +935,27 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     return rest;
   };
   const goTo = (target: Section, instant = false) => {
-    if (target === section || target === pendingSectionRef.current) return;
+    // A move still on its way in (T3) counts as made, so two quick taps act as they would one after the other.
+    const pending = pendingSectionRef.current;
+    const from = pending ?? section;
+    const home = pending && isHome(pending) ? pending : homeSection;
+    if (target === from) return;
     setShowMenu(false);
-    // What shows `target`, made in one go (moveTo: inside the T3 transition); `home` becomes the home screen as well.
-    const show = (home?: Section) => moveTo(target, () => {
+    // What shows `target`, made in one go (moveTo: inside the T3 transition); `asHome` becomes the home screen as well.
+    const show = (asHome?: Section) => moveTo(target, () => {
       window.scrollTo(0, 0);
       if (target === 'review') setReviewRound(n => n + 1);
       // The study guide returns to where it was opened from; a tour started from the guide passing through other
       // screens does not count.
-      if (target === 'learn' && !tours.active) setLearnFrom(section);
-      if (home) setHomeSection(home);
+      if (target === 'learn' && !tours.active) setLearnFrom(from);
+      if (asHome) setHomeSection(asHome);
       setSection(target);
     }, instant);
     // Back to the screen this one opened over: the popstate handler shows it.
     const back = () => { window.scrollTo(0, 0); window.history.back(); };
     // The guide opened at its own address (/learn): leaving it takes the address of the screen shown, and spends no
     // Back step on the guide. Saved and Review open over Today, with their own entry, as from the front page.
-    if (section === 'learn' && window.location.pathname === '/learn') {
+    if (from === 'learn' && window.location.pathname === '/learn') {
       window.history.replaceState(stripSection(), '', target === 'book' ? `/page/${currentPage}` : '/');
       sectionEntryRef.current = false;
       if (!isHome(target)) {
@@ -962,7 +966,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       return;
     }
     if (!isHome(target)) {
-      if (isHome(section)) {
+      if (isHome(from)) {
         window.history.pushState({ panna: target }, '', window.location.pathname);
         sectionEntryRef.current = true;
       } else {
@@ -972,14 +976,14 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       return;
     }
     // Closing Saved or Review back to the screen it opened over: undo its history entry.
-    if (!isHome(section) && target === homeSection && sectionEntryRef.current && window.history.state?.panna) {
+    if (!isHome(from) && target === home && sectionEntryRef.current && window.history.state?.panna) {
       back();
       return;
     }
     // Leaving Saved, Review or the guide (with its own entry) for the other home screen: that entry becomes the
     // home screen's, so no dead copy of the screen it opened over is left behind (a tour started from the guide over
     // the book passes through Today this way).
-    if (!isHome(section) && sectionEntryRef.current && window.history.state?.panna) {
+    if (!isHome(from) && sectionEntryRef.current && window.history.state?.panna) {
       if (target === 'today') {
         window.history.replaceState({ ...stripSection(), panna: 'today' }, '', '/');
         sectionEntryRef.current = true; // Today over the book: Back returns to it
@@ -990,14 +994,14 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       show(target);
       return;
     }
-    if (!isHome(section)) {
+    if (!isHome(from)) {
       window.history.replaceState(stripSection(), '', window.location.pathname);
       sectionEntryRef.current = false;
     }
     if (target === 'today') {
       window.history.pushState({ ...stripSection(), panna: 'today' }, '', '/');
       sectionEntryRef.current = true;
-    } else if (homeSection === 'today' && section === 'today' && sectionEntryRef.current && window.history.state?.panna === 'today') {
+    } else if (home === 'today' && from === 'today' && sectionEntryRef.current && window.history.state?.panna === 'today') {
       back(); // Today was opened from the book: Back returns to it
       return;
     } else if (window.location.pathname === '/') {
