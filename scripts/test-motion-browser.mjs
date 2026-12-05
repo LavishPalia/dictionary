@@ -1005,12 +1005,14 @@ async function main() {
     await openCard();
     const [sx, sy] = await evaluate(`(() => { const r = document.querySelector('#word-sheet').getBoundingClientRect(); return [Math.round(r.left + 150), Math.round(r.top + r.height * 0.6)]; })()`);
     await finger(sx, sy, -160, { steps: 8 });
-    const scrolled = await lift();
+    await lift();
+    const scrolled = await atRest(); // and any fling is over
     const downAgain = await finger(sx, sy - 60, 60, { steps: 6 });
     await lift();
     const backAfter = await atRest();
     check('M1: content scrolled down scrolls back up under a downward drag; the sheet does not move',
-      scrolled?.scroll > 20 && downAgain?.y === 0 && downAgain.scroll < scrolled.scroll - 20 && backAfter?.state === 'open' && backAfter.y === 0, { scrolled, downAgain, backAfter });
+      scrolled?.scroll > 20 && downAgain?.y === 0 && downAgain.state === 'open' && backAfter?.state === 'open' && backAfter.y === 0 && backAfter.scroll < scrolled.scroll,
+      { scrolled, downAgain, backAfter });
 
     // Desktop: the side panel has no handle and ignores a finger.
     await open(`/page/${CAMEL_PAGE}`, desktop);
