@@ -20,6 +20,26 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// View Transitions started from now on (T3): for each, what <html> said and what was named as it started, the transition's
+// own animations once ready (and whether the bar's old picture is hidden), and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [n + '@' + (e.id || (typeof e.className === 'string' ? e.className.split(' ')[0] : e.tagName))] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, slide: html.getAttribute('data-vt-slide'), named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.then(() => { rec.anims = document.getAnimations().filter((a) => a.effect?.pseudoElement?.startsWith('::view-transition'))
+      .map((a) => a.effect.pseudoElement + ' ' + a.animationName + ' ' + Math.round(a.effect.getComputedTiming().duration)).sort();
+      rec.barOld = getComputedStyle(html, '::view-transition-old(place-bar)').display; }, (e) => { rec.error = String(e?.message ?? e); });
+    t.finished.then(() => setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, slide: html.getAttribute('data-vt-slide'), named: named() }; }, 50));
+    return t; };
+  return true; })()`;
+// The transitions logged since VT_WATCH, once each one is over (up to 3 s).
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after || r.error))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
 
 async function main() {
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -67,6 +87,31 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
+    // One trip to another place: the tab's button is clicked; returns the transitions it started and whether `screen` showed.
+    const move = async (button, screen) => {
+      await evaluate(VT_WATCH);
+      await evaluate(`document.querySelector(${JSON.stringify(button)}).click(); true`);
+      const log = await evaluate(VT_LOG);
+      return { log, shown: await evaluate(`Boolean(document.querySelector(${JSON.stringify(screen)}))`) };
+    };
+    const pickMotion = async (id) => {
+      await evaluate(`document.querySelector('#menu-btn').click(); true`);
+      await sleep(300);
+      await evaluate(`document.querySelector('#${id}').click(); true`);
+      await key('Escape');
+      await sleep(500);
+    };
+    const anims = (rec) => (rec?.anims ?? []).join(' | ');
 
     // ── Desktop ──────────────────────────────────────────────
     const desktop = { width: 1440, height: 900, mobile: false };
@@ -117,6 +162,24 @@ async function main() {
     await evaluate(`document.querySelector('#sounds-switch').click(); true`);
     check('desktop: Page sounds switch toggles', await evaluate(`document.querySelector('#sounds-switch').getAttribute('aria-checked') === 'false'`));
     await key('Escape');
+    await sleep(500);
+
+    // ── Moving between places (T3) ──
+    check('desktop: this browser has View Transitions (the checks below rely on them)', await evaluate(VT_WATCH));
+    let trip = await move('#open-bookmarks-btn', '#saved-screen');
+    let rec = trip.log[0];
+    check('desktop: Book → Saved is one place transition: a plain 160 ms cross-fade, no slide',
+      trip.shown && trip.log.length === 1 && rec.kind === 'place' && !rec.slide && !rec.error
+        && anims(rec) === '::view-transition-new(root) place-in 160 | ::view-transition-old(root) place-out 160', trip);
+    check('desktop: once it is over, <html> has no transition marks and nothing keeps a view-transition-name',
+      rec?.after?.kind === null && rec.after.slide === null && rec.after.named.length === 0, rec?.after);
+    trip = await move('#open-review-btn', '#review-screen, .review');
+    check('desktop: Saved → Review cross-fades too', trip.log.length === 1 && trip.log[0].kind === 'place' && !trip.log[0].slide, trip.log);
+    await pickMotion('motion-off');
+    trip = await move('#open-book-btn', '.entry-text');
+    check('desktop: Motion Off: the switch is instant, with no transition', trip.shown && trip.log.length === 0, trip);
+    await pickMotion('motion-full');
+    check('desktop: no view-transition errors in the console', vtErrors.length === 0, vtErrors);
 
     // ── Phone ────────────────────────────────────────────────
     const phone = { width: 390, height: 844, mobile: true };
@@ -144,6 +207,34 @@ async function main() {
     await evaluate(`document.querySelector('#nav-book-btn').click(); true`);
     await sleep(400);
     check('phone: Book tab returns to the page', await evaluate(`!document.querySelector('#saved-screen') && Boolean(document.querySelector('.entry-text'))`));
+
+    // ── Moving between places (T3): on phones the screen slides the bottom bar's way; the bar and header hold still ──
+    trip = await move('#nav-saved-btn', '#saved-screen');
+    rec = trip.log[0];
+    const SLIDE = '::view-transition-new(root) place-in 160 | ::view-transition-new(root) place-slide-in 160 | ::view-transition-old(root) place-out 160 | ::view-transition-old(root) place-slide-out 160';
+    check('phone: Book → Saved (a tab to the right) fades and slides in from the right over 160 ms',
+      trip.shown && trip.log.length === 1 && rec.kind === 'place' && rec.slide === 'right' && !rec.error && anims(rec) === SLIDE, trip);
+    check('phone: the bottom bar and the header are pictured on their own and do not move (the bar\'s old picture is hidden)',
+      rec?.named.includes('place-bar@app-bottomnav') && rec.named.includes('place-header@app-header')
+        && !anims(rec).includes('place-bar') && !anims(rec).includes('place-header') && rec.barOld === 'none', rec);
+    check('phone: once it is over, nothing keeps a view-transition-name', rec?.after?.kind === null && rec.after.named.length === 0, rec?.after);
+    trip = await move('#nav-book-btn', '.entry-text');
+    check('phone: Saved → Book (a tab to the left) slides in from the left', trip.log.length === 1 && trip.log[0].slide === 'left' && anims(trip.log[0]) === SLIDE, trip.log);
+    await move('#nav-saved-btn', '#saved-screen');
+    trip = await move('#saved-learn-link', '#learn-title');
+    check('phone: Saved → the study guide (no tab of its own) cross-fades without sliding',
+      trip.shown && trip.log.length === 1 && trip.log[0].kind === 'place' && !trip.log[0].slide, trip.log);
+    await pickMotion('motion-calm');
+    trip = await move('#nav-book-btn', '.entry-text');
+    check('phone: Calm: a plain cross-fade, no slide',
+      trip.shown && trip.log.length === 1 && !trip.log[0].slide && anims(trip.log[0]) === '::view-transition-new(root) place-in 160 | ::view-transition-old(root) place-out 160', trip.log);
+    await pickMotion('motion-off');
+    trip = await move('#nav-saved-btn', '#saved-screen');
+    check('phone: Off: instant, with no transition', trip.shown && trip.log.length === 0, trip);
+    await pickMotion('motion-full');
+    await evaluate(`document.querySelector('#nav-book-btn').click(); true`);
+    await sleep(500);
+    check('phone: no view-transition errors in the console', vtErrors.length === 0, vtErrors);
 
     await evaluate(`document.querySelector('#menu-btn').click(); true`);
     await sleep(300);
