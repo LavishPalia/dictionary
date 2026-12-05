@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { deskCanRemember, readDesk, writeDesk } from '@/lib/desk';
 import { EASE, haptic, liveExitMs, motionLevel } from '@/lib/motion';
 import { localDate } from '@/lib/review';
@@ -37,23 +37,38 @@ export function useNotebookInk(list: RefObject<HTMLUListElement | null>, words: 
     const before = stored?.date === date ? stored.count : 0;
     const fresh = words.slice(-NOTEBOOK_SHOWN).filter((w) => !shown.has(w.normalized));
     const keys = words.map((w) => w.normalized);
-    if (stored?.date !== date || stored.count !== words.length || stored.words.join('\n') !== keys.join('\n')) writeDesk({ ink: { date, words: keys, count: words.length } });
+    const changed = stored?.date !== date || stored.count !== words.length || stored.words.join(',') !== keys.join(',');
+    const save = () => writeDesk({ ink: { date, words: keys, count: words.length } });
     endMs.current = 0;
-    if (motionLevel() === 'off' || !deskCanRemember() || (!fresh.length && words.length <= before)) return;
+    // The cheap question first: is anything new? Only then is storage probed.
+    if ((!fresh.length && words.length <= before) || motionLevel() === 'off' || !deskCanRemember()) { if (changed) save(); return; }
     // Only the notebook's own arrival is waited for, once; later words (saved while it is open) start at once.
     const wait = Math.max(0, ARRIVE_MS - (now - mountedAt.current));
     const each = liveExitMs(INK_MS), gap = liveExitMs(INK_GAP_MS);
     let end = wait;
+    const anims: Animation[] = [];
     fresh.forEach((w, i) => {
       const li = [...ul.children].find((c) => (c as HTMLElement).dataset.key === w.normalized);
       if (!li) return;
-      li.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }],
-        { duration: each, delay: wait + i * (each + gap), easing: EASE.ink, fill: 'backwards' });
+      anims.push(li.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }],
+        { duration: each, delay: wait + i * (each + gap), easing: EASE.ink, fill: 'backwards' }));
       end = wait + i * (each + gap) + each;
     });
     endMs.current = end;
     if (words.length > before) setRoll({ from: before, delay: end, id: Date.now() });
+    // Remembered when the writing starts, not at first sight: leaving Today before then loses nothing.
+    let started = false;
+    const begin = () => { started = true; if (changed) save(); };
+    if (wait === 0) { begin(); return; }
+    const t = window.setTimeout(begin, wait);
+    return () => { if (!started) { window.clearTimeout(t); anims.forEach((x) => x.cancel()); } };
   }, [list, words, editing, seen]);
+  // The roll is over after its delay and the 220 ms turn; it must not be there to replay when the notebook is rebuilt.
+  useEffect(() => {
+    if (!roll) return;
+    const t = window.setTimeout(() => setRoll(null), roll.delay + 260);
+    return () => window.clearTimeout(t);
+  }, [roll]);
   return { roll, endMs };
 }
 
@@ -80,7 +95,9 @@ export function useGoalTick(reached: boolean, goal: number, after: () => number,
     setPhase('play');
     // Remembered when the drawing starts, so a re-run of this effect (React's dev double run) still draws it.
     const t = window.setTimeout(() => { remember(); haptic(12); }, wait);
-    return () => window.clearTimeout(t);
+    // Once drawn it is static, so rebuilding the notebook (closing the goal editor) does not draw it again.
+    const done = window.setTimeout(() => setPhase('static'), wait + 650);
+    return () => { window.clearTimeout(t); window.clearTimeout(done); };
     // `after` is only read when the goal is first reached.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reached, goal, seen]);
