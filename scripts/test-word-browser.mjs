@@ -136,9 +136,9 @@ async function main() {
       await evaluate(`window.__noStart = true; document.querySelector('#speak-en-btn').click(); true`);
       await sleep(300);
       check(`${sizeName}: while waiting for a start it shows speaking`, (await spk('en')).arcs === 3);
-      await sleep(2200);
+      await sleep(5200);
       e = await spk('en');
-      check(`${sizeName}: nothing starting within 2 s clears the speaking state`, e.arcs === 0 && !e.pressed, e);
+      check(`${sizeName}: nothing starting within 5 s clears the speaking state`, e.arcs === 0 && !e.pressed, e);
       await evaluate(`window.__noStart = false; true`);
       if (sizeName === 'desktop') {
         check('desktop: sheet is a full-height side panel on the right', s && s.right === size.width && s.top === 0 && s.height === size.height && s.width <= 460, s);
@@ -166,7 +166,7 @@ async function main() {
       await sleep(600);
       check(`${sizeName}: reopening the sheet shows quiet speakers`, await evaluate(`(() => { const b = document.querySelector('#speak-en-btn'); return Boolean(b) && b.getAttribute('aria-pressed') === 'false' && !b.querySelector('.spk-arc'); })()`));
       await key('Escape');
-      await sleep(400);
+      await sleep(900);
       check(`${sizeName}: Escape closes the sheet and the URL returns to the page`,
         !(await sheet()) && await evaluate(`location.pathname.startsWith('/page/')`), await evaluate('location.pathname'));
 

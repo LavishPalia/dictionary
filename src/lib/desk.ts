@@ -67,7 +67,8 @@ export function writeDesk(patch: Partial<DeskState>): DeskState {
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
     // Storage works again: what it now holds is the truth, not an older failed patch.
-    if (Object.keys(patch).length) { const rest = { ...session }; for (const k of Object.keys(patch)) delete (rest as Record<string, unknown>)[k]; session = rest; }
+    // The write stored the whole merged record, so every key held in the fallback is now persisted.
+    session = {};
   } catch { session = { ...session, ...patch }; }
   return next;
 }

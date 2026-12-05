@@ -101,10 +101,10 @@ export function useSpeaking() {
     utterance.onerror = done;
     current.current = { id, utterance };
     setSpeaking(id);
-    // If nothing starts within 2 s, it won't. Once it starts, a limit with a generous allowance per character.
+    // If nothing starts within 5 s (a cold engine or a network voice can be slow), it won't. Once it starts, a limit with a generous allowance per character.
     const guard = (ms: number) => { clearTimer(); timer.current = setTimeout(() => { if (current.current?.utterance === utterance) stop(); }, ms); };
     utterance.onstart = () => { if (current.current?.utterance === utterance) guard(4000 + text.length * 120); };
-    guard(2000);
+    guard(5000);
     try {
       synth.speak(utterance);
     } catch {
