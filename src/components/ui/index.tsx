@@ -68,7 +68,11 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
     const group = groupRef.current, pill = pillRef.current;
     const button = refs.current[options.findIndex((o) => o.value === value)];
     if (!group || !pill || !button || !group.clientWidth) return;
-    const transform = `translateX(${button.offsetLeft}px) scaleX(${button.offsetWidth / 100})`;
+    // Exact (fractional) edges, kept inside the control so rounding never adds a pixel of scroll.
+    const box = button.getBoundingClientRect(), edge = group.getBoundingClientRect();
+    const left = Math.max(0, box.left - edge.left - group.clientLeft);
+    const width = Math.min(box.width, group.clientWidth - left);
+    const transform = `translateX(${left}px) scaleX(${width / 100})`;
     if (lastClip.current === transform) return;
     lastClip.current = transform;
     if (!slide) pill.style.transition = 'none';
