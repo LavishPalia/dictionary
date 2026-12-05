@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useId, useRef } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
+import { useSheetDrag } from './sheetDrag';
 
 // Shared building blocks for the redesign. Styling lives in src/styles/ui.css.
 const cx = (...names: Array<string | false | null | undefined>) => names.filter(Boolean).join(' ');
@@ -103,6 +104,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // use a heading inside children as the dialog's name instead of the built-in title, or ariaLabel to name it without one.
 // Closing slides it back out (ui.css) with what it showed; focus goes back at once. While it leaves it is no longer a
 // dialog, and inert: keyboard shortcuts work again straight away, and nothing in it can be reached.
+// On phones its handle is a button that closes it, and a finger can drag the sheet down to close it (sheetDrag.ts).
 export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, children, id, scrimId, className, returnFocusTo, backCloses, variant = 'center' }: {
   open: boolean;
   onClose: () => void;
@@ -132,6 +134,8 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
   const scrim = useRef<HTMLDivElement>(null);
   const presence = usePresence(open, exitMs(DUR.sheet), { ref: scrim, covers: true });
   const shown = useLastOpen(children, open);
+  const grab = useRef<HTMLButtonElement>(null);
+  useSheetDrag({ open, scrim, sheet: panel, grab, titleId: ariaLabel ? null : labelledBy ?? titleId, onClose });
 
   useEffect(() => {
     if (!open) return;
@@ -150,7 +154,8 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCloseRef.current(); return; } // preventDefault: the watcher would close it again
       if (event.key !== 'Tab' || !panel.current) return;
-      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      // Only what is shown: the handle is hidden on wider screens.
+      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
       if (!items.length) return;
       const [head, tail] = [items[0], items[items.length - 1]];
       if (event.shiftKey && (document.activeElement === head || document.activeElement === panel.current)) { event.preventDefault(); tail.focus(); }
@@ -184,7 +189,7 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
         tabIndex={-1}
         className={cx('ui-sheet', variant === 'side' && 'ui-sheet--side', className)}
       >
-        <div className="ui-sheet-grab" aria-hidden="true" />
+        <button ref={grab} type="button" className="ui-sheet-grab" aria-label="Close" onClick={onClose} />
         {!labelledBy && !ariaLabel && <h2 id={titleId} className={hideTitle ? 'ui-visually-hidden' : 'ui-sheet-title'}>{title}</h2>}
         {shown}
       </div>
