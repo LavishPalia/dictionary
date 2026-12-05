@@ -209,15 +209,17 @@ async function main() {
           nav.setAttribute('data-mark', ''); const c2 = getComputedStyle(t, '::before').content; return { ...out, after: c2 }; })()`);
         check('phone: before the marker is placed the current tab shows the plain mark, and not after', before.had && before.content === '""' && before.h === '2px' && before.after === 'none', before);
         // Coming back from the study guide: the marker was hidden there, so it appears at once on the tab, with no slide.
-        await evaluate(`document.querySelector('#nav-review-btn').click(); true`);
+        await evaluate(`document.querySelector('#menu-btn').click(); true`);
         await sleep(500);
-        await evaluate(`document.querySelector('#review-learn-link')?.click(); true`);
-        await sleep(600);
+        await evaluate(`document.querySelector('#learn-btn')?.click(); true`);
+        await sleep(800);
         const hidden = await evaluate(`(() => { const m = document.querySelector('.app-bottomnav-mark'); return { op: getComputedStyle(m).opacity, tab: document.querySelector('.app-bottomnav [aria-current="page"]')?.id ?? null }; })()`);
         await evaluate(`document.querySelector('#nav-book-btn').click(); true`);
         await sleep(60);
         ms = await markState();
         check('phone: from the study guide the marker is placed at once (no slide from the old tab)', hidden?.op === '0' && hidden.tab === null && ms.moving === 0 && ms.op === '1' && Math.abs(ms.x - ms.want) < 1.5, { hidden, ms });
+        await sleep(300);
+        await openSaved('phone');
       }
 
       // SV2 under Off: the row fades over 120 ms and does not fold; the segment pill jumps (the global cut makes its slide instant).
