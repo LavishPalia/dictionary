@@ -833,7 +833,7 @@ async function main() {
     await sleep(500);
     const pillIntoOff = await evaluate(`(async () => { document.querySelector('#motion-off').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const pill = document.querySelector('#motion-off').closest('.ui-seg').querySelector('.ui-seg-pill'); return { moving: pill.getAnimations().length, attr: document.documentElement.dataset.motion }; })()`);
-    check('C4: the Motion row's own pill jumps into Off (no slide)', pillIntoOff.attr === 'off' && pillIntoOff.moving === 0, pillIntoOff);
+    check('C4: the Motion row own pill jumps into Off (no slide)', pillIntoOff.attr === 'off' && pillIntoOff.moving === 0, pillIntoOff);
     await key('Escape');
     await sleep(200);
     await addPressButtons();
