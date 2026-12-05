@@ -311,14 +311,21 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
       return () => cancelAnimationFrame(raf);
     }
     drawnRef.current = true;
-    if (leafRef.current) leafRef.current.style.display = '';
-    if (castClipRef.current) castClipRef.current.style.display = '';
     const forward = direction === 'forward';
     // Lite and Calm hide these layers (display: none): skip their writes, checked once per turn.
     const isShown = (el: HTMLElement | null) => !!el && getComputedStyle(el).display !== 'none';
-    const sheen = isShown(frontSheenRef.current?.parentElement ?? null);
-    const cast = isShown(castClipRef.current);
-    draw(0, forward, sheen, cast);
+    let sheen = false;
+    let cast = false;
+    // A leaf that waits for its stagger stays hidden until it starts: flat at 0° it would show its face (or
+    // "[End of Book]") over the page for the first frames of a riffle.
+    const show = () => {
+      if (leafRef.current) leafRef.current.style.display = '';
+      if (castClipRef.current) castClipRef.current.style.display = '';
+      sheen = isShown(frontSheenRef.current?.parentElement ?? null);
+      cast = isShown(castClipRef.current);
+      draw(0, forward, sheen, cast);
+    };
+    if (startDelay > 0) rest(true); else show();
     const targetAngle = forward ? -180 : 180;
     let raf = 0;
     let start = 0;
@@ -335,7 +342,7 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
       if (raw < 1) raf = requestAnimationFrame(tick);
       else callbacks.current.onComplete?.();
     };
-    const begin = () => { raf = requestAnimationFrame(tick); };
+    const begin = () => { if (startDelay > 0) show(); raf = requestAnimationFrame(tick); };
     const delayTimer = startDelay > 0 ? setTimeout(begin, startDelay) : undefined;
     if (!delayTimer) begin();
     return () => {
