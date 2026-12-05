@@ -128,6 +128,23 @@ async function main() {
 
       // N6: today's square is filled with ink once, when it is first seen after the day's first review.
       const seeToday = async () => { await evaluate(`document.querySelector('#today-progress .calendar-days').scrollIntoView({ block: 'center' }); true`); await sleep(1000); };
+      if (size.mobile) {
+        // Behind the fixed bottom bar is not seen: with the card pushed down, the square waits there, and fills once scrolled into the clear.
+        const pad = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#today-progress { margin-top: 300px !important }'; document.head.append(s); });` })).identifier;
+        await evaluate(`localStorage.removeItem('panna_desk'); true`);
+        await open('/', size);
+        await sleep(1800);
+        const under = await evaluate(`(() => { const r = document.querySelector('#today-progress .calendar-day--today').getBoundingClientRect(); return { top: r.top, bar: document.querySelector('.app-bottomnav').getBoundingClientRect().top }; })()`);
+        check('phone: the square is behind the bottom bar', under.top >= under.bar, under);
+        check('phone: behind the bottom bar the square is not filled or remembered', await evaluate(`window.__fills`) === 0 && !(await evaluate(`JSON.parse(localStorage.getItem('panna_desk') || '{}').square`)), await evaluate(`window.__fills`));
+        await evaluate(`document.querySelector('#today-progress .calendar-days').scrollIntoView({ block: 'center' }); true`);
+        await sleep(1200);
+        check('phone: scrolled into the clear, it fills', await evaluate(`window.__fills`) === 1);
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pad });
+        await evaluate(`localStorage.removeItem('panna_desk'); true`);
+        await open('/', size);
+        await sleep(1200);
+      }
       const flash = await evaluate(`[window.__flash, window.__frames]`);
       await seeToday();
       check(`${sizeName}: the square is never green before its ink (no flash) `, flash[0] === 0, flash);
