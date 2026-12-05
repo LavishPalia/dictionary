@@ -1,6 +1,6 @@
 // Browser text-to-speech voice selection. Devices differ a lot: many desktops have no Hindi voice, and some
 // browsers load their voice list late (voiceschanged), so the choice is re-made whenever the list changes.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type SpeechLang = 'en' | 'hi';
 
@@ -65,4 +65,42 @@ export function speechUnavailableReason(state: VoiceState, lang: SpeechLang): st
     return lang === 'hi' ? 'No Hindi voice on this device' : 'No English voice on this device';
   }
   return null;
+}
+
+/**
+ * One spoken thing at a time, and whether it is still being said (N4). `say(id, ...)` starts it; pressing the same id
+ * again stops it; another id takes over. The state clears when the audio ends, fails or is stopped. Cancelling
+ * makes some browsers report an error for the old utterance later, so only the current one may clear the state.
+ */
+export function useSpeaking() {
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const current = useRef<{ id: string; utterance: SpeechSynthesisUtterance } | null>(null);
+
+  const stop = useCallback(() => {
+    current.current = null;
+    setSpeaking(null);
+    if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
+  }, []);
+
+  const say = useCallback((id: string, text: string, voice: SpeechSynthesisVoice | null, fallbackLang: string) => {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
+    if (!synth) return;
+    if (current.current?.id === id) { stop(); return; }
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang ?? fallbackLang;
+    utterance.rate = 0.9;
+    const done = () => { if (current.current?.utterance === utterance) { current.current = null; setSpeaking(null); } };
+    utterance.onend = done;
+    utterance.onerror = done;
+    current.current = { id, utterance };
+    setSpeaking(id);
+    synth.speak(utterance);
+  }, [stop]);
+
+  // Leaving the screen ends the audio.
+  useEffect(() => () => { if (current.current) window.speechSynthesis?.cancel(); }, []);
+
+  return { speaking, say, stop };
 }

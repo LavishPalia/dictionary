@@ -5,7 +5,7 @@ import { DictionaryEntry, RelatedWord } from '@/lib/types';
 import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
 import { flyToSaved, haptic } from '@/lib/motion';
-import { SpeechLang, speechUnavailableReason, useSpeechVoices } from '@/lib/speech';
+import { SpeechLang, speechUnavailableReason, useSpeaking, useSpeechVoices } from '@/lib/speech';
 import { Button, Chip, IconButton, Sheet } from '@/components/ui';
 import { CloseIcon, MicIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
 import { ReportForm } from './ReportForm';
@@ -70,7 +70,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   heard,
   onPickHeard,
 }) => {
-  const [speaking, setSpeaking] = useState<SpeechLang | null>(null);
+  const { speaking, say } = useSpeaking();
   const speech = useSpeechVoices();
   // The ink stamp plays only when the reader saves, not when reopening a word saved earlier.
   const [justSaved, setJustSaved] = useState(false);
@@ -91,22 +91,10 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
     hi: speechUnavailableReason(speech, 'hi'),
   };
 
+  // A second press of the speaker you are hearing stops it; the other language's speaker takes over.
   const playSpeech = (lang: SpeechLang) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis || unavailable[lang]) return;
-
-    window.speechSynthesis.cancel();
-    const text = lang === 'en' ? entry.headword : entry.meaning_hi;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voice = speech.voices[lang];
-    if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang ?? (lang === 'en' ? 'en-IN' : 'hi-IN');
-    utterance.rate = 0.9;
-
-    setSpeaking(lang);
-    utterance.onend = () => setSpeaking(null);
-    utterance.onerror = () => setSpeaking(null);
-
-    window.speechSynthesis.speak(utterance);
+    if (unavailable[lang]) return;
+    say(lang, lang === 'en' ? entry.headword : entry.meaning_hi, speech.voices[lang], lang === 'en' ? 'en-IN' : 'hi-IN');
   };
 
   const pos = describePos(entry.pos);
@@ -118,12 +106,13 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
       id={`speak-${lang}-btn`}
       size="small"
       onClick={() => playSpeech(lang)}
-      disabled={speaking !== null || !!unavailable[lang]}
-      title={unavailable[lang] ?? `Say the ${what} aloud`}
+      disabled={!!unavailable[lang]}
+      title={unavailable[lang] ?? (speaking === lang ? 'Stop' : `Say the ${what} aloud`)}
       // The name starts with the button's own word (English / हिंदी), as voice control expects.
-      aria-label={`${lang === 'hi' ? 'हिंदी' : 'English'}: say the ${what} aloud${unavailable[lang] ? ` (${unavailable[lang]})` : ''}`}
+      aria-label={`${lang === 'hi' ? 'हिंदी' : 'English'}: ${speaking === lang ? 'speaking, press to stop' : `say the ${what} aloud`}${unavailable[lang] ? ` (${unavailable[lang]})` : ''}`}
+      data-speaking={speaking === lang ? '' : undefined}
     >
-      <SpeakerIcon />{label}
+      <SpeakerIcon speaking={speaking === lang} />{label}
     </Button>
   );
 
