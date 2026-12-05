@@ -69,8 +69,10 @@
     border: 0; background: transparent; color: var(--nav-ink); font: 12px var(--font-fell-sc); cursor: pointer; text-decoration: none;
   }
   .app-bottomnav button[aria-current='page'] { color: var(--brass); }
-  .app-bottomnav button[aria-current='page']::before {
-    content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--brass);
+  /* The marker over the current tab slides to the next one (P2); AppChrome sets its width, position and opacity. */
+  .app-bottomnav-mark {
+    position: absolute; top: 0; left: 0; width: 0; height: 2px; border-radius: 2px; background: var(--brass); opacity: 0; pointer-events: none;
+    transition: transform var(--dur-base) var(--ease-out);
   }
   .app-bottomnav button:focus-visible, .app-bottomnav a:focus-visible { outline: 2px solid var(--brass); outline-offset: -4px; }
   .app-bottomnav .app-count { top: 6px; right: auto; left: calc(50% + 12px); min-width: 0; height: auto; padding: 0; background: none; color: var(--brass-muted); font-size: 11px; }

@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useId, useRef } from 'react';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 import { useSheetDrag } from './sheetDrag';
@@ -58,6 +58,35 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   describedBy?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLElement>(null);
+  const lastValue = useRef<T | null>(null);
+  const lastClip = useRef('');
+  // One pill under the chosen segment (SV1). It is the full width of the control, clipped to the segment, so only
+  // clip-path moves. The first draw, a resize and a change of the labels set it at once; only a change of choice slides.
+  const placePill = (slide: boolean) => {
+    const group = groupRef.current, pill = pillRef.current;
+    const button = refs.current[options.findIndex((o) => o.value === value)];
+    if (!group || !pill || !button || !group.clientWidth) return;
+    const clip = `inset(0 ${group.clientWidth - button.offsetLeft - button.offsetWidth}px 0 ${button.offsetLeft}px)`;
+    if (lastClip.current === clip) return;
+    lastClip.current = clip;
+    if (!slide) pill.style.transition = 'none';
+    pill.style.clipPath = clip;
+    if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
+    group.dataset.pill = '';
+  };
+  useLayoutEffect(() => {
+    placePill(lastValue.current !== null && lastValue.current !== value);
+    lastValue.current = value;
+  });
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => placePill(false));
+    watch.observe(group);
+    return () => watch.disconnect();
+  });
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
@@ -67,7 +96,8 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
     refs.current[next]?.focus();
   };
   return (
-    <div className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
+    <div ref={groupRef} className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
+      <i ref={pillRef} className="ui-seg-pill" aria-hidden="true" />
       {options.map((option, index) => {
         const checked = option.value === value;
         return (

@@ -97,12 +97,19 @@
 .ui-input::placeholder { color: var(--ink-soft); opacity: 0.8; }
 
 /* ---------- segmented control and switch ---------- */
-.ui-seg { display: inline-flex; border: 1px solid var(--sepia); border-radius: var(--radius-pill); overflow: hidden; }
+.ui-seg { position: relative; display: inline-flex; border: 1px solid var(--sepia); border-radius: var(--radius-pill); overflow: hidden; }
 .ui-seg button {
-  min-height: 36px; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink);
+  position: relative; z-index: 1; min-height: 36px; padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink);
   font: 13px var(--font-fell-sc); cursor: pointer;
 }
 .ui-seg button[aria-checked='true'] { background: var(--binding); color: var(--on-binding); }
+/* The chosen segment's fill is one pill that slides (SV1): the full control, clipped to the segment (set in Segmented).
+   Until it has been placed (before the script runs) the button paints its own fill, above. */
+.ui-seg-pill {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; background: var(--binding); clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--dur-base) var(--ease-out);
+}
+.ui-seg[data-pill] button[aria-checked='true'] { background: transparent; }
 .ui-seg--disabled { opacity: .55; }
 .ui-seg--disabled button { cursor: not-allowed; }
 

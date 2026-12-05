@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui';
 import { DUR, isCovered, liveExitMs, motionLevel, starLanding, whenOverlaysGone } from '@/lib/motion';
 import { BookIcon, CardsIcon, MoreIcon, PlayIcon, StarIcon, SunIcon } from '@/components/ui/icons';
@@ -169,8 +169,45 @@ export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, o
   onSaved: () => void;
   onReview: () => void;
 }) {
+  // The brass marker (P2) is one element that slides under the current tab; only its transform moves. The first draw and
+  // a resize place it at once.
+  const navRef = useRef<HTMLElement>(null);
+  const markRef = useRef<HTMLElement>(null);
+  const placed = useRef(false);
+  const lastKey = useRef('');
+  const placeMark = (slide: boolean) => {
+    const nav = navRef.current, mark = markRef.current;
+    const tab = nav?.querySelector<HTMLElement>('button[aria-current="page"]');
+    if (!nav || !mark) return;
+    if (!tab || !nav.clientWidth) { mark.style.opacity = '0'; return; }
+    const left = tab.offsetLeft + tab.offsetWidth * 0.3;
+    const width = tab.offsetWidth * 0.4;
+    const now = !placed.current || !slide;
+    const key = `${left}|${width}`;
+    if (lastKey.current === key && mark.style.opacity === '1') return;
+    lastKey.current = key;
+    if (now) mark.style.transition = 'none';
+    mark.style.width = `${width}px`;
+    mark.style.transform = `translateX(${left}px)`;
+    mark.style.opacity = '1';
+    if (now) { void mark.offsetWidth; mark.style.transition = ''; }
+    placed.current = true;
+  };
+  const lastActive = useRef(active);
+  useLayoutEffect(() => {
+    placeMark(lastActive.current !== active);
+    lastActive.current = active;
+  });
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => placeMark(false));
+    watch.observe(nav);
+    return () => watch.disconnect();
+  });
   return (
-    <nav className="app-bottomnav" aria-label="Sections">
+    <nav ref={navRef} className="app-bottomnav" aria-label="Sections">
+      <i ref={markRef} className="app-bottomnav-mark" aria-hidden="true" />
       <button type="button" id="nav-today-btn" aria-current={active === 'today' ? 'page' : undefined} onClick={onToday}>
         <SunIcon />Today
       </button>
