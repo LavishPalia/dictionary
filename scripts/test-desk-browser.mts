@@ -679,14 +679,12 @@ await run('Desk ink', async (t: any) => {
   check('blocked storage: words and tick are shown without being played, and nothing buzzes', await anims('li[data-key="rigour"]') === 0 && await anims('.desk-goal-tick path') === 0
     && await evaluate(`document.querySelector('.desk-goal-tick').dataset.phase`) === 'static' && (await buzz()).length === 0, await buzz());
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: block });
-  // Behind the first visit's Book (Today is hidden, as html[data-first-visit] does) nothing is used up; when it lifts, it plays.
-  const hide = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__hold = true; new MutationObserver(() => { const el = document.querySelector('#today-screen'); if (el && window.__hold) el.style.setProperty('visibility', 'hidden', 'important'); }).observe(document, { childList: true, subtree: true });` })).identifier;
+  // A hidden Today (visibility:hidden) is not seen: nothing is drawn, remembered or buzzed.
+  const hide = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver(() => { const el = document.querySelector('#today-screen'); if (el) el.style.setProperty('visibility', 'hidden', 'important'); }).observe(document, { childList: true, subtree: true });` })).identifier;
   await open('/', { ...reached, panna_desk: desk() });
   await sleep(2500);
   const behind = await evaluate(`({ vis: getComputedStyle(document.querySelector('#today-screen')).visibility, d: JSON.parse(localStorage.getItem('panna_desk') || '{}') })`);
-  check('hidden behind the first visit: no ink or tick is drawn or remembered, no buzz', behind.vis === 'hidden' && !behind.d.ticks && !behind.d.ink && (await buzz()).length === 0, behind);
-  await evaluate(`window.__hold = false; document.querySelector('#today-screen').style.removeProperty('visibility'); document.documentElement.setAttribute('data-first-visit-lifted', '1'); true`);
-  check('when the Book is closed the tick is drawn then', await waitFor(`document.querySelector('.desk-goal-tick')?.dataset.phase === 'play'`, 3000) && await waitFor(`window.__buzz.length === 1`, 3000));
+  check('hidden Today: no ink or tick is drawn or remembered, no buzz', behind.vis === 'hidden' && !behind.d.ticks && !behind.d.ink && (await buzz()).length === 0, behind);
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hide });
 
   // Calm: the tick fades in. Off: everything is shown at once, no vibration.
@@ -721,6 +719,39 @@ await run('Desk ink', async (t: any) => {
   await sleep(500);
   check('phone: after a reload the strike stays, not drawn again', await evaluate(`document.querySelector('.desk-goal-tally').dataset.phase`) === 'static'
     && !(await evaluate(`document.getAnimations().some((x) => x.animationName === 'desk-strike')`)));
+  // Seen is the present: scrolled away, a change is not inked, ticked or buzzed, nor remembered; scrolled back, it plays.
+  const away = { ...base({ dailyGoal: 3 }), panna_desk: desk({ ink: { date, words: ['abandon', 'rigour'], count: 2 } }) };
+  for (const [name, size] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
+    await setSize(size);
+    await open('/', away);
+    await waitFor(`Boolean(document.querySelector('#today-word-save'))`);
+    await sleep(900);
+    await evaluate(`window.scrollTo(0, 99999); true`);
+    await sleep(500);
+    const hidden = await evaluate(`(() => { const e = document.querySelector('#desk-goal-chip, #desk-notebook').getBoundingClientRect(); return e.bottom < 0 || e.top > innerHeight; })()`);
+    check(`${name}: the goal is scrolled out of sight`, hidden);
+    await evaluate(`document.querySelector('#today-word-save').click(); true`);
+    await sleep(2200);
+    const off = await evaluate(`({ d: JSON.parse(localStorage.getItem('panna_desk') || '{}'), phase: document.querySelector('.desk-goal-tick, .desk-goal-tally')?.dataset.phase, buzz: window.__buzz.length })`);
+    check(`${name}: scrolled away, nothing is drawn, remembered or buzzed`, !off.d.ticks && off.d.ink?.count === 2 && off.phase !== 'play' && off.buzz === 0, off);
+    await evaluate(`window.scrollTo(0, 0); true`);
+    check(`${name}: scrolled back, the new word and the tick play`, await waitFor(`document.querySelector('.desk-goal-tick, .desk-goal-tally')?.dataset.phase === 'play'`, 4000)
+      && await waitFor(`window.__buzz.length === 1`, 3000));
+    await evaluate(`window.__buzz.length = 0; true`);
+  }
+
+  // Closing the goal editor does not draw the tick or roll the count again.
+  await setSize(DESKTOP);
+  await open('/', reached);
+  await waitFor(`document.querySelector('.desk-goal-tick')?.dataset.phase === 'play'`, 3000);
+  await sleep(2200);
+  await evaluate(`document.querySelector('#desk-goal-edit').click(); true`);
+  await waitFor(`Boolean(document.querySelector('#desk-goal-editor'))`);
+  await evaluate(`[...document.querySelectorAll('#desk-goal-editor button')].find((b) => /cancel/i.test(b.textContent))?.click(); true`);
+  await waitFor(`Boolean(document.querySelector('.desk-goal-tick'))`, 2000);
+  await sleep(200);
+  check('closing the goal editor: the tick is static and nothing is animating', await evaluate(`document.querySelector('.desk-goal-tick').dataset.phase`) === 'static'
+    && await anims('.desk-goal-tick path') === 0 && !(await evaluate(`Boolean(document.querySelector('.desk-count-n[data-prev]'))`)));
   await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: spy });
 });
 
