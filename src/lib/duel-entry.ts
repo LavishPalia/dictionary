@@ -16,10 +16,12 @@ import { DUEL_ENTRY_FRESH_MS, DUEL_ENTRY_KEY, DUEL_ENTRY_OPT_IN, DUEL_ENTRY_STYL
 /** The tiles' name on Today's side (only Today's picture has them). */
 const TILES = 'duel-tiles';
 /** The longest Today's picture is held while the Duel draws its home, from the new page's first frame. */
-const HOLD_MS = 1000;
+const HOLD_MS = 650;
 /** By now the hold's own fade (motion.css, a fallback should the script never let go) has begun: it is left to finish. */
-const TOO_LATE_MS = 1350;
+const TOO_LATE_MS = 850;
 const MINI = '#duel-hero .mini';
+/** The home gave up loading (offline, an error): there will be no board, so nothing is worth waiting for. */
+const FAILED = '.duel-load-error';
 
 interface Entry { vt: ViewTransition; level: 'full' | 'calm'; tiles: [number, number] | null; at: number }
 declare global { interface Window { __pannaDuelEntry?: Entry | null } }
@@ -60,7 +62,7 @@ export function leaveForDuel(event: MouseEvent, tiles: HTMLElement | null): void
 }
 
 /**
- * On /play: once the Duel home has drawn its mini board (or after HOLD_MS), lets Today's held picture go. The page
+ * On /play: once the Duel home has drawn its mini board (or after HOLD_MS), lets Today's held picture go (at once if the home shows its load error). The page
  * cross-fades, and at Full the tiles glide onto the board, fading as they land. Nothing happens unless the page arrived
  * through Today's transition. Returns a stop for an unmounting caller.
  */
@@ -96,10 +98,10 @@ export function landDuelEntry(): () => void {
     }
     html.removeAttribute('data-vt-hold');
   };
-  const watch = new MutationObserver(() => { if (board()) go(); });
+  const watch = new MutationObserver(() => { if (board() || document.querySelector(FAILED)) go(); });
   watch.observe(document.body, { childList: true, subtree: true });
   const timer = window.setTimeout(go, Math.max(0, HOLD_MS - (performance.now() - entry.at)));
   const stop = () => { watch.disconnect(); window.clearTimeout(timer); };
-  if (board()) go();
+  if (board() || document.querySelector(FAILED)) go();
   return stop;
 }

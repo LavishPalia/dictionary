@@ -70,7 +70,7 @@ async function main() {
     await send('Runtime.enable');
 
     // A stand-in schedule through CDP's Fetch domain: the fixture, or with route(false) an empty one (no puzzle today).
-    let routing = false;
+    let routing = false, puzzleBlocked = false;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused') return;
@@ -78,6 +78,7 @@ async function main() {
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
       const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
       if (request.url.includes('/duel/schedule.json')) void ok(routing ? FIXTURE : { dates: {}, files: {} });
+      else if (puzzleBlocked && request.url.includes('/duel/p/')) void send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
       else if (routing && request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
       else void send('Fetch.continueRequest', { requestId });
     });
@@ -220,8 +221,8 @@ async function main() {
         frames.length > 0 && frames[0].vt === 'duel' && frames[0].hold && ['duel-hold-out old(root)', 'duel-hold-in new(root)', 'duel-hold-out old(duel-tiles)'].every((a) => has(frames[0], a))
           && Math.abs(mat(frames[0].group)?.e - tiles[0]) < 1.5 && Math.abs(mat(frames[0].group)?.f - tiles[1]) < 1.5,
         { first: frames[0], tiles });
-      check(`D1 ${name}: it lets go once the home's mini board is drawn (or after 1 s)`,
-        let_go > 0 && (frames[let_go].mini !== null || frames[let_go].t >= 900) && frames.slice(0, let_go).every((f) => f.hold), frames.slice(Math.max(0, let_go - 2), let_go + 2));
+      check(`D1 ${name}: it lets go once the home's mini board is drawn (or at the cap)`,
+        let_go > 0 && (frames[let_go].mini !== null || frames[let_go].t >= 600) && frames.slice(0, let_go).every((f) => f.hold), frames.slice(Math.max(0, let_go - 2), let_go + 2));
       const go = frames[let_go + 1] ?? frames[let_go];
       check(`D1 ${name}: then the page cross-fades (--dur-sheet) while the tiles glide by script and fade`,
         Boolean(go) && ['place-out old(root)', 'place-in new(root)', 'duel-tiles-out old(duel-tiles)', 'script group(duel-tiles)'].every((a) => has(go, a)), go);
@@ -232,6 +233,20 @@ async function main() {
       check(`D1 ${name}: afterwards nothing is left: no marks, opt-in, names, request or animations`, clean(full.left), full.left);
       check(`D1 ${name}: no console errors on the way`, consoleErrors.length === 0, consoleErrors);
     }
+    // The mini board never comes (its puzzle can't load): Today's picture is let go at the cap, not held on.
+    route(true);
+    puzzleBlocked = true;
+    await today({ panna_settings: { lighting: 'day' } });
+    await sleep(800);
+    consoleErrors.length = 0;
+    const capped = await tapAway('#nav-play-btn', `location.pathname === '/play' && Boolean(document.querySelector('#duel-hero'))`);
+    const cf = capped.reveal?.frames ?? [], cgo = cf.findIndex((f) => !f.hold);
+    check('D1 phone, no mini board: Today is let go at the cap (650 ms), not held longer', capped.arrived && capped.reveal?.vt === true && cgo > 0
+      && cf[cgo].mini === null && cf[cgo].t >= 600 && cf[cgo].t <= 900 && cf.slice(0, cgo).every((f) => f.hold), { cgo, at: cf[cgo]?.t, frames: cf.length });
+    check('D1 phone, no mini board: the transition ends within 1.6 s, the Duel is usable, nothing is left',
+      capped.reveal?.finished !== undefined && capped.reveal.finished < 1600 && await visible('#duel-hero-btn') && clean(capped.left), { finished: capped.reveal?.finished, left: capped.left });
+    puzzleBlocked = false;
+    consoleErrors.length = 0; // (the blocked request logs one)
     // Phone, Calm: the cross-fade only.
     await today({ panna_settings: { lighting: 'day', motion: 'calm' } });
     await sleep(800);

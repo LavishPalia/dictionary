@@ -122,14 +122,14 @@
    cross-document transition. While the Duel draws itself (data-vt-hold) Today's picture is held; then the page
    cross-fades over --dur-sheet, and at Full the DUEL tiles (duel-tiles, Today's side only) glide onto the home's mini
    board (a script animation: it needs the board's place) and fade as they land. Should the script never let go, the
-   hold fades by itself after 1.6 s. Not under Off (no page starts one). */
+   hold fades by itself after 1 s. Not under Off (no page starts one). */
 :root[data-vt='duel']::view-transition-group(root) { animation: none; }
 :root[data-vt='duel']::view-transition-old(root) { animation: place-out var(--dur-sheet) var(--ease-out) both; }
 :root[data-vt='duel']::view-transition-new(root) { animation: place-in var(--dur-sheet) var(--ease-out) both; }
 :root[data-vt='duel']::view-transition-group(duel-tiles) { transform-origin: 0 0; }
 :root[data-vt='duel']::view-transition-old(duel-tiles) { animation: duel-tiles-out var(--dur-sheet) linear both; }
-:root[data-vt-hold]::view-transition-old(root), :root[data-vt-hold]::view-transition-old(duel-tiles) { animation: duel-hold-out 1.6s linear both; }
-:root[data-vt-hold]::view-transition-new(root) { animation: duel-hold-in 1.6s linear both; }
+:root[data-vt-hold]::view-transition-old(root), :root[data-vt-hold]::view-transition-old(duel-tiles) { animation: duel-hold-out 1s linear both; }
+:root[data-vt-hold]::view-transition-new(root) { animation: duel-hold-in 1s linear both; }
 @keyframes duel-tiles-out { 50% { opacity: 1; } to { opacity: 0; } }
 @keyframes duel-hold-out { 0%, 85% { opacity: 1; } to { opacity: 0; } }
 @keyframes duel-hold-in { 0%, 85% { opacity: 0; } to { opacity: 1; } }
