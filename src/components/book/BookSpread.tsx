@@ -79,6 +79,16 @@ function whenIdle(run: () => void): () => void {
   return () => window.clearTimeout(id);
 }
 
+/** A page corner's lift (N7): the corner curls up off the page beneath, with a small shadow. Art only, never a target:
+ *  it sits in the corner's own trigger and lifts while the pointer is over it (book-lamp.css). */
+const CornerLift = () => (
+  <span className="page-corner-lift" aria-hidden="true">
+    <i className="page-corner-shadow" />
+    <i className="page-corner-under" />
+    <i className="page-corner-flap" />
+  </span>
+);
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  BookSpread
 // ─────────────────────────────────────────────────────────────────────────────
@@ -394,11 +404,13 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
             }}
           />
 
-          {/* Bottom-right corner peel trigger */}
+          {/* Bottom-right corner peel trigger. Under a fine pointer its corner lifts a little (N7, book-lamp.css). */}
           {canNext && (
             <div
               onClick={onNextPage}
               title="Click page corner to turn forward"
+              className="page-corner"
+              data-corner="next"
               style={{
                 position: 'absolute',
                 right: 0,
@@ -417,7 +429,9 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'linear-gradient(135deg, transparent 60%, rgba(120,80,30,0.18) 100%)';
               }}
-            />
+            >
+              <CornerLift />
+            </div>
           )}
 
           {/* Bottom-left corner peel trigger */}
@@ -425,6 +439,8 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
             <div
               onClick={onPrevPage}
               title="Click page corner to turn back"
+              className="page-corner"
+              data-corner="prev"
               style={{
                 position: 'absolute',
                 left: 0,
@@ -443,7 +459,9 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'linear-gradient(225deg, transparent 60%, rgba(120,80,30,0.18) 100%)';
               }}
-            />
+            >
+              <CornerLift />
+            </div>
           )}
         </div>
       )}
@@ -483,6 +501,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
             outgoingPage={singleOutgoing}
             incomingPage={singleIncoming}
             highlightedWord={highlightedWord}
+            casts
             onMidpoint={() => soundEngine.playPageTurn()}
             onComplete={onFlipComplete}
           />
@@ -498,6 +517,8 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
                   duration={leafDuration}
                   startDelay={k * stagger}
                   zIndexOffset={k}
+                  // Only the last leaf casts a shadow (on the page it uncovers): five would darken the page and cost more.
+                  casts={isLast}
                   // First and last carry real page content; middle ones are ghosts
                   showGhost={!isFirst && !isLast}
                   outgoingPage={

@@ -3,8 +3,9 @@
 /**
  * PageFlipLeaf — A single animated page-turning leaf using CSS 3D perspective.
  *
- * It moves outside React, as the phone's turn does (PhoneLeafTurn): a rAF loop writes the leaf's transform and its
- * shades' opacity through refs (draw → leafFrame), and the faces render once per turn, when their pages change.
+ * It moves outside React, as the phone's turn does (PhoneLeafTurn): a rAF loop writes the leaf's transform, its shades'
+ * opacity, its sheens and its cast shadow through refs (draw → leafFrame), and the faces render once per turn, when
+ * their pages change.
  *
  * Geometry:
  *   Forward flip (right page → left):
@@ -161,14 +162,43 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+// BookSpread's perspective, whose origin is on the spine: the leaf's outer edge is seen further out than cos × its width.
+const PERSPECTIVE = 2200;
+
+/** Where a band of light is across a face, in % of its own width (60% of the face): it crosses outward from the spine. */
+function sheenX(t: number, spineAtLeft: boolean): number {
+  return spineAtLeft ? -70 + 210 * t : 140 - 210 * t;
+}
+
 /**
- * The leaf at one angle (rotateY, degrees: 0 lies flat where it starts, ±180 lies turned over): everything that moves
- * with the turn, as transforms and opacities only. `draw` writes it to the DOM each frame; a new layer that moves with
- * the leaf (a cast shadow, a sheen) gets its value here and a ref there.
+ * The leaf at one angle (rotateY, degrees: 0 lies flat where it starts, −180 a forward turn's end, +180 a backward
+ * one's): everything that moves with the turn, as transforms and opacities only. `draw` writes it to the DOM each frame.
+ *   shade: each face darkens as the leaf stands up.
+ *   cast: the shadow on the page the leaf uncovers (B1, as on the phone). Its dark edge follows the leaf's outer edge as
+ *     seen (in px from the spine), darker as the leaf stands; past the spine it stays there and fades out by 112.5°.
+ *   sheen: a band of light crosses each face outward from the spine while that face is up, brightest at 45° (front)
+ *     and 135° (back).
  */
-export function leafFrame(angle: number) {
-  const lift = Math.abs(Math.sin((angle * Math.PI) / 180)); // 0 flat, 1 standing up from the spine
-  return { leaf: `rotateY(${angle}deg)`, shade: String(lift) };
+export function leafFrame(angle: number, forward = angle < 0 /* the right page turning left, uncovering the right page */) {
+  const turned = Math.abs(angle); // 0 … 180
+  const rad = (turned * Math.PI) / 180;
+  const lift = Math.sin(rad); // 0 flat, 1 standing up from the spine
+  const reach = turned < 90 ? Math.min(PAGE_W, (Math.cos(rad) * PAGE_W * PERSPECTIVE) / (PERSPECTIVE - lift * PAGE_W)) : 0;
+  const cast = turned <= 90 ? lift : lift * Math.max(0, 1 - (turned - 90) / 22.5);
+  const half = (t: number) => Math.min(1, Math.max(0, t)); // progress through one face's half of the turn
+  const front = half(turned / 90);
+  const back = half((turned - 90) / 90);
+  const glow = (t: number) => 1 - Math.abs(2 * t - 1); // 0 at either end of the sweep, 1 halfway
+  return {
+    leaf: `rotateY(${angle}deg)`,
+    shade: String(lift),
+    cast: `translateX(${forward ? reach : -reach}px)`,
+    castOpacity: String(cast),
+    sheenFront: `translateX(${sheenX(front, forward)}%)`,
+    sheenFrontOpacity: String(glow(front)),
+    sheenBack: `translateX(${sheenX(back, !forward)}%)`,
+    sheenBackOpacity: String(glow(back)),
+  };
 }
 
 /** One face's paper and ink. Memoised: it renders when its page changes (once per turn), never per frame. */
@@ -204,6 +234,8 @@ export interface PageFlipLeafProps {
   highlightedWord?: string;
   /** z-index additive offset — successive riffle leaves sit above each other */
   zIndexOffset?: number;
+  /** It casts a shadow on the page it uncovers (B1): the single turn's leaf, and a riffle's last leaf only. */
+  casts?: boolean;
   /** Called when leaf animation finishes */
   onComplete?: () => void;
   /** Called when the leaf passes ~50% (the spine crossing) — fire sounds here */
@@ -221,12 +253,17 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   startDelay = 0,
   highlightedWord,
   zIndexOffset = 0,
+  casts = false,
   onComplete,
   onMidpoint,
 }) => {
   const leafRef = useRef<HTMLDivElement>(null);
   const frontShadeRef = useRef<HTMLDivElement>(null);
   const backShadeRef = useRef<HTMLDivElement>(null);
+  const frontSheenRef = useRef<HTMLElement>(null);
+  const backSheenRef = useRef<HTMLElement>(null);
+  const castClipRef = useRef<HTMLDivElement>(null);
+  const castRef = useRef<HTMLDivElement>(null);
   // The latest callbacks (the parent passes new ones each render); the loop calls whichever is current.
   const callbacks = useRef({ onComplete, onMidpoint });
   useLayoutEffect(() => { callbacks.current = { onComplete, onMidpoint }; });
@@ -234,20 +271,29 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, direction, highlightedWord }, turning);
 
   /** Puts the leaf at `angle` without a React render. */
-  const draw = (angle: number) => {
-    const f = leafFrame(angle);
-    if (leafRef.current) leafRef.current.style.transform = f.leaf;
-    if (frontShadeRef.current) frontShadeRef.current.style.opacity = f.shade;
-    if (backShadeRef.current) backShadeRef.current.style.opacity = f.shade;
+  const draw = (angle: number, forward: boolean) => {
+    const f = leafFrame(angle, forward);
+    const set = (el: HTMLElement | null, transform: string | null, opacity: string | null) => {
+      if (!el) return;
+      if (transform !== null) el.style.transform = transform;
+      if (opacity !== null) el.style.opacity = opacity;
+    };
+    set(leafRef.current, f.leaf, null);
+    set(frontShadeRef.current, null, f.shade);
+    set(backShadeRef.current, null, f.shade);
+    set(frontSheenRef.current, f.sheenFront, f.sheenFrontOpacity);
+    set(backSheenRef.current, f.sheenBack, f.sheenBackOpacity);
+    set(castRef.current, f.cast, f.castOpacity);
   };
-  /** Flat and hidden. The inline transform goes too, so only a turning leaf carries one. */
+  /** Flat and hidden. The inline transforms go too, so only a turning leaf carries one. */
   const rest = (hide: boolean) => {
     const leaf = leafRef.current;
     if (!leaf) return;
-    leaf.style.transform = '';
-    if (frontShadeRef.current) frontShadeRef.current.style.opacity = '';
-    if (backShadeRef.current) backShadeRef.current.style.opacity = '';
+    for (const el of [leaf, frontShadeRef.current, backShadeRef.current, frontSheenRef.current, backSheenRef.current, castRef.current]) {
+      if (el) { el.style.transform = ''; el.style.opacity = ''; }
+    }
     leaf.style.display = hide ? 'none' : '';
+    if (castClipRef.current) castClipRef.current.style.display = hide ? 'none' : '';
   };
 
   const drawnRef = useRef(false); // shown at least once (warmed up, or turned)
@@ -260,15 +306,17 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     }
     drawnRef.current = true;
     if (leafRef.current) leafRef.current.style.display = '';
-    draw(0);
-    const targetAngle = direction === 'forward' ? -180 : 180;
+    if (castClipRef.current) castClipRef.current.style.display = '';
+    const forward = direction === 'forward';
+    draw(0, forward);
+    const targetAngle = forward ? -180 : 180;
     let raf = 0;
     let start = 0;
     let midpointFired = false;
     const tick = (now: number) => {
       if (!start) start = now;
       const raw = Math.min(1, (now - start) / duration);
-      draw(easeInOutCubic(raw) * targetAngle);
+      draw(easeInOutCubic(raw) * targetAngle, forward);
       // Sound / midpoint callback
       if (raw >= 0.44 && !midpointFired) {
         midpointFired = true;
@@ -299,20 +347,30 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const frontIsLeft = !isForward; // forward→front is right page; backward→front is left page
   const backIsLeft = isForward;   // forward→back becomes left page; backward→back becomes right page
 
-  // Each face darkens as the leaf tilts through space (its shade's opacity, from leafFrame).
+  // Each face carries a sheen and darkens as the leaf tilts through space; the leaf's shadow lies on the page it
+  // uncovers, outside the rotating leaf (all moved by draw, from leafFrame).
   return (
-    <div ref={leafRef} className="flip-leaf" data-leaf={shown.direction} style={{ left: leafLeft, transformOrigin, zIndex: 20 + zIndexOffset }}>
-      {/* ── FRONT FACE: page being turned away ──────────────────────── */}
-      <div className="flip-leaf-face" data-face="front">
-        <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
-        <div ref={frontShadeRef} className="flip-leaf-shade" />
-      </div>
+    <>
+      {casts && (
+        <div ref={castClipRef} className="flip-cast" data-leaf={shown.direction} style={{ left: leafLeft }}>
+          <div ref={castRef} className="flip-cast-shadow" />
+        </div>
+      )}
+      <div ref={leafRef} className="flip-leaf" data-leaf={shown.direction} style={{ left: leafLeft, transformOrigin, zIndex: 20 + zIndexOffset }}>
+        {/* ── FRONT FACE: page being turned away ──────────────────────── */}
+        <div className="flip-leaf-face" data-face="front">
+          <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+          <div className="flip-leaf-sheen"><i ref={frontSheenRef} /></div>
+          <div ref={frontShadeRef} className="flip-leaf-shade" />
+        </div>
 
-      {/* ── BACK FACE: page revealed after full flip ─────────────────── */}
-      <div className="flip-leaf-face flip-leaf-face--back" data-face="back">
-        <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
-        <div ref={backShadeRef} className="flip-leaf-shade" />
+        {/* ── BACK FACE: page revealed after full flip ─────────────────── */}
+        <div className="flip-leaf-face flip-leaf-face--back" data-face="back">
+          <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+          <div className="flip-leaf-sheen"><i ref={backSheenRef} /></div>
+          <div ref={backShadeRef} className="flip-leaf-shade" />
+        </div>
       </div>
-    </div>
+    </>
   );
 };
