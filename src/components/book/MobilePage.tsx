@@ -277,6 +277,8 @@ export const MobilePage: React.FC<MobilePageProps> = ({
   const onTapStart = (c: TurnControl | null, x: number, y: number, id: number) => { tapRef.current = { id, x, y, c }; };
   const controlRef = useRef(onControl);
   controlRef.current = onControl;
+  useEffect(() => soundEngine.warm(), []);
+
   useEffect(() => {
     const up = (e: PointerEvent) => {
       const d = tapRef.current;

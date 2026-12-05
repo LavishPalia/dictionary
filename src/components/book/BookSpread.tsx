@@ -119,13 +119,13 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   const ghostLeaves = useMotionLevel() === 'full';
 
   // The flip layer, mounted once in idle time after first paint (and at once if a turn comes first); not while pages
-  // turn instantly (Instant, or motion Off), until they no longer do. The audio context is made in idle time too, in a
-  // callback of its own (Instant turns sound as well): each costs the first turn a long frame otherwise.
+  // turn instantly (Instant, or motion Off), until they no longer do. The audio context is made at the first gesture
+  // (Instant turns sound as well): made at the midpoint of the first turn it costs a long frame.
   const reducedMotion = useReducedMotion();
   const turnsAnimate = flipDuration > 0 && !reducedMotion;
   const [flipLayerReady, setFlipLayerReady] = useState(false);
   useEffect(() => (turnsAnimate && !flipLayerReady ? whenIdle(() => setFlipLayerReady(true)) : undefined), [turnsAnimate, flipLayerReady]);
-  useEffect(() => whenIdle(() => soundEngine.warm()), []);
+  useEffect(() => soundEngine.warm(), []);
   const ghostRiffle = isRiffle && ghostLeaves;
 
   // Reset riffle counter each time a new flip begins

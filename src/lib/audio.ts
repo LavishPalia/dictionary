@@ -24,12 +24,23 @@ class SoundEngine {
     }
   }
 
+  private armed = false;
+
   /**
-   * Creates the audio context ahead of the first sound, for idle time: creating it takes 50–100 ms, which would
-   * otherwise stall the first page turn at its midpoint. It waits suspended; the first sound resumes it.
+   * Makes the audio context at the first pointerdown or keydown, ahead of the first sound: creating it takes 50-100 ms,
+   * which would otherwise stall the first page turn at its midpoint. A gesture lets it start without a browser warning.
+   * Idempotent. While sounds are muted the listeners stay, so unmuting later still gets a warm context.
    */
   public warm() {
-    if (!this.isMuted) this.createContext();
+    if (this.armed || this.ctx || typeof window === 'undefined') return;
+    this.armed = true;
+    const events = ['pointerdown', 'keydown'] as const;
+    const onGesture = () => {
+      if (this.isMuted) return;
+      this.initContext();
+      events.forEach((e) => window.removeEventListener(e, onGesture));
+    };
+    events.forEach((e) => window.addEventListener(e, onGesture, { passive: true }));
   }
 
   public setMuted(muted: boolean) {
