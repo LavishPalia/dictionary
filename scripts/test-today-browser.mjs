@@ -227,7 +227,9 @@ async function main() {
       if (sizeName === 'desktop') {
         const desk = await evaluate(deskLook);
         check('desktop: brought in by the switch, the desk does not fade in again on its own', desk?.switched && desk.anim === 'none', desk);
-        const ink = await evaluate(`[...document.querySelectorAll('#desk-notebook .desk-goal-words li[data-key]')].flatMap((li) => li.getAnimations()).map((a) => Math.round(a.startTime + a.effect.getTiming().delay))`);
+        // When each word's ink starts (an animation still pending starts at the next frame: from now).
+        const ink = await evaluate(`[...document.querySelectorAll('#desk-notebook .desk-goal-words li[data-key]')].flatMap((li) => li.getAnimations())
+          .map((a) => Math.round((a.startTime ?? document.timeline.currentTime) + a.effect.getTiming().delay))`);
         check('desktop: the notebook\'s ink starts only once the switch is over',
           ink.length > 0 && toToday && ink.every((t) => t >= toToday.finishedAt - 20), { ink, finishedAt: toToday && Math.round(toToday.finishedAt) });
       }
