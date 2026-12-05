@@ -595,6 +595,10 @@ async function main() {
         rotateY: document.querySelectorAll('#book-spread-container [style*="rotateY"]').length }; })()`);
     check('B3: at rest the flip layer is mounted beneath the pages (z-index 1), with one leaf, hidden and carrying no transform of its own',
       layerAtRest?.z === '1' && layerAtRest.leaves === 1 && layerAtRest.display === 'none' && layerAtRest.inline === '' && layerAtRest.rotateY === 0, layerAtRest);
+    const idsAtRest = await evaluate(`(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), dup = ids.filter((id, i) => ids.indexOf(id) !== i),
+        layer = document.querySelector('[data-flip-layer]');
+      return { dup: [...new Set(dup)], focusable: layer ? layer.querySelectorAll('a[href], button, input, textarea, select, [tabindex], [contenteditable]').length : -1, ids: layer ? layer.querySelectorAll('[id]').length : -1 }; })()`);
+    check('B2: with the flip layer at rest the page has no duplicate ids, and the layer holds no ids or focusable elements', idsAtRest?.dup.length === 0 && idsAtRest.ids === 0 && idsAtRest.focusable === 0, idsAtRest);
     // B2: during a turn the leaf moves every frame, but the faces don't render again. A React render of a face gives its
     // DOM nodes a new props object (__reactProps$), so each frame compares those of every node of the faces' pages with
     // the turn's first, up to just after the turn ends. The leaf's own shade nodes render only as a turn starts and ends.
@@ -605,6 +609,8 @@ async function main() {
       let leaf = null;
       for (let i = 0; i < 120 && !leaf; i++) { await frame(); leaf = document.querySelector('.flip-leaf[style*="rotateY"]'); }
       if (!leaf) return null;
+      const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), dupIds = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+      const layerIds = document.querySelector('[data-flip-layer]').querySelectorAll('[id]').length;
       const pages = [...leaf.querySelectorAll('[data-face] > :not(.flip-leaf-shade)')];
       const nodes = pages.flatMap((p) => [p, ...p.querySelectorAll('*')]), shadeNodes = [...leaf.querySelectorAll('.flip-leaf-shade')];
       const seen = nodes.map(props), shadeSeen = shadeNodes.map(props);
@@ -618,10 +624,10 @@ async function main() {
         shadeNodes.forEach((el, i) => { if (props(el) !== shadeSeen[i]) { shadeRenders++; shadeSeen[i] = props(el); } });
         angles.add(leaf.style.transform); shades.add(leaf.querySelector('[data-face="front"] .flip-leaf-shade').style.opacity);
       }
-      return { nodes: nodes.length, frames, rerenders, shadeRenders, angles: angles.size, shades: shades.size, baseRendered: props(base) !== baseProps, path: location.pathname };
+      return { dupIds, layerIds, nodes: nodes.length, frames, rerenders, shadeRenders, angles: angles.size, shades: shades.size, baseRendered: props(base) !== baseProps, path: location.pathname };
     })()`);
     check('B2: the desktop leaf turns frame by frame (transform and shade) while its faces render once, not per frame',
-      turnRenders?.nodes > 50 && turnRenders.frames >= 20 && turnRenders.angles >= 20 && turnRenders.shades >= 20 && turnRenders.rerenders === 0
+      turnRenders?.nodes > 50 && turnRenders.frames >= 20 && turnRenders.angles >= 20 && turnRenders.shades >= 20 && turnRenders.rerenders === 0 && turnRenders.dupIds.length === 0 && turnRenders.layerIds === 0
         && turnRenders.shadeRenders <= 4 && turnRenders.baseRendered, turnRenders);
     await sleep(500);
 
@@ -1209,6 +1215,7 @@ async function firstTurnAfterLoad() {
     await send('Page.navigate', { url: `${BASE}/api/meta` });
     await sleep(1000);
     await evaluate(`localStorage.setItem('panna_visited', '1'); localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); true`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__ctxMade = 0; const A = window.AudioContext; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__ctxMade++; } };` });
     await send('Page.navigate', { url: `${BASE}/page/${CAMEL_PAGE}` });
     let warm = false;
     for (let i = 0; i < 60 && !warm; i++) {
@@ -1219,6 +1226,12 @@ async function firstTurnAfterLoad() {
       } catch {}
     }
     await sleep(300);
+    // No audio context before a gesture (no autoplay warning); a pointerdown makes it, ahead of the turn.
+    const ctxBefore = await evaluate('window.__ctxMade');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 4, y: 4, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 4, y: 4, button: 'left', clickCount: 1 });
+    await sleep(500);
+    const ctxAfterGesture = await evaluate('window.__ctxMade');
     const turn = await evaluate(`(async () => {
       const gaps = []; let last = 0, going = true;
       const step = (now) => { if (last) gaps.push(Math.round((now - last) * 10) / 10); last = now; if (going) requestAnimationFrame(step); };
@@ -1235,8 +1248,9 @@ async function firstTurnAfterLoad() {
       }
       await new Promise((r) => setTimeout(r, 100));
       going = false;
-      return { started, moved: location.pathname !== from, frames: gaps.length, max: Math.max(...gaps), over50: gaps.filter((g) => g > 50) };
+      return { ctxDuringTurn: window.__ctxMade, started, moved: location.pathname !== from, frames: gaps.length, max: Math.max(...gaps), over50: gaps.filter((g) => g > 50) };
     })()`);
+    check('B3: no audio context exists before a gesture; a pointerdown makes it, and the first turn makes no second one', ctxBefore === 0 && ctxAfterGesture === 1 && turn?.ctxDuringTurn === 1, { ctxBefore, ctxAfterGesture, turn: turn?.ctxDuringTurn });
     check('B3: the first desktop turn after load (a fresh browser, GPU on) has no frame over 50 ms (rAF timestamps)',
       warm && turn?.started && turn.moved && turn.frames >= 30 && turn.max <= 50, { warm, ...turn });
   } finally {
