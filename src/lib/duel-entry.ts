@@ -45,7 +45,7 @@ export function leaveForDuel(event: MouseEvent, tiles: HTMLElement | null): void
   } catch { /* the Duel then has no transition to run */ }
   // Any other navigation that leaves meanwhile has no transition.
   const swap = (e: PageSwapEvent) => { if (e.viewTransition && !isDuelHome(e.activation?.entry.url ?? undefined)) e.viewTransition.skipTransition(); };
-  // Back on Today from the back-forward cache (or the navigation never happened): as it was.
+  // Back on Today from the back-forward cache: as it was. (A navigation that never happens is undone by the timer.)
   const back = (e: PageTransitionEvent) => { if (e.persisted) clean(); };
   const clean = () => {
     style.remove();
