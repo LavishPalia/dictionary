@@ -24,7 +24,7 @@ const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core',
 const FAKE_SYNTH = `(() => {
   const s = { spoken: [], current: null, getVoices: () => [{ lang: 'en-IN', name: 'Fake English' }, { lang: 'hi-IN', name: 'Fake Hindi' }], addEventListener() {}, removeEventListener() {},
     cancel() { const u = s.current; s.current = null; if (u) setTimeout(() => u.onerror && u.onerror({ error: 'canceled' }), 0); },
-    speak(u) { s.spoken.push(u.text); s.current = u; } };
+    speak(u) { s.spoken.push(u.text); s.current = u; if (!window.__noStart) setTimeout(() => u.onstart && u.onstart({}), 0); } };
   window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
 })();`;
@@ -160,7 +160,7 @@ async function main() {
       sp = await speakerState();
       const pulse = await evaluate(`(() => { const a = [...document.querySelectorAll('.review-meta .spk-arc')].map((e) => { const c = getComputedStyle(e); return c.animationName + ' ' + c.animationDuration + ' ' + c.animationDelay; }); return a; })()`);
       check(`${sizeName}: while speaking, three arcs pulse (900 ms loop, 140 ms apart), the button stays enabled and says it is speaking`,
-        sp.arcs === 3 && !sp.disabled && sp.live && /^Speaking .*press to stop$/.test(sp.label) && pulse.join('|') === 'spk-pulse 0.9s 0s|spk-pulse 0.9s 0.14s|spk-pulse 0.9s 0.28s', { sp, pulse });
+        sp.arcs === 3 && !sp.disabled && sp.live && /^Say .* aloud$/.test(sp.label) && pulse.join('|') === 'spk-pulse 0.9s 0s|spk-pulse 0.9s 0.14s|spk-pulse 0.9s 0.28s', { sp, pulse });
       await evaluate(`${speaker}.click(); true`);
       await sleep(100);
       sp = await speakerState();
@@ -235,12 +235,24 @@ async function main() {
       check(`${sizeName}: the right option is marked`, await evaluate(`Boolean(document.querySelector('.review-option--right')) && Boolean(document.querySelector('.review-option--wrong'))`));
       check(`${sizeName}: a wrong pick gets plain ✓ and ✗ marks, no ink tick`, await evaluate(`!document.querySelector('.review-tick') && document.querySelector('.review-option--right .review-key').textContent === '✓' && document.querySelector('.review-option--wrong .review-key').textContent === '✗'`));
 
-      // R2: the missed word's note, announced politely, and gone after about 1.6 s.
-      const plus = await evaluate(`(() => { const n = document.querySelector('.review-plus'); const live = n?.closest('[role="status"]');
-        return { text: n?.textContent, live: live?.getAttribute('aria-live'), anim: n && getComputedStyle(n).animationName, inTop: Boolean(n?.closest('.review-top')) }; })()`);
-      check(`${sizeName}: a missed word shows "+1 comes back" in a polite status region beside the counter`, plus.text === '+1 comes back' && plus.live === 'polite' && plus.inTop && plus.anim === 'review-plus', plus);
+      // R2: the missed word's note, silent to screen readers, and gone after about 1.6 s.
+      const plus = await evaluate(`(() => { const n = document.querySelector('.review-plus'); const hid = n?.closest('[aria-hidden="true"]');
+        return { text: n?.textContent, hid: Boolean(hid), live: Boolean(n?.closest('[aria-live], [role="status"]')), anim: n && getComputedStyle(n).animationName, inTop: Boolean(n?.closest('.review-top')) }; })()`);
+      check(`${sizeName}: a missed word shows "+1 comes back" beside the counter, hidden from screen readers (the feedback says it)`, plus.text === '+1 comes back' && plus.hid && !plus.live && plus.inTop && plus.anim === 'review-plus', plus);
       const noteBox = await evaluate(`(() => { const a = document.querySelector('.review-plus').getBoundingClientRect(), b = document.querySelector('#review-title').getBoundingClientRect(); return { aLeft: a.left, bRight: b.right, off: a.right > innerWidth }; })()`);
       check(`${sizeName}: the note does not cover the counter or leave the screen`, noteBox.aLeft >= noteBox.bRight && !noteBox.off, noteBox);
+      if (sizeName === 'phone') {
+        // The narrowest phone, with a two-digit counter ("Review · 12 of 20"): the note still clears it.
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 1, mobile: true });
+        await sleep(150);
+        const narrow = await evaluate(`(() => { const t = document.querySelector('#review-title'), n = document.querySelector('.review-plus');
+          if (!n) return { gone: true };
+          const c = t.cloneNode(false); c.removeAttribute('id'); c.textContent = 'Review · 12 of 20'; t.after(c); t.style.display = 'none';
+          const rg = document.createRange(); rg.selectNodeContents(c); const tr = rg.getBoundingClientRect(), nr = n.getBoundingClientRect();
+          c.remove(); t.style.display = ''; return { textRight: tr.right, noteLeft: nr.left, noteRight: nr.right, w: innerWidth }; })()`);
+        check(`phone 360: the note clears a two-digit counter and stays on screen`, narrow.gone || (narrow.noteLeft >= narrow.textRight && narrow.noteRight <= narrow.w), narrow);
+        await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+      }
       await sleep(1700);
       check(`${sizeName}: the note is gone after its time`, await evaluate(`!document.querySelector('.review-plus')`));
 
@@ -260,6 +272,18 @@ async function main() {
           hidden: document.querySelector('.review-seal-wrap')?.getAttribute('aria-hidden'),
           free: document.elementFromPoint(btn.left + btn.width / 2, btn.top + btn.height / 2)?.id === 'review-finish-btn' }; })()`);
       check(`${sizeName}: the finished round gets a seal that stamps in over 380 ms, and the Done button works at once`, seal.seal && seal.anim === 'review-stamp' && seal.dur === '0.38s' && seal.hidden === 'true' && seal.free, seal);
+      if (sizeName === 'phone') {
+        // The narrowest phone, with a two-digit result ("You got 12 of 20 right first time."): the seal clears the text.
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 1, mobile: true });
+        await sleep(200);
+        const sealBox = await evaluate(`(() => { const p = [...document.querySelectorAll('#review-done .review-muted')].find((e) => e.textContent.includes('You got'));
+          const q = p.cloneNode(false); q.textContent = 'You got 12 of 20 right first time.'; p.after(q); p.style.display = 'none';
+          const rg = document.createRange(); rg.selectNodeContents(q); const rects = [...rg.getClientRects()], s = document.querySelector('.review-seal-wrap').getBoundingClientRect();
+          const hit = rects.some((r) => r.width > 0 && r.left < s.right && r.right > s.left && r.top < s.bottom && r.bottom > s.top);
+          q.remove(); p.style.display = ''; return { hit, seal: [s.left, s.top, s.right, s.bottom], rects: rects.map((r) => [r.left, r.top, r.right, r.bottom]) }; })()`);
+        check('phone 360: the seal does not overlap "You got N of M right first time."', !sealBox.hit, sealBox);
+        await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+      }
       await sleep(1200);
       const counts = await evaluate('window.__counts');
       check(`${sizeName}: the number counts up from 0 to 2 and rests there`, counts[0] === '0' && counts.at(-1) === '2' && counts.every((v, i) => i === 0 || +v >= +counts[i - 1]) && await evaluate(`document.querySelector('.review-count').textContent`) === '2', counts);
@@ -268,7 +292,7 @@ async function main() {
         if (was === null) h.removeAttribute('data-motion'); else h.setAttribute('data-motion', was); return out; })()`);
       check(`${sizeName}: Calm fades the seal in, Off shows it`, sealModes.calm === 'review-seal-fade' && sealModes.off === 'none', sealModes);
       s = await screen();
-      check(`${sizeName}: the round ends with a summary`, s?.text.includes('Round complete') && s.text.includes('2 of 3') && s.text.includes(`To practise again: ${second}`), s?.text);
+      check(`${sizeName}: the round ends with a summary`, s?.text.includes('Round complete') && /2\s+2?\s*of 3/.test(s.text) && s.text.includes(`To practise again: ${second}`), s?.text);
       r = await records();
       check(`${sizeName}: the retry did not change the missed word's schedule`, r[second.toLowerCase()].right === 0 && r[second.toLowerCase()].wrong === 1, r[second.toLowerCase()]);
       check(`${sizeName}: nothing is due any more`, await evaluate(`!document.querySelector('${reviewBtn} .ui-badge')`));

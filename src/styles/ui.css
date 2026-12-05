@@ -37,7 +37,7 @@
 
 /* N4: while Panna is speaking, three arcs pulse 140 ms apart (900 ms loop). Calm and Off show them still. */
 .spk-icon { overflow: visible; }
-.spk-arc { animation: spk-pulse 900ms ease infinite; }
+.spk-arc { animation: spk-pulse 900ms var(--ease-ink) infinite; }
 .spk-arc:nth-of-type(3) { animation-delay: 140ms; }
 .spk-arc:nth-of-type(4) { animation-delay: 280ms; }
 @keyframes spk-pulse { 0%, 100% { opacity: 0.15; } 35% { opacity: 1; } }

@@ -1,7 +1,7 @@
 'use client';
 
 import { track } from '@/lib/analytics';
-import { haptic, motionLevel } from '@/lib/motion';
+import { haptic, liveExitMs, motionLevel } from '@/lib/motion';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { QuizCard } from '@/lib/book-data';
 import { describePos } from '@/lib/pos';
@@ -119,16 +119,17 @@ function CountUp({ to }: { to: number }) {
     if (!start || !el) return;
     el.textContent = '0';
     let raf = 0;
-    const t0 = performance.now() + SEAL_MS;
+    const t0 = performance.now() + liveExitMs(SEAL_MS), len = liveExitMs(COUNT_MS);
     const step = (now: number) => {
-      const k = Math.min(1, Math.max(0, (now - t0) / COUNT_MS));
+      const k = Math.min(1, Math.max(0, (now - t0) / len));
       el.textContent = String(Math.round(to * (1 - Math.pow(1 - k, 3))));
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => { cancelAnimationFrame(raf); el.textContent = String(to); };
   }, [start, to]);
-  return <span ref={ref} className="review-count">{to}</span>;
+  // The counting is for the eyes; a screen reader gets the final number once.
+  return <><span ref={ref} className="review-count" aria-hidden="true">{to}</span><span className="ui-visually-hidden">{to}</span></>;
 }
 
 const PROMPTS: Record<QuestionKind, string> = {
@@ -259,8 +260,8 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
         {practice ? 'Practice' : 'Review'}{queue && question ? ` · ${Math.min(index + 1, queue.length)} of ${queue.length}` : ''}
       </h1>
       <span className="review-top-spacer" />
-      {/* The region stays put so a screen reader hears the note when it arrives. */}
-      <span className="review-plus-live" role="status" aria-live="polite">
+      {/* Hidden from screen readers: the feedback under the question already says the word comes back. */}
+      <span className="review-plus-live" aria-hidden="true">
         {noteOn && <span className="review-plus" key={comesBack}>+1 comes back</span>}
       </span>
     </div>
@@ -333,7 +334,7 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
                 <div className="review-meta">
                   {entry.pronunciation_deva && <span className="ui-pron" lang="hi">{entry.pronunciation_deva}</span>}
                   {pos.label && <span className="ui-pos">{pos.label}</span>}
-                  <IconButton surface="paper" aria-label={speaking === 'review' ? `Speaking ${entry.headword}, press to stop` : `Say ${entry.headword} aloud`}
+                  <IconButton surface="paper" aria-label={`Say ${entry.headword} aloud`}
                     aria-pressed={speaking === 'review'}
                     data-speaking={speaking === 'review' ? '' : undefined}
                     onClick={() => say('review', entry.headword, speech.voices.en, 'en-IN')}
