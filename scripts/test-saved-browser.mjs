@@ -115,13 +115,21 @@ async function main() {
       if (sizeName === 'phone') check('phone: Saved tab is current', await evaluate(`document.querySelector('#nav-saved-btn').getAttribute('aria-current') === 'page'`));
       else check('desktop: header Saved button shows it is active', await evaluate(`document.querySelector('#open-bookmarks-btn').getAttribute('aria-pressed') === 'true'`));
 
+      const rowH = `(() => { const r = [...document.querySelectorAll('#saved-screen .saved-item')].find((e) => e.textContent.startsWith('Camel')); return r ? Math.round(r.getBoundingClientRect().height) : null; })()`;
+      const fullH = await evaluate(rowH);
       await evaluate(`document.querySelector('[aria-label="Remove Camel from saved words"]').click(); true`);
-      await sleep(200);
+      await sleep(90);
+      const midH = await evaluate(rowH);
+      check(`${sizeName}: a removed word's row is folding shut (SV2), not yet gone`, midH !== null && midH > 0 && midH < fullH, { fullH, midH });
+      await sleep(600);
       s = await saved();
       const toastBox = await evaluate(`(() => { const t = document.querySelector('.saved-toast'); if (!t) return null; const r = t.getBoundingClientRect(); const bar = document.querySelector('.app-bottomnav'); const b = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : innerHeight; return { text: t.innerText, bottom: r.bottom, limit: b }; })()`);
       check(`${sizeName}: removing a word shows an Undo message`, !s?.rows.includes('Camel') && toastBox?.text.includes('Removed “Camel”') && toastBox.text.includes('Undo'), toastBox);
       check(`${sizeName}: the Undo message is not hidden behind the bottom bar`, toastBox && toastBox.bottom <= toastBox.limit, toastBox);
       await evaluate(`document.querySelector('.saved-undo').click(); true`);
+      await sleep(60);
+      const unfoldH = await evaluate(rowH);
+      check(`${sizeName}: Undo unfolds the row (SV2)`, unfoldH !== null && unfoldH < fullH, { fullH, unfoldH });
       const toastOut = await evaluate(`(() => { const t = document.querySelector('.saved-toast'); if (!t) return null; const cs = getComputedStyle(t);
         return { state: t.dataset.state, inert: t.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
       check(`${sizeName}: the Undo message slides away (154 ms, ease-in), no longer usable as it goes`,
@@ -130,6 +138,81 @@ async function main() {
       check(`${sizeName}: …then it is gone`, !(await evaluate(`Boolean(document.querySelector('.saved-toast'))`)));
       check(`${sizeName}: Undo puts the word back, in its group`, (await saved())?.rows[0] === 'Camel'
         && await evaluate(`JSON.parse(localStorage.getItem('panna_saved_words')).some((w) => w.headword === 'Camel')`));
+
+      // SV1: one pill under the chosen segment; it slides when the choice changes and is right after a resize and on first draw.
+      const pillState = (sel) => evaluate(`(() => { const seg = document.querySelector(${JSON.stringify(sel)}); const pill = seg.querySelector('.ui-seg-pill');
+        const b = seg.querySelector('[aria-checked="true"]'); const m = getComputedStyle(pill).clipPath.match(/[0-9.]+(?=px)/g);
+        return { left: m ? +m[3] : null, right: m ? +m[1] : null, want: [b.offsetLeft, seg.clientWidth - b.offsetLeft - b.offsetWidth], moving: pill.getAnimations().length }; })()`);
+      const pillAt = (st) => st.left !== null && Math.abs(st.left - st.want[0]) < 1.5 && Math.abs(st.right - st.want[1]) < 1.5;
+      let ps = await pillState('.saved-tabs .ui-seg');
+      check(`${sizeName}: Saved opens with its pill already under Words, not moving (SV1)`, pillAt(ps) && ps.moving === 0, ps);
+      check(`${sizeName}: the list has not faded on the first draw`, await evaluate(`!document.querySelector('.saved-swap')?.hasAttribute('data-swapped')`));
+      await evaluate(`[...document.querySelectorAll('#saved-screen .saved-tabs [role="radio"]')].find((r) => r.textContent.startsWith('Pages')).click(); true`);
+      await sleep(70);
+      ps = await pillState('.saved-tabs .ui-seg');
+      const fadeNow = await evaluate(`(() => { const e = document.querySelector('.saved-swap'); const cs = getComputedStyle(e); return [e.hasAttribute('data-swapped'), cs.animationName, cs.animationDuration].join(' '); })()`);
+      check(`${sizeName}: the pill slides to Pages (mid-slide)`, !pillAt(ps) && ps.left > 0 && ps.moving > 0, ps);
+      check(`${sizeName}: the list cross-fades over 120 ms when the segment changes`, fadeNow === 'true motion-fade-in 0.12s', fadeNow);
+      await sleep(400);
+      ps = await pillState('.saved-tabs .ui-seg');
+      check(`${sizeName}: the pill ends under Pages`, pillAt(ps) && ps.moving === 0, ps);
+      for (const w of sizeName === 'phone' ? [340, 412] : [1200, 1440]) {
+        await send('Emulation.setDeviceMetricsOverride', { width: w, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+        await sleep(450);
+        ps = await pillState('.saved-tabs .ui-seg');
+        check(`${sizeName}: after a resize to ${w} px the pill is still under Pages`, pillAt(ps), ps);
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+      await tab('Words');
+      await sleep(300);
+      await evaluate(`[...document.querySelectorAll('.saved-filter [role="radio"]')].find((r) => r.textContent.startsWith('New')).click(); true`);
+      await sleep(400);
+      ps = await pillState('.saved-filter .ui-seg');
+      check(`${sizeName}: the All / New / Learning / Mastered pill follows its choice`, pillAt(ps) && ps.left > 0, ps);
+      await evaluate(`[...document.querySelectorAll('.saved-filter [role="radio"]')].find((r) => r.textContent.startsWith('All')).click(); true`);
+      await sleep(400);
+
+      // P2: the phone bar's brass marker slides under the current tab.
+      if (sizeName === 'phone') {
+        const markState = () => evaluate(`(() => { const nav = document.querySelector('.app-bottomnav'); const m = nav.querySelector('.app-bottomnav-mark'); const t = nav.querySelector('[aria-current="page"]');
+          const x = new DOMMatrix(getComputedStyle(m).transform).m41; return { x, want: t.offsetLeft + t.offsetWidth * 0.3, w: m.offsetWidth, wantW: t.offsetWidth * 0.4, moving: m.getAnimations().length, op: getComputedStyle(m).opacity }; })()`);
+        let ms = await markState();
+        check('phone: the marker sits over the Saved tab, not moving', Math.abs(ms.x - ms.want) < 1.5 && Math.abs(ms.w - ms.wantW) < 1.5 && ms.moving === 0 && ms.op === '1', ms);
+        await evaluate(`document.querySelector('#nav-book-btn').click(); true`);
+        await sleep(70);
+        ms = await markState();
+        check('phone: the marker slides to Book (mid-slide)', ms.moving > 0 && ms.x > ms.want + 1 && ms.x < ms.want + 400, ms);
+        await sleep(400);
+        ms = await markState();
+        check('phone: the marker ends over Book', Math.abs(ms.x - ms.want) < 1.5 && ms.moving === 0, ms);
+        await send('Emulation.setDeviceMetricsOverride', { width: 340, height: size.height, deviceScaleFactor: 1, mobile: true });
+        await sleep(450);
+        ms = await markState();
+        check('phone: after a resize the marker is still over the current tab', Math.abs(ms.x - ms.want) < 1.5 && Math.abs(ms.w - ms.wantW) < 1.5, ms);
+        await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: true });
+        await sleep(300);
+        await openSaved('phone');
+        ms = await markState();
+        check('phone: back on Saved the marker is over Saved again', Math.abs(ms.x - ms.want) < 1.5, ms);
+      }
+
+      // SV2 under Off: the row fades over 120 ms and does not fold; the segment pill still slides (it explains a change).
+      if (sizeName === 'desktop') {
+        await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await sleep(200);
+        const rowOpacity = `(() => { const r = [...document.querySelectorAll('#saved-screen .saved-item')].find((e) => e.textContent.startsWith('Camel')); return r ? [Math.round(r.getBoundingClientRect().height), +getComputedStyle(r).opacity] : null; })()`;
+        const still = await evaluate(rowOpacity);
+        await evaluate(`document.querySelector('[aria-label="Remove Camel from saved words"]').click(); true`);
+        await sleep(60);
+        const fading = await evaluate(rowOpacity);
+        check('desktop: with motion Off the removed row fades without folding', fading && fading[0] === still[0] && fading[1] < 1, { still, fading });
+        await sleep(400);
+        check('desktop: …and is then gone', (await evaluate(rowOpacity)) === null);
+        await evaluate(`document.querySelector('.saved-undo').click(); true`);
+        await sleep(500);
+        await send('Emulation.setEmulatedMedia', { features: [] });
+        await sleep(200);
+      }
 
       await tab('Pages');
       s = await saved();
