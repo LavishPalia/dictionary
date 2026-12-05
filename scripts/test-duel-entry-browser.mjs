@@ -107,7 +107,7 @@ async function main() {
     // ── Phone ──
     await setSize({ width: 412, height: 915, mobile: true });
     check('phone: Today opens with the Duel card', await today());
-    const bar = await evaluate(`[...document.querySelectorAll('.app-bottomnav > *')].map((el) => ({ id: el.id, w: el.getBoundingClientRect().width }))`);
+    const bar = await evaluate(`[...document.querySelectorAll('.app-bottomnav > a, .app-bottomnav > button')].map((el) => ({ id: el.id, w: el.getBoundingClientRect().width }))`);
     check('phone: five bar items, Play last', bar.length === 5 && bar[4].id === 'nav-play-btn', bar);
     check('phone: every bar item is at least 44 px wide', bar.every((b) => b.w >= 44), bar);
     check('phone: the Duel card comes before the review card', await evaluate(`(() => { const d = document.querySelector('#today-duel'), r = document.querySelector('#today-review'); return Boolean(d && r && (d.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)); })()`));
