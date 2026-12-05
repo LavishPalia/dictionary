@@ -188,14 +188,15 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // T3: moving between places. The state changes that switch the screen are made together inside a View Transition
   // (motion.css: a 160 ms cross-fade; on phones the screen also slides 16 px the way the bottom bar moves, but not at
   // Calm), or at once: under Off, without View Transitions, with a sheet over the page (the sheet is what the reader
-  // sees), or after a Back the browser animated itself. Until the change is made, the screen moved to is pendingSectionRef.
+  // sees), during a guided tour (its dimmed layer covers everything, and its spotlight's glide is the movement), or after
+  // a Back the browser animated itself. Until the change is made, the screen moved to is pendingSectionRef.
   const sectionRef = useRef(section);
   sectionRef.current = section;
   const pendingSectionRef = useRef<Section | null>(null);
   const moveTo = (next: Section, update: () => void, instant = false) => {
     const from = pendingSectionRef.current ?? sectionRef.current;
     const level = motionLevel();
-    if (instant || next === from || level === 'off' || overlaysShown() > 0) { update(); return; }
+    if (instant || next === from || level === 'off' || overlaysShown() > 0 || document.getElementById('tour-layer')) { update(); return; }
     const step = level === 'full' ? navStep(from, next) : 0;
     pendingSectionRef.current = next;
     runTransition('place', () => { pendingSectionRef.current = null; update(); },
