@@ -115,8 +115,9 @@ html[data-light="evening"] .flip-leaf-sheen > i {
 :where([data-motion-tier='lite']) .flip-leaf-sheen, :where([data-motion-tier='lite']) .flip-cast { display: none; }
 
 /* N7: a page's lower outer corner (its turn trigger, .page-corner) lifts about 10 px under a fine pointer, inviting a
-   turn: the page beneath shows in the corner and the curled flap lies over the page with a small shadow. Art only
-   (no pointer events, no box of its own in the layout). 160 ms in, 200 ms out. Motion Off: no lift, only the cursor.
+   turn: the page beneath shows in the corner and the curled flap lies over the page with a small shadow. Art only:
+   placed inside the trigger, it moves nothing and takes no pointer events. 160 ms in, 200 ms out. Motion Off: no
+   lift, only the cursor.
    The shadow is a gradient, not a filter: a filter anywhere on the page costs its text the LCD antialiasing, at rest. */
 .page-corner-lift {
   position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; transform: scale(0);
