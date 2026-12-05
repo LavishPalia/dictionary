@@ -10,6 +10,10 @@ export {
   applyMotionChoice, goLite, haptic, isLite, MOTION_PRE_PAINT, MOTION_SCALE, motionLevel, osReducesMotion, prefersReducedMotion,
   readMotionLevel, subscribeMotion, turnRanSlow, watchTurn, type MotionLevel,
 } from './motion-level';
+export {
+  runTransition, subscribeTransitions, transitionRunning, transitionSettled, useArrivedDuring, viewTransitionsWork,
+  whenTransitionDone, type TransitionKind, type TransitionOptions,
+} from './view-transition';
 
 /**
  * The motion tokens, mirroring the --dur-* and --ease-* custom properties in globals.css. New motion uses these, never

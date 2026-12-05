@@ -158,6 +158,14 @@ function DueCount({ count }: { count: number }) {
 
 export type Section = 'today' | 'book' | 'saved' | 'review' | 'learn';
 
+/** Which way the bottom bar moves from one tab to another (T3): 1 to a tab on the right, -1 to the left, 0 when the bar
+ *  is not shown (desktop) or either place has no tab (Learn). Read from the bar itself, so it follows the tabs' order. */
+export function navStep(from: Section, to: Section): number {
+  const a = document.getElementById(`nav-${from}-btn`), b = document.getElementById(`nav-${to}-btn`);
+  if (!a || !b || !a.offsetParent || !b.offsetParent) return 0;
+  return Math.sign(b.offsetLeft - a.offsetLeft);
+}
+
 export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, onBook, onSaved, onReview, showPlay }: {
   active: Section;
   showPlay: boolean;

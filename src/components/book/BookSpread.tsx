@@ -27,7 +27,7 @@ import { SilkRibbon } from './SilkRibbon';
 import { DogEar } from './DogEar';
 import { Marginalia } from './Marginalia';
 import { soundEngine } from '@/lib/audio';
-import { useMotionLevel, useReducedMotion } from '@/lib/motion';
+import { useMotionLevel, useReducedMotion, whenTransitionDone } from '@/lib/motion';
 import { InkLines } from './InkLines';
 import { BookLightLayer } from './lamp/BookLightLayer';
 import type { LightVersion } from '@/lib/desk';
@@ -135,15 +135,21 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   const turnsAnimate = flipDuration > 0 && !reducedMotion;
   const [flipLayerReady, setFlipLayerReady] = useState(false);
   // The spread can sit inside a hidden Book section (the front page); a leaf warmed there has no layout to warm. So wait
-  // until the container is displayed. (A turn mounts the layer at once, wherever it is.)
+  // until the container is displayed, and any switch of screen bringing it in (T3) is over, so the warm-up's long frame
+  // never falls in the cross-fade. (A turn mounts the layer at once, wherever it is.)
   const containerRef = useRef<HTMLDivElement>(null);
   const [displayed, setDisplayed] = useState(false);
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') { setDisplayed(true); return; }
-    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { setDisplayed(true); io.disconnect(); } });
+    let cancel = () => {};
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      cancel = whenTransitionDone(() => setDisplayed(true), 'place');
+    });
     io.observe(el);
-    return () => io.disconnect();
+    return () => { io.disconnect(); cancel(); };
   }, []);
   useEffect(() => (turnsAnimate && !flipLayerReady && displayed ? whenIdle(() => setFlipLayerReady(true)) : undefined), [turnsAnimate, flipLayerReady, displayed]);
   useEffect(() => { if (isFlipping && turnsAnimate) setFlipLayerReady(true); }, [isFlipping, turnsAnimate]);

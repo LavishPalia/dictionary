@@ -73,12 +73,46 @@
 :where([data-motion='off']) :where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter):active:not(:disabled, [aria-disabled='true']) { transform: none; }
 :where([data-motion='off']) :where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) { box-shadow: 0 3px 0 var(--binding-deep); }
 
-/* Shared-element move from the page into the word sheet (View Transitions; browsers without it just open the sheet). */
+/* View Transitions (src/lib/view-transition.ts runs them, one at a time; <html data-vt> says which). Browsers without
+   them just make the change.
+   The headword glide (W6, data-vt="glide"): the word tapped on the page, on Today, in Saved or History moves into the
+   word sheet's title. The page itself does not cross-fade: the sheet slides in by its own animation. */
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
 ::view-transition-group(word-headword) { animation-duration: 0.32s; animation-timing-function: var(--ease-ink); }
 ::view-transition-old(word-headword),
 ::view-transition-new(word-headword) { height: 100%; object-fit: contain; }
+
+/* Moving between places (T3, data-vt="place"): Today, Book, Saved, Review and Learn cross-fade over 160 ms (× the
+   Page-turn speed). Both pictures fade on the same curve, so what is the same in both keeps its brightness. On phones
+   (data-vt-slide, Full only) the screen also slides 16 px the way the bottom bar moves: the old one out, the new one in.
+   The bar, the header and the offer dock hold still: each is pictured on its own, its old picture hidden and its new one
+   live, so the bar's own marker is the only one that slides. Not under Off (DictionaryApp starts none). */
+:root[data-vt='place']::view-transition-group(root) { animation: none; } /* the page keeps its size: nothing to morph */
+:root[data-vt='place']::view-transition-old(root) { animation: place-out calc(160ms * var(--motion-scale, 1)) var(--ease-out) both; }
+:root[data-vt='place']::view-transition-new(root) { animation: place-in calc(160ms * var(--motion-scale, 1)) var(--ease-out) both; }
+:root[data-vt-slide]::view-transition-old(root) {
+  animation: place-out calc(160ms * var(--motion-scale, 1)) var(--ease-out) both,
+    place-slide-out calc(160ms * var(--motion-scale, 1)) var(--ease-in) both;
+}
+:root[data-vt-slide]::view-transition-new(root) {
+  animation: place-in calc(160ms * var(--motion-scale, 1)) var(--ease-out) both,
+    place-slide-in calc(160ms * var(--motion-scale, 1)) var(--ease-out) both;
+}
+/* The 16 px a sliding picture leaves bare shows the desk, not the browser's white. */
+:root[data-vt-slide]::view-transition { background: var(--desk-edge); }
+:root[data-vt-slide='right']::view-transition-old(root), :root[data-vt-slide='right']::view-transition-new(root) { --place-dx: 16px; }
+:root[data-vt-slide='left']::view-transition-old(root), :root[data-vt-slide='left']::view-transition-new(root) { --place-dx: -16px; }
+@keyframes place-out { to { opacity: 0; } }
+@keyframes place-in { from { opacity: 0; } }
+@keyframes place-slide-out { to { transform: translateX(calc(-1 * var(--place-dx))); } }
+@keyframes place-slide-in { from { transform: translateX(var(--place-dx)); } }
+:root[data-vt='place'] .app-bottomnav { view-transition-name: place-bar; }
+:root[data-vt='place'] .offer-dock { view-transition-name: place-dock; }
+:root[data-vt-slide] .app-header { view-transition-name: place-header; }
+::view-transition-group(place-bar), ::view-transition-group(place-dock), ::view-transition-group(place-header),
+::view-transition-new(place-bar), ::view-transition-new(place-dock), ::view-transition-new(place-header) { animation: none; }
+::view-transition-old(place-bar), ::view-transition-old(place-dock), ::view-transition-old(place-header) { display: none; }
 
 /* The Day/Evening fade (html.light-fading) lives in globals.css, next to the theme tokens it animates. */
 

@@ -19,15 +19,14 @@ import { CoverCinematic } from '@/components/book/CoverCinematic';
 import { BookLamp, useBookLightVersion } from '@/components/book/lamp/BookLamp';
 import { BookLampArt } from '@/components/book/lamp/BookLampArt';
 import { useLampSwitch } from '@/components/desk/useLampSwitch';
-import { AppHeader, BottomNav } from '@/components/shell/AppChrome';
+import { AppHeader, BottomNav, navStep } from '@/components/shell/AppChrome';
 import { useDuelVisible } from '@/components/today/DuelCard';
 import { ReadingMenu } from '@/components/shell/ReadingMenu';
 import { BackupManager, lastBackupLabel, type BackupHandle } from '@/components/shell/BackupManager';
 import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/backup';
 import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
-import { flushSync } from 'react-dom';
-import { applyMotionChoice, MOTION_SCALE, readMotionLevel, useOsReducedMotion, useReducedMotion, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
+import { applyMotionChoice, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
@@ -186,6 +185,22 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const [showWordDrawer, setShowWordDrawer] = useState<boolean>(Boolean(initialEntry));
   // Which screen is showing. The book stays mounted (hidden) under Saved and Review, so its place and state survive.
   const [section, setSection] = useState<Section>(initialSection);
+  // T3: moving between places. The state changes that switch the screen are made together inside a View Transition
+  // (motion.css: a 160 ms cross-fade; on phones the screen also slides 16 px the way the bottom bar moves, but not at
+  // Calm), or at once: under Off, without View Transitions, with a sheet over the page (the sheet is what the reader
+  // sees), or after a Back the browser animated itself. Until the change is made, the screen moved to is pendingSectionRef.
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
+  const pendingSectionRef = useRef<Section | null>(null);
+  const moveTo = (next: Section, update: () => void, instant = false) => {
+    const from = pendingSectionRef.current ?? sectionRef.current;
+    const level = motionLevel();
+    if (instant || next === from || level === 'off' || overlaysShown() > 0) { update(); return; }
+    const step = level === 'full' ? navStep(from, next) : 0;
+    pendingSectionRef.current = next;
+    runTransition('place', () => { pendingSectionRef.current = null; update(); },
+      { marks: step ? { 'data-vt-slide': step > 0 ? 'right' : 'left' } : {} });
+  };
   const showPlay = useDuelVisible();
   // The home screen (Today or Book) that Saved, Review and the study guide return to. The guide opened at /learn
   // sits over Today, as the front page would.
@@ -466,6 +481,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     try {
       const targetLeft = spreadLeftOf(clampedTarget);
       await Promise.all(isMobile ? [fetchPage(clampedTarget)] : [fetchPage(targetLeft), fetchPage(targetLeft + 1)]);
+      window.clearTimeout(slow);
+      // The book is still being moved to (T3): an instant page change goes in with it; a turn waits until it is there.
+      await transitionSettled('place', instantTurns ? 'update' : 'finish');
     } finally {
       window.clearTimeout(slow);
       setLoadingPage(null);
@@ -686,16 +704,20 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
   // Popstate listener for browser Back/Forward buttons
   useEffect(() => {
-    const handlePopState = async () => {
+    const handlePopState = async (e: PopStateEvent) => {
       const shown = window.history.state?.panna;
       const path = window.location.pathname;
       const isSection = shown === 'saved' || shown === 'review' || shown === 'today' || shown === 'learn';
       sectionEntryRef.current = isSection;
       // The front page with no screen recorded is Today; /learn is the study guide.
       const next: Section = isSection ? shown : path === '/' ? 'today' : path === '/learn' ? 'learn' : 'book';
-      setSection(next);
-      if (next === 'learn') setLearnFrom(null);
-      if (next === 'book' || next === 'today') setHomeSection(next);
+      // A Back the browser animated itself (a swipe) has already moved: no second transition.
+      const animated = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true;
+      moveTo(next, () => {
+        setSection(next);
+        if (next === 'learn') setLearnFrom(null);
+        if (next === 'book' || next === 'today') setHomeSection(next);
+      }, animated);
       if (path.startsWith('/page/')) {
         const pNum = parseInt(path.replace('/page/', ''), 10);
         setShowWordDrawer(false);
@@ -773,6 +795,21 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     [bookmarkedPages, dogEaredPages, marginNotes, currentPage],
   );
 
+  // W6: the card's headword glides in from the word the reader tapped (a View Transition, 320 ms; motion.css): on the
+  // page, Today's word, a Saved word or a History row. The name goes on that one element only while the glide starts.
+  // Not under Off; elsewhere, or when another card's title still has the name, the card just opens.
+  const glideFrom = (selector: string, headword: string, test: (el: HTMLElement) => boolean = () => true) =>
+    motionLevel() === 'off' || !viewTransitionsWork() ? null
+      : visibleElement(selector, (el) => el.textContent?.trim() === headword && test(el));
+  // `also`: more state that changes with it (inside the glide, so the source is pictured where it was tapped).
+  const openCard = (entry: DictionaryEntry, source: HTMLElement | null, also?: () => void) => {
+    const open = () => { also?.(); setActiveWordEntry(entry); setShowWordDrawer(true); };
+    const title = document.getElementById('word-sheet-title');
+    const taken = title !== null && getComputedStyle(title).getPropertyValue('view-transition-name') !== 'none';
+    if (source && !taken && motionLevel() !== 'off') runTransition('glide', open, { from: [[source, 'word-headword']] });
+    else open();
+  };
+
   // Entry click handler -> opens Word Detail Drawer & syncs URL
   const handleEntryClick = (headword: string) => {
     setHighlightedWord(headword);
@@ -783,20 +820,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (found) {
       const page = [leftPage, rightPage, singleMobilePage].find(p => p && [...p.column1, ...p.column2].includes(found));
       recordEntry(found, 'book', page?.page_number ?? found.page_number ?? null);
-      const open = () => { setActiveWordEntry(found); setShowWordDrawer(true); };
-      // The tapped headword glides into the sheet's title (View Transitions). Elsewhere the sheet just opens.
-      const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
-      const source = reducedMotion || !doc.startViewTransition ? null : visibleElement('.entry-headword',
-        (el) => el.textContent?.trim() === found.headword && (el.closest('.entry-text') as HTMLElement | null)?.style.cursor === 'pointer');
-      if (source && doc.startViewTransition) {
-        source.style.setProperty('view-transition-name', 'word-headword');
-        doc.startViewTransition(() => {
-          source.style.removeProperty('view-transition-name');
-          flushSync(open);
-        });
-      } else {
-        open();
-      }
+      // The desktop flip layer keeps hidden copies of turned pages: only the entry on screen, and clickable, is the source.
+      openCard(found, glideFrom('.entry-headword', found.headword,
+        (el) => (el.closest('.entry-text') as HTMLElement | null)?.style.cursor === 'pointer'));
       if (typeof window !== 'undefined') {
         const url = `/word/${encodeURIComponent(found.headword)}`;
         if (window.location.pathname !== url) {
@@ -908,14 +934,21 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     const { panna, ...rest } = window.history.state ?? {}; // keep Next.js's own router state
     return rest;
   };
-  const goTo = (target: Section) => {
-    if (target === section) return;
+  const goTo = (target: Section, instant = false) => {
+    if (target === section || target === pendingSectionRef.current) return;
     setShowMenu(false);
-    if (target === 'review') setReviewRound(n => n + 1);
-    window.scrollTo(0, 0);
-    // The study guide returns to where it was opened from; a tour started from the guide passing through other
-    // screens does not count.
-    if (target === 'learn' && !tours.active) setLearnFrom(section);
+    // What shows `target`, made in one go (moveTo: inside the T3 transition); `home` becomes the home screen as well.
+    const show = (home?: Section) => moveTo(target, () => {
+      window.scrollTo(0, 0);
+      if (target === 'review') setReviewRound(n => n + 1);
+      // The study guide returns to where it was opened from; a tour started from the guide passing through other
+      // screens does not count.
+      if (target === 'learn' && !tours.active) setLearnFrom(section);
+      if (home) setHomeSection(home);
+      setSection(target);
+    }, instant);
+    // Back to the screen this one opened over: the popstate handler shows it.
+    const back = () => { window.scrollTo(0, 0); window.history.back(); };
     // The guide opened at its own address (/learn): leaving it takes the address of the screen shown, and spends no
     // Back step on the guide. Saved and Review open over Today, with their own entry, as from the front page.
     if (section === 'learn' && window.location.pathname === '/learn') {
@@ -924,8 +957,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       if (!isHome(target)) {
         window.history.pushState({ panna: target }, '', '/');
         sectionEntryRef.current = true;
-      } else setHomeSection(target);
-      setSection(target);
+        show();
+      } else show(target);
       return;
     }
     if (!isHome(target)) {
@@ -935,12 +968,12 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       } else {
         window.history.replaceState({ ...window.history.state, panna: target }, '', window.location.pathname);
       }
-      setSection(target);
+      show();
       return;
     }
     // Closing Saved or Review back to the screen it opened over: undo its history entry.
     if (!isHome(section) && target === homeSection && sectionEntryRef.current && window.history.state?.panna) {
-      window.history.back(); // the popstate handler shows the home screen
+      back();
       return;
     }
     // Leaving Saved, Review or the guide (with its own entry) for the other home screen: that entry becomes the
@@ -954,8 +987,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         window.history.replaceState(stripSection(), '', `/page/${currentPage}`);
         sectionEntryRef.current = false;
       }
-      setHomeSection(target);
-      setSection(target);
+      show(target);
       return;
     }
     if (!isHome(section)) {
@@ -966,13 +998,12 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       window.history.pushState({ ...stripSection(), panna: 'today' }, '', '/');
       sectionEntryRef.current = true;
     } else if (homeSection === 'today' && section === 'today' && sectionEntryRef.current && window.history.state?.panna === 'today') {
-      window.history.back(); // Today was opened from the book: Back returns to it
+      back(); // Today was opened from the book: Back returns to it
       return;
     } else if (window.location.pathname === '/') {
       window.history.pushState({}, '', `/page/${currentPage}`);
     }
-    setHomeSection(target);
-    setSection(target);
+    show(target);
   };
   // A first visit to the front page (src/lib/first-visit.ts; the head script marked it before first paint, and CSS
   // keeps Today unpainted): show the book at its page 1 instead, in place of "/" (no history entry is added, so Back
@@ -997,11 +1028,15 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   }, []);
   // Leave Saved / Review / Today for the book because the caller is about to turn to a page (which adds its own
   // history entry): no Back step is spent on the screen being left.
-  const showBookForNavigation = () => {
+  // `top`: the book opens at the top of the window (as the tabs do), scrolled with the change itself.
+  const showBookForNavigation = (opts?: { top?: boolean }) => {
     if (window.history.state?.panna) window.history.replaceState(stripSection(), '', window.location.pathname);
     sectionEntryRef.current = false;
-    setHomeSection('book');
-    setSection('book');
+    moveTo('book', () => {
+      if (opts?.top) window.scrollTo(0, 0);
+      setHomeSection('book');
+      setSection('book');
+    });
   };
   // Guided tours and one-time tips (src/components/tour). A tour step sets up its own scene through these.
   const offline = useOffline(meta, initialPages.map(p => p.page_number));
@@ -1175,8 +1210,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // On a fresh open the book is still at the front page's page 1, so it turns to the reader's place, as "Open book" does.
   const openBook = () => {
     if (lastReadPage && lastReadPage !== currentPage) {
-      window.scrollTo(0, 0);
-      showBookForNavigation();
+      showBookForNavigation({ top: true });
       setHighlightedWord('');
       turnToPage(lastReadPage);
     } else goTo('book');
@@ -1326,8 +1360,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     const entry = found ? found.entry : fallback;
     if (!entry) return;
     notALookup(entry);
-    setActiveWordEntry(entry);
-    setShowWordDrawer(true);
+    openCard(entry, glideFrom('#saved-screen .saved-hw:not(.history-hw)', headword)); // the row as shown
   };
   const handleOpenSavedWord = (word: SavedWord) => openWordCard(word.headword, word);
   // A row in History: not a lookup, but once its card opens the row moves to the top. Resolves false when the word
@@ -1335,10 +1368,10 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const openFromHistory = async (word: HistoryWord) => {
     const found = await fetchWord(word.headword);
     if (!found) return false;
-    setHistory(saveHistory(touchWord(loadHistory(), word.normalized, Date.now())));
     notALookup(found.entry);
-    setActiveWordEntry(found.entry);
-    setShowWordDrawer(true);
+    // The row moves to the top with the card's opening, so the glide starts where it was tapped.
+    openCard(found.entry, glideFrom('#saved-screen .history-hw', word.headword),
+      () => setHistory(saveHistory(touchWord(loadHistory(), word.normalized, Date.now()))));
     return true;
   };
   // The ☆ on a History row: the same save as the card's button. A saved word is always a full entry (Review asks
@@ -1379,7 +1412,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (!launch) return;
     window.history.replaceState(window.history.state, '', window.location.pathname);
     if (launch.kind === 'voice') setVoiceReady(true);
-    else if (launch.kind === 'open') goTo(launch.section);
+    else if (launch.kind === 'open') goTo(launch.section, true); // at start-up: no transition
     else if (launch.kind === 'missing') {
       // Offline, at an address the service worker has no copy of. The book's pages may still be saved.
       const page = /^\/page\/(\d+)$/.exec(launch.path);
@@ -1742,7 +1775,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           isSaved={(key) => bookmarkedWords.some(w => w.normalized === key)}
           onStartReview={() => goTo('review')}
           onContinueReading={(page) => { showBookForNavigation(); setHighlightedWord(''); turnToPage(page); }}
-          onOpenWord={(entry) => { recordEntry(entry, 'other'); setActiveWordEntry(entry); setShowWordDrawer(true); }}
+          onOpenWord={(entry) => { recordEntry(entry, 'other'); openCard(entry, glideFrom('#today-word .today-word', entry.headword)); }}
           onToggleSave={handleToggleWordBookmark}
           showWelcome={tours.showWelcome && !firstVisitHint}
           onTakeTour={() => tours.startTour('start')}
