@@ -1456,7 +1456,7 @@ async function main() {
           edges: edges.map((e) => e.getAnimations().map((a) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.easing]; })[0] ?? null), width: j.offsetWidth };
         const row = j ? { copy: j.querySelector('.page-number-btn')?.textContent, live: document.querySelector('#mobile-page .page-number-btn')?.textContent,
           opacity: Number(getComputedStyle(j).opacity), hidden: j.getAttribute('aria-hidden'), taps: getComputedStyle(j).pointerEvents,
-          x: edges.map((e) => Math.round(new DOMMatrix(getComputedStyle(e).transform).m41)) } : null;
+          x: edges.map((e) => Math.round(new DOMMatrix(getComputedStyle(e).transform).m41)), vt: document.documentElement.dataset.vt ?? null } : null;
         const key = JSON.stringify(row);
         if (key !== last) { rows.push({ t: Math.round(performance.now() - t0), ...(row ?? { gone: true }) }); last = key; }
         await new Promise((r) => requestAnimationFrame(r));
@@ -1489,7 +1489,7 @@ async function main() {
         check('N9 phone: each edge crosses the whole page, starting after the one before',
           seen.some((r) => r.x.every((x) => x === -(jump.timing.width + 36))) && moved(0) >= 0 && moved(0) <= moved(1) && moved(1) <= moved(2)
             && seen.slice(0, moved(2)).every((r) => r.opacity === 1), { moved: [0, 1, 2].map(moved), rows: jump.rows });
-        // Five pages or fewer is not a long jump (the desktop riffles from six).
+        // Four pages or fewer is not a long jump (the desktop riffles from five).
         await sleep(400);
         const near = await goToPage(204);
         check('N9 phone: a jump of four pages has no flick', near.rows.every((r) => r.gone) && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '204', near.rows);
@@ -1499,6 +1499,19 @@ async function main() {
         const one = await step;
         check('N9 phone: a one-page turn has no flick (the leaf turns as before)', one.rows.every((r) => r.gone)
           && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '205', one.rows);
+        // A search from Today: the book arrives (T3) open at the page it was left at, and flicks on once it is on screen.
+        await evaluate(`document.querySelector('#nav-today-btn').click(); true`);
+        await sleep(800);
+        await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          set.call(input, 'zebra'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+        await evaluate(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#lookup-panel[data-state="open"] [role="option"]'); i++) await new Promise((r) => setTimeout(r, 100)); return true; })()`);
+        const fromToday = evaluate(jumpWatch(1500));
+        await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Zebra').click(); true`);
+        const far = await fromToday;
+        const shown = far.rows.filter((r) => !r.gone), firstMove = shown.findIndex((r) => r.x.some((x) => x < 0));
+        check('N9 phone: a search from Today moves to the book open at page 205, and its edges flick only once the switch is over',
+          shown.length > 0 && shown.every((r) => r.copy === '205') && shown.some((r) => r.vt === 'place') && firstMove > 0
+            && shown.slice(firstMove).every((r) => r.vt === null) && far.rows.at(-1).gone, far.rows);
       } else {
         check(`N9 phone, ${level}: the long jump only fades (120 ms, no edges)`, seen.length > 0 && seen.every((r) => r.copy === '40' && r.live === '200' && r.x.length === 0)
           && jump.timing?.edges.length === 0 && jump.timing.fade[0] === 120 && jump.timing.fade[1] === 0 && gone, jump);
