@@ -989,22 +989,24 @@ async function main() {
       const d = document.querySelector('#t-deco'), name = (s) => getComputedStyle(d.querySelector(s)).animationName;
       const out = { shake: name('.review-option--wrong'), ring: name('.tour-ring'), voice: name('.voice-ring') }; d.remove(); return out; })()`);
     // A jump to A (from C) riffles: the most ghost leaves and turning leaves seen, and whether the page changed.
-    const riffle = () => evaluate(`(async () => { const from = location.pathname;
-      document.querySelector('[aria-label^="Letter A,"]').click();
+    const riffle = (letter = 'A') => evaluate(`(async () => { const from = location.pathname;
+      document.querySelector('[aria-label^="Letter ${letter},"]').click();
+      let placeholders = 0;
       let ghosts = 0, leaves = 0, casts = 0, ghostSheens = 0, realSheens = 0;
       // The cost of a riffle: how many cast shadows show at once, and sheen layers on ghost leaves (there should be none).
       const cost = () => {
         const layer = document.querySelector('[data-flip-layer]'); if (!layer) return;
         casts = Math.max(casts, [...layer.querySelectorAll('.flip-cast')].filter((c) => getComputedStyle(c).display !== 'none').length);
         for (const leaf of layer.querySelectorAll('.flip-leaf')) {
+          if (leaf.style.display !== 'none' && (leaf.textContent.includes('[Endpapers]') || leaf.textContent.includes('[End of Book]'))) placeholders++;
           const n = leaf.querySelectorAll('.flip-leaf-sheen').length;
-          if (leaf.querySelector('.page-inset--back')) ghostSheens = Math.max(ghostSheens, n); else realSheens = Math.max(realSheens, n);
+          if (leaf.querySelector('[data-face="front"] .page-inset--back') && leaf.querySelector('[data-face="back"] .page-inset--back')) ghostSheens = Math.max(ghostSheens, n); else realSheens = Math.max(realSheens, n);
         }
       };
       for (let i = 0; i < 24; i++) { await new Promise((r) => setTimeout(r, 25)); ghosts = Math.max(ghosts, document.querySelectorAll('.page-inset--back').length);
         leaves = Math.max(leaves, document.querySelectorAll('#book-spread-container [style*="rotateY"]').length); cost(); }
       for (let i = 0; i < 160 && document.querySelector('#book-spread-container [style*="rotateY"]'); i++) { await new Promise((r) => setTimeout(r, 25)); cost(); }
-      return { ghosts, leaves, casts, ghostSheens, realSheens, moved: location.pathname !== from }; })()`);
+      return { placeholders, ghosts, leaves, casts, ghostSheens, realSheens, moved: location.pathname !== from }; })()`);
 
     // Still under the device's reduce-motion setting: a stored Calm shows as Off, and can't be changed.
     await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', motion: 'calm' })); true`);
@@ -1043,6 +1045,8 @@ async function main() {
     check('Full: a long jump riffles with ghost leaves', fullRiffle.ghosts > 0 && fullRiffle.moved, fullRiffle);
     check('Full: a riffle costs one cast shadow at most (the last leaf), and its ghost leaves carry no sheen',
       fullRiffle.casts === 1 && fullRiffle.ghostSheens === 0 && fullRiffle.realSheens >= 2, fullRiffle);
+    check('Full: mid-riffle (backward, then forward) no leaf face shows the endpaper or end-of-book label',
+      fullRiffle.placeholders === 0 && (fwdRiffle => fwdRiffle.placeholders === 0 && fwdRiffle.moved)(await riffle('Z')), fullRiffle);
 
     // Choosing Calm: on <html>, saved, and back before first paint after a reload (with a Slow reader's scale).
     await open(`/page/${CAMEL_PAGE}`, desktop);

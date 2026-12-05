@@ -205,6 +205,7 @@ export function leafFrame(angle: number, forward = angle < 0 /* the right page t
 const LeafFace = React.memo(function LeafFace({ page, isLeftPage, ghost, highlightedWord }: {
   page: BookPage | null; isLeftPage: boolean; ghost: boolean; highlightedWord?: string;
 }) {
+  // ghost is also set for a riffle face with no page: blank paper, never the endpaper label
   return ghost
     ? <GhostPage isLeftPage={isLeftPage} />
     : <PageFace page={page} isLeftPage={isLeftPage} highlightedWord={highlightedWord} />;
@@ -220,6 +221,8 @@ export interface PageFlipLeafProps {
   incomingPage: BookPage | null;
   /** Render ghost (simplified) page instead of real content — for mid-riffle leaves */
   showGhost?: boolean;
+  /** A riffle leaf: a face with no page is blank paper, not the "[Endpapers]" / "[End of Book]" label. */
+  riffle?: boolean;
   direction: 'forward' | 'backward';
   /** True while this leaf turns: it turns from 0 each time this becomes true. False: it waits, hidden (display: none),
    *  keeping the pages of its last turn, so nothing renders when a turn ends. */
@@ -246,6 +249,7 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   outgoingPage,
   incomingPage,
   showGhost = false,
+  riffle = false,
   direction,
   turning = true,
   warmUp = false,
@@ -268,7 +272,7 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const callbacks = useRef({ onComplete, onMidpoint });
   useLayoutEffect(() => { callbacks.current = { onComplete, onMidpoint }; });
   // What the faces show: this turn's pages, kept while the leaf waits.
-  const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, direction, highlightedWord }, turning);
+  const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, riffle, direction, highlightedWord }, turning);
 
   /** Puts the leaf at `angle` without a React render. */
   const draw = (angle: number, forward: boolean, sheen = true, cast = true) => {
@@ -376,14 +380,14 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
       <div ref={leafRef} className="flip-leaf" data-leaf={shown.direction} style={{ left: leafLeft, transformOrigin, zIndex: 20 + zIndexOffset }}>
         {/* ── FRONT FACE: page being turned away ──────────────────────── */}
         <div className="flip-leaf-face" data-face="front">
-          <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+          <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost || (shown.riffle && !shown.outgoingPage)} highlightedWord={shown.highlightedWord} />
           {!shown.showGhost && <div className="flip-leaf-sheen"><i ref={frontSheenRef} /></div>}
           <div ref={frontShadeRef} className="flip-leaf-shade" />
         </div>
 
         {/* ── BACK FACE: page revealed after full flip ─────────────────── */}
         <div className="flip-leaf-face flip-leaf-face--back" data-face="back">
-          <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+          <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost || (shown.riffle && !shown.incomingPage)} highlightedWord={shown.highlightedWord} />
           {!shown.showGhost && <div className="flip-leaf-sheen"><i ref={backSheenRef} /></div>}
           <div ref={backShadeRef} className="flip-leaf-shade" />
         </div>

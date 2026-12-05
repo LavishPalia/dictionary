@@ -534,6 +534,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
                   casts={isLast}
                   // First and last carry real page content; middle ones are ghosts
                   showGhost={!isFirst && !isLast}
+                  riffle
                   outgoingPage={
                     flipDirection === 'forward'
                       ? (isFirst ? rightPage : null)
