@@ -284,9 +284,10 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
       clearTimeout(delayTimer);
       cancelAnimationFrame(raf);
     };
-  // A turn starts when `turning` becomes true, with the direction, duration and delay it has then.
+  // A turn starts when `turning` becomes true, with the direction, duration and delay it has then. (`warmUp` going false,
+  // a riffle starting during the warm-up, hides the leaf at once.)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turning]);
+  }, [turning, warmUp]);
 
   // Forward flip: leaf is the RIGHT page — sits at left=560, pivots at left edge (spine)
   // Backward flip: leaf is the LEFT page — sits at left=0, pivots at right edge (spine)
