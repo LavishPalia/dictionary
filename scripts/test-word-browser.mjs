@@ -22,7 +22,7 @@ const NO_EXAMPLE = rowOf('SELECT headword FROM entries WHERE id NOT IN (SELECT e
 const FAKE_SYNTH = `(() => {
   const s = { spoken: [], current: null, getVoices: () => [{ lang: 'en-IN', name: 'Fake English' }, { lang: 'hi-IN', name: 'Fake Hindi' }], addEventListener() {}, removeEventListener() {},
     cancel() { const u = s.current; s.current = null; if (u) setTimeout(() => u.onerror && u.onerror({ error: 'canceled' }), 0); },
-    speak(u) { s.spoken.push(u.text); s.current = u; } };
+    speak(u) { s.spoken.push(u.text); s.current = u; if (!window.__noStart) setTimeout(() => u.onstart && u.onstart({}), 0); } };
   window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
 })();`;
@@ -109,7 +109,7 @@ async function main() {
         s?.speak.every((b) => b && (!b.disabled || /No (Hindi|English) voice|cannot speak/.test(b.title))), s?.speak);
       // N4: three arcs pulse on the speaker being heard; a second press stops it; the other language takes over.
       const spk = (l) => evaluate(`(() => { const b = document.querySelector('#speak-${l}-btn'); return { arcs: b.querySelectorAll('.spk-arc').length, disabled: b.disabled, label: b.getAttribute('aria-label'),
-        anim: b.querySelector('.spk-arc') ? getComputedStyle(b.querySelector('.spk-arc')).animationName : null, live: Boolean(window.speechSynthesis.current), spoken: window.speechSynthesis.spoken.join('|') }; })()`);
+        anim: b.querySelector('.spk-arc') ? getComputedStyle(b.querySelector('.spk-arc')).animationName : null, live: Boolean(window.speechSynthesis.current), pressed: b.getAttribute('aria-pressed') === 'true', spoken: window.speechSynthesis.spoken.join('|') }; })()`);
       let e = await spk('en');
       check(`${sizeName}: the speakers show no arcs while quiet`, e.arcs === 0 && !e.disabled && e.label === 'English: say the English word aloud', e);
       await evaluate(`document.querySelector('#speak-en-btn').click(); true`);
@@ -117,11 +117,11 @@ async function main() {
       e = await spk('en');
       let h = await spk('hi');
       check(`${sizeName}: while English speaks, its speaker pulses three arcs and stays enabled; the Hindi one is still pressable`,
-        e.arcs === 3 && e.anim === 'spk-pulse' && !e.disabled && e.label === 'English: speaking, press to stop' && h.arcs === 0 && !h.disabled && e.spoken === 'About', { e, h });
+        e.arcs === 3 && e.anim === 'spk-pulse' && !e.disabled && e.pressed && e.label === 'English: say the English word aloud' && h.arcs === 0 && !h.disabled && e.spoken === 'About', { e, h });
       await evaluate(`document.querySelector('#speak-hi-btn').click(); true`);
       await sleep(120);
       e = await spk('en'); h = await spk('hi');
-      check(`${sizeName}: pressing the other speaker hands the arcs over to it`, e.arcs === 0 && h.arcs === 3 && h.live && /^हिंदी: speaking/.test(h.label), { e, h });
+      check(`${sizeName}: pressing the other speaker hands the arcs over to it`, e.arcs === 0 && h.arcs === 3 && h.live && /^हिंदी: say /.test(h.label) && h.pressed, { e, h });
       await evaluate(`document.querySelector('#speak-hi-btn').click(); true`);
       await sleep(120);
       h = await spk('hi');
@@ -132,6 +132,14 @@ async function main() {
       await sleep(60);
       e = await spk('en');
       check(`${sizeName}: the arcs go when the word ends`, e.arcs === 0 && e.label === 'English: say the English word aloud', e);
+      // An utterance that never starts (some phones) does not leave the speaker "speaking".
+      await evaluate(`window.__noStart = true; document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(300);
+      check(`${sizeName}: while waiting for a start it shows speaking`, (await spk('en')).arcs === 3);
+      await sleep(2200);
+      e = await spk('en');
+      check(`${sizeName}: nothing starting within 2 s clears the speaking state`, e.arcs === 0 && !e.pressed, e);
+      await evaluate(`window.__noStart = false; true`);
       if (sizeName === 'desktop') {
         check('desktop: sheet is a full-height side panel on the right', s && s.right === size.width && s.top === 0 && s.height === size.height && s.width <= 460, s);
       } else {

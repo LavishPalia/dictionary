@@ -76,7 +76,7 @@ export function useSpeaking() {
   const [speaking, setSpeaking] = useState<string | null>(null);
   const current = useRef<{ id: string; utterance: SpeechSynthesisUtterance } | null>(null);
 
-  // Some browsers never report the end (iOS Safari when backgrounded), so a generous timer clears the state too.
+  // Some browsers never report the end (iOS Safari when backgrounded), so a timer clears the state too.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
 
@@ -101,8 +101,10 @@ export function useSpeaking() {
     utterance.onerror = done;
     current.current = { id, utterance };
     setSpeaking(id);
-    clearTimer();
-    timer.current = setTimeout(() => { if (current.current?.utterance === utterance) stop(); }, 15000 + text.length * 150);
+    // If nothing starts within 2 s, it won't. Once it starts, a limit with a generous allowance per character.
+    const guard = (ms: number) => { clearTimer(); timer.current = setTimeout(() => { if (current.current?.utterance === utterance) stop(); }, ms); };
+    utterance.onstart = () => { if (current.current?.utterance === utterance) guard(4000 + text.length * 120); };
+    guard(2000);
     try {
       synth.speak(utterance);
     } catch {

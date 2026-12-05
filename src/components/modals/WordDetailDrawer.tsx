@@ -111,7 +111,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
       disabled={!!unavailable[lang]}
       title={unavailable[lang] ?? (speaking === lang ? 'Stop' : `Say the ${what} aloud`)}
       // The name starts with the button's own word (English / हिंदी), as voice control expects.
-      aria-label={`${lang === 'hi' ? 'हिंदी' : 'English'}: ${speaking === lang ? 'speaking, press to stop' : `say the ${what} aloud`}${unavailable[lang] ? ` (${unavailable[lang]})` : ''}`}
+      aria-label={`${lang === 'hi' ? 'हिंदी' : 'English'}: say the ${what} aloud${unavailable[lang] ? ` (${unavailable[lang]})` : ''}`}
       aria-pressed={speaking === lang}
       data-speaking={speaking === lang ? '' : undefined}
     >
