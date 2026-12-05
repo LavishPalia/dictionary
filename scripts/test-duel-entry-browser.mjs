@@ -247,13 +247,13 @@ async function main() {
       capped.reveal?.finished !== undefined && capped.reveal.finished < 1600 && await visible('#duel-hero-btn') && clean(capped.left), { finished: capped.reveal?.finished, left: capped.left });
     puzzleBlocked = false;
     consoleErrors.length = 0; // (the blocked request logs one)
-    // Phone, Calm: the cross-fade only.
+    // Phone, Calm: the tiles still glide (it explains a change); only Off is a plain navigation.
     await today({ panna_settings: { lighting: 'day', motion: 'calm' } });
     await sleep(800);
     const calm = await tapAway('#nav-play-btn', atHome);
     const calmFrames = calm.reveal?.frames ?? [];
-    check('D1 phone, Calm: a cross-fade with no tiles of its own', calm.arrived && calm.reveal?.vt === true && calmFrames.some((f) => has(f, 'place-out old(root)'))
-      && calmFrames.every((f) => !f.anims.some((a) => a.includes('duel-tiles'))) && clean(calm.left), { reveal: calm.reveal && { ...calm.reveal, frames: calmFrames.slice(0, 3) }, left: calm.left });
+    check('D1 phone, Calm: a cross-fade, and the tiles glide by script like Full', calm.arrived && calm.reveal?.vt === true && calmFrames.some((f) => has(f, 'place-out old(root)'))
+      && calmFrames.some((f) => has(f, 'script group(duel-tiles)') && has(f, 'duel-tiles-out old(duel-tiles)')) && clean(calm.left), { reveal: calm.reveal && { ...calm.reveal, frames: calmFrames.slice(0, 3) }, left: calm.left });
     // Phone, Off: a plain navigation, as before.
     await today({ panna_settings: { lighting: 'day', motion: 'off' } });
     await sleep(800);

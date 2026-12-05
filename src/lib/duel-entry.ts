@@ -40,7 +40,7 @@ export function leaveForDuel(event: MouseEvent, tiles: HTMLElement | null): void
   style.id = DUEL_ENTRY_STYLE;
   style.textContent = DUEL_ENTRY_OPT_IN;
   document.head.appendChild(style);
-  const box = level === 'full' ? tiles?.getBoundingClientRect() : undefined;
+  const box = tiles?.getBoundingClientRect();
   if (box) tiles!.style.setProperty('view-transition-name', TILES);
   try {
     sessionStorage.setItem(DUEL_ENTRY_KEY, JSON.stringify({ level, at: Date.now(), tiles: box ? [box.width, box.height] : null }));
@@ -63,7 +63,7 @@ export function leaveForDuel(event: MouseEvent, tiles: HTMLElement | null): void
 
 /**
  * On /play: once the Duel home has drawn its mini board (or after HOLD_MS), lets Today's held picture go (at once if the home shows its load error). The page
- * cross-fades, and at Full the tiles glide onto the board, fading as they land. Nothing happens unless the page arrived
+ * cross-fades, and the tiles glide (Calm keeps it too: it explains a change) onto the board, fading as they land. Nothing happens unless the page arrived
  * through Today's transition. Returns a stop for an unmounting caller.
  */
 export function landDuelEntry(): () => void {
@@ -86,7 +86,7 @@ export function landDuelEntry(): () => void {
     stop();
     if (window.__pannaDuelEntry !== entry || performance.now() - entry.at > TOO_LATE_MS) return;
     const mini = board();
-    if (entry.level === 'full' && entry.tiles && mini) {
+    if (entry.tiles && mini) {
       // The tiles' box, scaled to the board's width and centred on it (the group's transform-origin is its top left).
       const [w, h] = entry.tiles, r = mini.getBoundingClientRect(), s = r.width / w;
       try {
