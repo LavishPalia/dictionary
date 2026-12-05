@@ -324,7 +324,8 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 @keyframes desk-roll-out { to { transform: translateY(-60%); opacity: 0; } }
 @keyframes desk-roll-in { from { transform: translateY(60%); opacity: 0; } }
 
-.desk-goal-tick { position: absolute; right: 10px; bottom: 8px; width: 84px; height: 63px; overflow: visible; pointer-events: none;
+/* In the flow under "Today's page is full", so it never lies over text. */
+.desk-goal-tick { display: block; margin: 6px 4px 0 auto; width: 52px; height: 39px; overflow: visible; pointer-events: none;
   fill: none; stroke: var(--brass-on-paper); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
 .desk-goal-tick path { stroke-dasharray: 1; stroke-dashoffset: 0; }
 .desk-goal-tick[data-phase='pending'] { visibility: hidden; }
@@ -336,7 +337,7 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 
 /* Phone: the fifth stroke strikes through the four, a pencil line across the last group of the tally. */
 .desk-goal-tally { position: relative; }
-.desk-goal-tally--struck::after { content: ''; position: absolute; right: -2px; bottom: 9px; width: 31px; height: 3px; border-radius: 2px;
+.desk-goal-tally--struck::after { content: ''; position: absolute; right: -2px; bottom: 9px; width: var(--strike-w, 31px); height: 3px; border-radius: 2px;
   background: var(--pencil-blue); transform: rotate(-32deg); transform-origin: left center; }
 .desk-goal-tally[data-phase='pending']::after { visibility: hidden; }
 :where(html:not([data-motion='off'])) .desk-goal-tally[data-phase='play']::after { animation: desk-strike calc(260ms * var(--motion-scale, 1)) var(--ease-ink) var(--tick-delay, 0ms) backwards; }

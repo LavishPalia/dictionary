@@ -593,6 +593,7 @@ await run('Desk ink', async (t: any) => {
   const stored = async () => evaluate(`JSON.parse(localStorage.getItem('panna_desk') || '{}')`);
   const anims = (sel: string) => evaluate(`document.querySelector(${JSON.stringify(sel)})?.getAnimations().length ?? -1`);
   const buzz = () => evaluate(`window.__buzz`);
+  const shot = async (file: string) => { const { data } = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(file, Buffer.from(data, 'base64')); };
   // A vibration spy that is in place before the page starts.
   const spy = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__buzz = []; try { Object.defineProperty(navigator, 'vibrate', { value: (ms) => { window.__buzz.push(ms); return true; }, configurable: true }); } catch {}` })).identifier;
   const base = (extra: Record<string, unknown> = {}) => ({ ...RETURNING, panna_settings: { speed: 'realistic', sounds: true, lighting: 'day', ...extra }, panna_saved_words: saved });
@@ -638,6 +639,55 @@ await run('Desk ink', async (t: any) => {
   check('N2: the same day, a new goal reached, is drawn once more', await anims('.desk-goal-tick path') === 1);
   check('N2: the new word is inked and the tick waits for it', await anims('li[data-key="zeal"]') === 1 && await evaluate(`parseFloat(document.querySelector('.desk-goal-tick').style.getPropertyValue('--tick-delay')) > 900`),
     await evaluate(`document.querySelector('.desk-goal-tick').style.getPropertyValue('--tick-delay')`));
+
+  // Two new words: each takes 500 ms and the next starts 120 ms after it ends.
+  await open('/', { ...base(), panna_desk: desk({ ink: { date, words: [], count: 0 } }) });
+  await waitFor(`document.querySelector('li[data-key="rigour"]')?.getAnimations().length === 1`, 3000);
+  const gap = await evaluate(`(() => { const d = (k) => document.querySelector('li[data-key="' + k + '"]').getAnimations()[0].effect.getTiming(); return d('rigour').delay - d('abandon').delay; })()`);
+  check('N1: the second new word starts 120 ms after the first one ends', gap === 620, gap);
+  // The tick's easing is the ink curve.
+  await open('/', reached);
+  await waitFor(`document.querySelector('.desk-goal-tick')?.dataset.phase === 'play'`, 3000);
+  const ease = await evaluate(`(() => { const p = getComputedStyle(document.querySelector('.desk-goal-tick path')).animationTimingFunction; const ink = getComputedStyle(document.documentElement).getPropertyValue('--ease-ink').trim(); return { p, ink }; })()`);
+  check('N2: the tick is drawn with the ink easing', JSON.stringify(ease.p.match(/[\d.]+/g)?.map(Number)) === JSON.stringify(ease.ink.match(/[\d.]+/g)?.map(Number)), ease);
+  // The tick never lies over text, in Day and in Evening.
+  await sleep(1600);
+  for (const lighting of ['day', 'evening']) {
+    await open('/', { ...reached, panna_settings: { ...reached.panna_settings, lighting } });
+    await waitFor(`Boolean(document.querySelector('.desk-goal-tick'))`);
+    await sleep(1500);
+    const hit = await evaluate(`(() => {
+      const tick = document.querySelector('.desk-goal-tick').getBoundingClientRect(), nb = document.querySelector('#desk-notebook');
+      const w = document.createTreeWalker(nb, NodeFilter.SHOW_TEXT); const hits = []; let n;
+      while ((n = w.nextNode())) { if (!n.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(n);
+        for (const b of r.getClientRects()) if (b.width > 0 && b.left < tick.right && b.right > tick.left && b.top < tick.bottom && b.bottom > tick.top) hits.push(n.textContent.trim()); }
+      return { hits, tick: [tick.left, tick.top, tick.width, tick.height] }; })()`);
+    check(`N2: the tick sits clear of the notebook's text (${lighting})`, hit.hits.length === 0, hit);
+    await shot(`scratch/desk-tick-${lighting}.png`);
+  }
+  // The fullest notebook (four words, "+ more", the message and the tick) still fits inside the desk scene.
+  const six = ['Abandon', 'Rigour', 'Zeal', 'Candour', 'Fervour', 'Grace'].map((w, i) => word(w, stamp(0, i + 1)));
+  await open('/', { ...base({ dailyGoal: 5 }), panna_saved_words: six, panna_desk: desk({ ink: { date, words: six.map((w) => w.normalized), count: 6 }, ticks: { date, goals: [5] } }) });
+  await waitFor(`Boolean(document.querySelector('.desk-goal-tick'))`);
+  const fit = await evaluate(`(() => { const n = document.querySelector('#desk-notebook').getBoundingClientRect(), s = document.querySelector('#desk-scene').getBoundingClientRect(); return { nb: n.bottom, scene: s.bottom }; })()`);
+  check('the fullest notebook fits inside the desk scene', fit.nb <= fit.scene, fit);
+  // Blocked storage: the end states are shown, nothing is played, nothing buzzes.
+  const block = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('panna_desk')) throw new Error('blocked'); return set.call(this, k, v); }; })()` })).identifier;
+  await open('/', { ...base({ dailyGoal: 2 }) });
+  await waitFor(`Boolean(document.querySelector('.desk-goal-tick'))`);
+  await sleep(2000);
+  check('blocked storage: words and tick are shown without being played, and nothing buzzes', await anims('li[data-key="rigour"]') === 0 && await anims('.desk-goal-tick path') === 0
+    && await evaluate(`document.querySelector('.desk-goal-tick').dataset.phase`) === 'static' && (await buzz()).length === 0, await buzz());
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: block });
+  // Behind the first visit's Book (Today is hidden, as html[data-first-visit] does) nothing is used up; when it lifts, it plays.
+  const hide = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__hold = true; new MutationObserver(() => { const el = document.querySelector('#today-screen'); if (el && window.__hold) el.style.setProperty('visibility', 'hidden', 'important'); }).observe(document, { childList: true, subtree: true });` })).identifier;
+  await open('/', { ...reached, panna_desk: desk() });
+  await sleep(2500);
+  const behind = await evaluate(`({ vis: getComputedStyle(document.querySelector('#today-screen')).visibility, d: JSON.parse(localStorage.getItem('panna_desk') || '{}') })`);
+  check('hidden behind the first visit: no ink or tick is drawn or remembered, no buzz', behind.vis === 'hidden' && !behind.d.ticks && !behind.d.ink && (await buzz()).length === 0, behind);
+  await evaluate(`window.__hold = false; document.querySelector('#today-screen').style.removeProperty('visibility'); document.documentElement.setAttribute('data-first-visit-lifted', '1'); true`);
+  check('when the Book is closed the tick is drawn then', await waitFor(`document.querySelector('.desk-goal-tick')?.dataset.phase === 'play'`, 3000) && await waitFor(`window.__buzz.length === 1`, 3000));
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hide });
 
   // Calm: the tick fades in. Off: everything is shown at once, no vibration.
   await open('/', { ...reached, panna_settings: { ...reached.panna_settings, motion: 'calm' } });

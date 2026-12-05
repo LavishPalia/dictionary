@@ -55,14 +55,23 @@ export function parseDesk(raw: unknown): DeskState {
   return out;
 }
 
+// What could not be saved, kept for this visit, for when storage can't hold it (blocked, full): the desk still remembers within a visit.
+let session: DeskState = {};
+
 export function readDesk(): DeskState {
-  try { return parseDesk(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return {}; }
+  try { return { ...parseDesk(JSON.parse(localStorage.getItem(KEY) ?? 'null')), ...session }; } catch { return { ...session }; }
 }
 
 export function writeDesk(patch: Partial<DeskState>): DeskState {
   const next = parseDesk({ ...readDesk(), ...patch });
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { session = { ...session, ...patch }; }
   return next;
+}
+
+/** Whether the desk can remember across visits. When it can't, one-time moments are shown as their end state instead
+ *  of being played on every load. */
+export function deskCanRemember(): boolean {
+  try { localStorage.setItem(`${KEY}:probe`, '1'); localStorage.removeItem(`${KEY}:probe`); return true; } catch { return false; }
 }
 
 /** Scene units from a stored aim, and back (clamped to the scene's usable area). */

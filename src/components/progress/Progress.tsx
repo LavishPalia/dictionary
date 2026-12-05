@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { readDesk, writeDesk } from '@/lib/desk';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { deskCanRemember, readDesk, writeDesk } from '@/lib/desk';
 import { EASE, liveExitMs, motionLevel } from '@/lib/motion';
 import { localDate } from '@/lib/review';
+import { useSeen } from '@/lib/useSeen';
 import type { CalendarDay, Progress } from '@/lib/progress';
 
 const SEGMENTS = [
@@ -33,39 +34,34 @@ export function ProgressBar({ progress, surface = 'paper', id }: { progress: Pro
   );
 }
 
-/** Today's square fills with green ink from the bottom (N6), the first time it is seen after the day's first review. */
+/** Today's square fills with green ink from the bottom (N6), the first time it is seen after the day's first review.
+ *  'pending': blank from the first paint until it is seen; 'inking': the fill grows. */
 function useSquareInk(on: boolean) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [inking, setInking] = useState(false);
-  useEffect(() => {
-    const square = ref.current;
-    const date = localDate(Date.now());
-    if (!on || !square || readDesk().square === date) return;
-    let done = false;
-    const play = () => {
-      if (done) return;
-      done = true;
-      writeDesk({ square: date });
-      if (motionLevel() === 'off') return;
-      setInking(true);
-    };
-    // Only once it is on screen: Your progress sits below the fold on a phone.
-    if (typeof IntersectionObserver === 'undefined') { play(); return; }
-    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { io.disconnect(); play(); } }, { threshold: 0.6 });
-    io.observe(square);
-    return () => io.disconnect();
+  const [phase, setPhase] = useState<'idle' | 'pending' | 'inking'>('idle');
+  const seen = useSeen(ref, 0.6);
+  useLayoutEffect(() => {
+    if (!on) { setPhase('idle'); return; }
+    // Storage that can't remember would replay this on every visit: show the square filled instead.
+    if (readDesk().square === localDate(Date.now()) || !deskCanRemember()) return;
+    setPhase((p) => (p === 'idle' ? 'pending' : p));
   }, [on]);
+  useLayoutEffect(() => {
+    if (phase !== 'pending' || !seen) return;
+    writeDesk({ square: localDate(Date.now()) });
+    setPhase(motionLevel() === 'off' ? 'idle' : 'inking');
+  }, [phase, seen]);
   // The fill is a child that exists only while it grows; the square's own colour waits for it.
   useEffect(() => {
-    if (!inking) return;
+    if (phase !== 'inking') return;
     const fill = ref.current?.querySelector('.calendar-fill');
-    if (!fill) { setInking(false); return; }
+    if (!fill) { setPhase('idle'); return; }
     const a = fill.animate([{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: liveExitMs(400), easing: EASE.out, fill: 'both' });
-    const end = () => setInking(false);
+    const end = () => setPhase('idle');
     a.onfinish = end; a.oncancel = end;
-    return () => a.cancel();
-  }, [inking]);
-  return { ref, inking };
+    return () => { a.onfinish = a.oncancel = null; a.cancel(); };
+  }, [phase]);
+  return { ref, phase };
 }
 
 /** The last 30 days, one mark per day, filled on days with a review; today is outlined. `inkToday`: on Today, today's
@@ -80,9 +76,9 @@ export function ReviewCalendar({ days, id, inkToday = false }: { days: CalendarD
       <div className="calendar-days" role="img" aria-label={`Reviewed on ${count} of the last ${days.length} days${days[days.length - 1]?.reviewed ? ', including today' : ''}`}>
         {days.map((d) => (
           <span key={d.date} ref={d === last ? square.ref : undefined}
-            className={`calendar-day${d.reviewed ? ' calendar-day--on' : ''}${d.today ? ' calendar-day--today' : ''}${d === last && square.inking ? ' calendar-day--inking' : ''}`}
+            className={`calendar-day${d.reviewed ? ' calendar-day--on' : ''}${d.today ? ' calendar-day--today' : ''}${d === last && square.phase !== 'idle' ? ' calendar-day--inking' : ''}`}
             title={`${fmt(d.date)}${d.reviewed ? ': reviewed' : ''}`}>
-            {d === last && square.inking && <i className="calendar-fill" />}
+            {d === last && square.phase === 'inking' && <i className="calendar-fill" />}
           </span>
         ))}
       </div>

@@ -2,6 +2,7 @@
 
 import { useRef, type CSSProperties } from 'react';
 import type { TodayWord } from '@/lib/today-words';
+import { useSeen } from '@/lib/useSeen';
 import { GoalEditor } from './GoalEditor';
 import { NOTEBOOK_SHOWN as SHOWN, useGoalTick, useNotebookInk } from './useDeskInk';
 
@@ -23,11 +24,13 @@ export function GoalNotebook({ words, goal, editing, onEdit, onClose, onSave }: 
   const n = words.length;
   const more = Math.max(0, n - SHOWN);
   const list = useRef<HTMLUListElement>(null);
-  const { roll, endMs } = useNotebookInk(list, words, editing);
-  const tick = useGoalTick(n >= goal, goal, () => endMs.current + 220);
+  const section = useRef<HTMLElement>(null);
+  const seen = useSeen(section);
+  const { roll, endMs } = useNotebookInk(list, words, editing, seen);
+  const tick = useGoalTick(n >= goal, goal, () => endMs.current + 220, seen);
 
   return (
-    <section className={`desk-notebook${editing ? ' desk-notebook--editing' : ''}`} id="desk-notebook" aria-labelledby="desk-notebook-title">
+    <section ref={section} className={`desk-notebook${editing ? ' desk-notebook--editing' : ''}`} id="desk-notebook" aria-labelledby="desk-notebook-title">
       <h2 className="ui-visually-hidden" id="desk-notebook-title">Today’s words</h2>
       {editing ? (
         <GoalEditor id="desk-goal-editor" goal={goal} onCancel={() => close()} onSave={(g) => close(() => onSave(g))} />
