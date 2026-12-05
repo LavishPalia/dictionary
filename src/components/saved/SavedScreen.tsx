@@ -345,7 +345,7 @@ export function SavedScreen(props: SavedScreenProps) {
       )}
 
       {tab === 'words' && swap(`words-${filter}`, <>
-      {tab === 'words' && searching && (
+        {tab === 'words' && searching && (
           <>
             {hits.length ? (
               <div className="ui-list saved-list" id="saved-search-results">{hits.map((h) => wordRow(h.word, h.mark))}</div>
@@ -365,7 +365,7 @@ export function SavedScreen(props: SavedScreenProps) {
             )}
           </>
         )}
-  
+
         {tab === 'words' && !searching && (
           groups.length === 0 ? (
             words.length > 0 ? (
