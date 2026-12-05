@@ -22,9 +22,10 @@ const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core',
 // A stand-in for speechSynthesis, so the speaker tests do not need a voice on the machine. Like Chrome, stopping
 // an utterance reports an error for it a moment later.
 const FAKE_SYNTH = `(() => {
-  const s = { spoken: [], current: null, getVoices: () => [], addEventListener() {}, removeEventListener() {},
+  const s = { spoken: [], current: null, getVoices: () => [{ lang: 'en-IN', name: 'Fake English' }, { lang: 'hi-IN', name: 'Fake Hindi' }], addEventListener() {}, removeEventListener() {},
     cancel() { const u = s.current; s.current = null; if (u) setTimeout(() => u.onerror && u.onerror({ error: 'canceled' }), 0); },
     speak(u) { s.spoken.push(u.text); s.current = u; } };
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
 })();`;
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';

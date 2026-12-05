@@ -76,7 +76,12 @@ export function useSpeaking() {
   const [speaking, setSpeaking] = useState<string | null>(null);
   const current = useRef<{ id: string; utterance: SpeechSynthesisUtterance } | null>(null);
 
+  // Some browsers never report the end (iOS Safari when backgrounded), so a generous timer clears the state too.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
+
   const stop = useCallback(() => {
+    clearTimer();
     current.current = null;
     setSpeaking(null);
     if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
@@ -91,16 +96,33 @@ export function useSpeaking() {
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? fallbackLang;
     utterance.rate = 0.9;
-    const done = () => { if (current.current?.utterance === utterance) { current.current = null; setSpeaking(null); } };
+    const done = () => { if (current.current?.utterance === utterance) { clearTimer(); current.current = null; setSpeaking(null); } };
     utterance.onend = done;
     utterance.onerror = done;
     current.current = { id, utterance };
     setSpeaking(id);
-    synth.speak(utterance);
+    clearTimer();
+    timer.current = setTimeout(() => { if (current.current?.utterance === utterance) stop(); }, 15000 + text.length * 150);
+    try {
+      synth.speak(utterance);
+    } catch {
+      done();
+    }
   }, [stop]);
 
-  // Leaving the screen ends the audio.
-  useEffect(() => () => { if (current.current) window.speechSynthesis?.cancel(); }, []);
+  // Leaving the screen, or the page going to the background, ends the audio.
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden' && current.current) stop(); };
+    const onPageHide = () => { if (current.current) stop(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      clearTimer();
+      if (current.current) window.speechSynthesis?.cancel();
+    };
+  }, [stop]);
 
   return { speaking, say, stop };
 }

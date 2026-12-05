@@ -334,9 +334,10 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
                   {entry.pronunciation_deva && <span className="ui-pron" lang="hi">{entry.pronunciation_deva}</span>}
                   {pos.label && <span className="ui-pos">{pos.label}</span>}
                   <IconButton surface="paper" aria-label={speaking === 'review' ? `Speaking ${entry.headword}, press to stop` : `Say ${entry.headword} aloud`}
+                    aria-pressed={speaking === 'review'}
                     data-speaking={speaking === 'review' ? '' : undefined}
                     onClick={() => say('review', entry.headword, speech.voices.en, 'en-IN')}
-                    disabled={!!speechUnavailableReason(speech, 'en') } title={speechUnavailableReason(speech, 'en') ?? undefined}>
+                    disabled={!!speechUnavailableReason(speech, 'en')} title={speechUnavailableReason(speech, 'en') ?? undefined}>
                     <SpeakerIcon speaking={speaking === 'review'} />
                   </IconButton>
                 </div>

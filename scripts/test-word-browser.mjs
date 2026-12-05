@@ -20,9 +20,10 @@ const NO_EXAMPLE = rowOf('SELECT headword FROM entries WHERE id NOT IN (SELECT e
 // A stand-in for speechSynthesis, so the speaker tests do not need a voice on the machine. Like Chrome, stopping
 // an utterance reports an error for it a moment later.
 const FAKE_SYNTH = `(() => {
-  const s = { spoken: [], current: null, getVoices: () => [], addEventListener() {}, removeEventListener() {},
+  const s = { spoken: [], current: null, getVoices: () => [{ lang: 'en-IN', name: 'Fake English' }, { lang: 'hi-IN', name: 'Fake Hindi' }], addEventListener() {}, removeEventListener() {},
     cancel() { const u = s.current; s.current = null; if (u) setTimeout(() => u.onerror && u.onerror({ error: 'canceled' }), 0); },
     speak(u) { s.spoken.push(u.text); s.current = u; } };
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
 })();`;
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -146,6 +147,16 @@ async function main() {
       await sleep(200);
       check(`${sizeName}: Save word toggles back`, await evaluate(`document.querySelector('#save-word-btn').getAttribute('aria-pressed') === 'false'`));
 
+      // Closing the sheet mid-speech ends the audio and leaves nothing marked as speaking.
+      await evaluate(`document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(100);
+      check(`${sizeName}: English is speaking before the sheet closes`, await evaluate(`Boolean(window.speechSynthesis.current)`));
+      await key('Escape');
+      await sleep(400);
+      check(`${sizeName}: closing the sheet mid-speech stops the audio`, await evaluate(`!window.speechSynthesis.current`));
+      await open('/word/About', size);
+      await sleep(600);
+      check(`${sizeName}: reopening the sheet shows quiet speakers`, await evaluate(`(() => { const b = document.querySelector('#speak-en-btn'); return Boolean(b) && b.getAttribute('aria-pressed') === 'false' && !b.querySelector('.spk-arc'); })()`));
       await key('Escape');
       await sleep(400);
       check(`${sizeName}: Escape closes the sheet and the URL returns to the page`,
