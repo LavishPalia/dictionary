@@ -3,6 +3,9 @@
 /**
  * PageFlipLeaf — A single animated page-turning leaf using CSS 3D perspective.
  *
+ * It moves outside React, as the phone's turn does (PhoneLeafTurn): a rAF loop writes the leaf's transform and its
+ * shades' opacity through refs (draw → leafFrame), and the faces render once per turn, when their pages change.
+ *
  * Geometry:
  *   Forward flip (right page → left):
  *     Leaf sits at left=560px, pivots at its LEFT edge (the spine).
@@ -17,13 +20,14 @@
  * Parent container must set: perspective + transform-style: preserve-3d.
  */
 
-import React, { useEffect, useRef, useState, CSSProperties } from 'react';
+import React, { useLayoutEffect, useRef, CSSProperties } from 'react';
 import { BookPage } from '@/lib/types';
 import { GuideWords } from './GuideWords';
 import { PageColumn } from './PageColumn';
 import { PronunciationFooter } from './PronunciationFooter';
 import { BookLightLayer } from './lamp/BookLightLayer';
 import type { LightVersion } from '@/lib/desk';
+import { useLastOpen } from '@/lib/motion';
 
 const PAGE_W = 560;
 const PAGE_H = 640;
@@ -157,6 +161,25 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+/**
+ * The leaf at one angle (rotateY, degrees: 0 lies flat where it starts, ±180 lies turned over): everything that moves
+ * with the turn, as transforms and opacities only. `draw` writes it to the DOM each frame; a new layer that moves with
+ * the leaf (a cast shadow, a sheen) gets its value here and a ref there.
+ */
+export function leafFrame(angle: number) {
+  const lift = Math.abs(Math.sin((angle * Math.PI) / 180)); // 0 flat, 1 standing up from the spine
+  return { leaf: `rotateY(${angle}deg)`, shade: String(lift) };
+}
+
+/** One face's paper and ink. Memoised: it renders when its page changes (once per turn), never per frame. */
+const LeafFace = React.memo(function LeafFace({ page, isLeftPage, ghost, highlightedWord }: {
+  page: BookPage | null; isLeftPage: boolean; ghost: boolean; highlightedWord?: string;
+}) {
+  return ghost
+    ? <GhostPage isLeftPage={isLeftPage} />
+    : <PageFace page={page} isLeftPage={isLeftPage} highlightedWord={highlightedWord} />;
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  PageFlipLeaf — the animated page leaf
 // ─────────────────────────────────────────────────────────────────────────────
@@ -168,6 +191,12 @@ export interface PageFlipLeafProps {
   /** Render ghost (simplified) page instead of real content — for mid-riffle leaves */
   showGhost?: boolean;
   direction: 'forward' | 'backward';
+  /** True while this leaf turns: it turns from 0 each time this becomes true. False: it waits, hidden (display: none),
+   *  keeping the pages of its last turn, so nothing renders when a turn ends. */
+  turning?: boolean;
+  /** Mounted while no turn runs (BookSpread mounts its leaf in idle time after first paint): drawn for two frames at
+   *  rest, beneath the pages, then hidden, so the browser builds the 3D layers now and the first real turn is warm. */
+  warmUp?: boolean;
   /** Duration of this individual leaf animation in ms */
   duration: number;
   /** Stagger delay before animation starts in ms */
@@ -186,6 +215,8 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   incomingPage,
   showGhost = false,
   direction,
+  turning = true,
+  warmUp = false,
   duration,
   startDelay = 0,
   highlightedWord,
@@ -193,64 +224,73 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   onComplete,
   onMidpoint,
 }) => {
-  const [rotation, setRotation] = useState(0);
-  const [shadowOpacity, setShadowOpacity] = useState(0);
-  const rafRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number | null>(null);
-  const midpointFiredRef = useRef(false);
-  const completedRef = useRef(false);
+  const leafRef = useRef<HTMLDivElement>(null);
+  const frontShadeRef = useRef<HTMLDivElement>(null);
+  const backShadeRef = useRef<HTMLDivElement>(null);
+  // The latest callbacks (the parent passes new ones each render); the loop calls whichever is current.
+  const callbacks = useRef({ onComplete, onMidpoint });
+  useLayoutEffect(() => { callbacks.current = { onComplete, onMidpoint }; });
+  // What the faces show: this turn's pages, kept while the leaf waits.
+  const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, direction, highlightedWord }, turning);
 
-  const isForward = direction === 'forward';
-  const targetAngle = isForward ? -180 : 180;
+  /** Puts the leaf at `angle` without a React render. */
+  const draw = (angle: number) => {
+    const f = leafFrame(angle);
+    if (leafRef.current) leafRef.current.style.transform = f.leaf;
+    if (frontShadeRef.current) frontShadeRef.current.style.opacity = f.shade;
+    if (backShadeRef.current) backShadeRef.current.style.opacity = f.shade;
+  };
+  /** Flat and hidden. The inline transform goes too, so only a turning leaf carries one. */
+  const rest = (hide: boolean) => {
+    const leaf = leafRef.current;
+    if (!leaf) return;
+    leaf.style.transform = '';
+    if (frontShadeRef.current) frontShadeRef.current.style.opacity = '';
+    if (backShadeRef.current) backShadeRef.current.style.opacity = '';
+    leaf.style.display = hide ? 'none' : '';
+  };
 
-  useEffect(() => {
-    let delayTimer: ReturnType<typeof setTimeout>;
-
-    const runAnimation = () => {
-      const tick = (now: number) => {
-        if (!startTimeRef.current) startTimeRef.current = now;
-        const elapsed = now - startTimeRef.current;
-        const raw = Math.min(1, elapsed / duration);
-        const p = easeInOutCubic(raw);
-
-        setRotation(p * targetAngle);
-        setShadowOpacity(Math.sin(p * Math.PI) * 0.5);
-
-        // Sound / midpoint callback
-        if (raw >= 0.44 && !midpointFiredRef.current) {
-          midpointFiredRef.current = true;
-          onMidpoint?.();
-        }
-
-        if (raw < 1) {
-          rafRef.current = requestAnimationFrame(tick);
-        } else {
-          setRotation(targetAngle);
-          setShadowOpacity(0);
-          if (!completedRef.current) {
-            completedRef.current = true;
-            onComplete?.();
-          }
-        }
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    if (startDelay > 0) {
-      delayTimer = setTimeout(runAnimation, startDelay);
-    } else {
-      runAnimation();
+  const drawnRef = useRef(false); // shown at least once (warmed up, or turned)
+  useLayoutEffect(() => {
+    if (!turning) {
+      if (!warmUp || drawnRef.current) { rest(true); return; }
+      rest(false);
+      let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => { drawnRef.current = true; rest(true); }); });
+      return () => cancelAnimationFrame(raf);
     }
-
+    drawnRef.current = true;
+    if (leafRef.current) leafRef.current.style.display = '';
+    draw(0);
+    const targetAngle = direction === 'forward' ? -180 : 180;
+    let raf = 0;
+    let start = 0;
+    let midpointFired = false;
+    const tick = (now: number) => {
+      if (!start) start = now;
+      const raw = Math.min(1, (now - start) / duration);
+      draw(easeInOutCubic(raw) * targetAngle);
+      // Sound / midpoint callback
+      if (raw >= 0.44 && !midpointFired) {
+        midpointFired = true;
+        callbacks.current.onMidpoint?.();
+      }
+      if (raw < 1) raf = requestAnimationFrame(tick);
+      else callbacks.current.onComplete?.();
+    };
+    const begin = () => { raf = requestAnimationFrame(tick); };
+    const delayTimer = startDelay > 0 ? setTimeout(begin, startDelay) : undefined;
+    if (!delayTimer) begin();
     return () => {
       clearTimeout(delayTimer);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      cancelAnimationFrame(raf);
     };
+  // A turn starts when `turning` becomes true, with the direction, duration and delay it has then.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run once on mount only
+  }, [turning]);
 
   // Forward flip: leaf is the RIGHT page — sits at left=560, pivots at left edge (spine)
   // Backward flip: leaf is the LEFT page — sits at left=0, pivots at right edge (spine)
+  const isForward = shown.direction === 'forward';
   const leafLeft = isForward ? PAGE_W : 0;
   const transformOrigin = isForward ? 'left center' : 'right center';
 
@@ -258,75 +298,19 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const frontIsLeft = !isForward; // forward→front is right page; backward→front is left page
   const backIsLeft = isForward;   // forward→back becomes left page; backward→back becomes right page
 
-  // Spine-side inner shadow grows when page is mid-air
-  const spineShadow = isForward
-    ? `inset 8px 0 28px rgba(40,20,5,${shadowOpacity * 0.7})`
-    : `inset -8px 0 28px rgba(40,20,5,${shadowOpacity * 0.7})`;
-
+  // Each face darkens as the leaf tilts through space (its shade's opacity, from leafFrame).
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: leafLeft,
-        width: PAGE_W,
-        height: PAGE_H,
-        transformOrigin,
-        transform: `rotateY(${rotation}deg)`,
-        transformStyle: 'preserve-3d',
-        zIndex: 20 + zIndexOffset,
-        willChange: 'transform',
-        pointerEvents: 'none',
-      }}
-    >
+    <div ref={leafRef} className="flip-leaf" data-leaf={shown.direction} style={{ left: leafLeft, transformOrigin, zIndex: 20 + zIndexOffset }}>
       {/* ── FRONT FACE: page being turned away ──────────────────────── */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          backfaceVisibility: 'hidden',
-          WebkitBackfaceVisibility: 'hidden',
-          boxShadow: spineShadow,
-        }}
-      >
-        {showGhost
-          ? <GhostPage isLeftPage={frontIsLeft} />
-          : <PageFace page={outgoingPage} isLeftPage={frontIsLeft} highlightedWord={highlightedWord} />
-        }
-        {/* Atmospheric darkening overlay as page tilts through space */}
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: `rgba(15,8,0,${shadowOpacity * 0.18})`,
-            pointerEvents: 'none',
-          }}
-        />
+      <div className="flip-leaf-face" data-face="front">
+        <LeafFace page={shown.outgoingPage} isLeftPage={frontIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+        <div ref={frontShadeRef} className="flip-leaf-shade" />
       </div>
 
       {/* ── BACK FACE: page revealed after full flip ─────────────────── */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          transform: 'rotateY(180deg)',
-          backfaceVisibility: 'hidden',
-          WebkitBackfaceVisibility: 'hidden',
-          boxShadow: spineShadow,
-        }}
-      >
-        {showGhost
-          ? <GhostPage isLeftPage={backIsLeft} />
-          : <PageFace page={incomingPage} isLeftPage={backIsLeft} highlightedWord={highlightedWord} />
-        }
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: `rgba(15,8,0,${shadowOpacity * 0.18})`,
-            pointerEvents: 'none',
-          }}
-        />
+      <div className="flip-leaf-face flip-leaf-face--back" data-face="back">
+        <LeafFace page={shown.incomingPage} isLeftPage={backIsLeft} ghost={shown.showGhost} highlightedWord={shown.highlightedWord} />
+        <div ref={backShadeRef} className="flip-leaf-shade" />
       </div>
     </div>
   );

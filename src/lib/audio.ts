@@ -8,16 +8,28 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
 
-  private initContext() {
+  private createContext() {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
     }
+  }
+
+  private initContext() {
+    this.createContext();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+  }
+
+  /**
+   * Creates the audio context ahead of the first sound, for idle time: creating it takes 50–100 ms, which would
+   * otherwise stall the first page turn at its midpoint. It waits suspended; the first sound resumes it.
+   */
+  public warm() {
+    if (!this.isMuted) this.createContext();
   }
 
   public setMuted(muted: boolean) {

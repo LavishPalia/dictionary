@@ -78,6 +78,18 @@ html[data-light="evening"]:where(:not([data-motion='off'])) .book-light, html[da
 :where(html:not([data-motion='off'])) .book-switch-art[data-on="true"] .book-switch-glow { transition: opacity .7s ease, visibility 0s; }
 :where([data-motion='off']) .book-switch[data-sunk="true"] .book-switch-cap { transform: none; }
 
+/* ── The desktop page turn (PageFlipLeaf in BookSpread's flip layer) ── */
+/* The leaf rests flat (this transform) and turns from its rAF loop, which writes rotateY inline and the shades' opacity:
+   nothing else changes per frame. Hidden (display: none, inline) while no turn runs. */
+.flip-leaf {
+  position: absolute; top: 0; width: 560px; height: 640px; pointer-events: none;
+  transform: rotateY(0deg); transform-style: preserve-3d; will-change: transform;
+}
+.flip-leaf-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.flip-leaf-face--back { transform: rotateY(180deg); }
+/* Each face darkens as the leaf lifts (opacity 0 flat, 1 standing). */
+.flip-leaf-shade { position: absolute; inset: 0; pointer-events: none; background: rgba(15, 8, 0, .09); opacity: 0; }
+
 /* ── The phone page turn (spec §5b): still copies on a stage over the live page, which is inert and unpainted (visibility: hidden) meanwhile ── */
 /* The turning area is exactly the page at rest; while a leaf turns, MobilePage gives it the taller page's height. */
 .phone-turn { position: relative; }

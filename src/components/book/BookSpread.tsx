@@ -10,6 +10,8 @@
  *     backface-visibility so front/back faces switch at the spine.
  *   – During riffle: 5 cascaded PageFlipLeaf components with staggered delays (at Calm motion, one leaf: the
  *     ghost leaves are decoration).
+ *   – The flip layer and its single-turn leaf are mounted once, in idle time after first paint, and stay: the leaf is
+ *     drawn once beneath the pages, then waits hidden, so the first turn after load doesn't stall.
  *
  * No Three.js / WebGL. Pure CSS 3D. Always renders.
  */
@@ -67,6 +69,16 @@ interface BookSpreadProps {
   lampVersion?: LightVersion | null;
 }
 
+/** Runs `run` in idle time (a short timer where the browser has no idle callbacks); returns a cancel. */
+function whenIdle(run: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(run, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(run, 200);
+  return () => window.clearTimeout(id);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  BookSpread
 // ─────────────────────────────────────────────────────────────────────────────
@@ -105,6 +117,13 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   const riffleCompletedRef = useRef(0);
   // At Calm a riffle turns one leaf, like a single turn (it still sounds like a riffle).
   const ghostLeaves = useMotionLevel() === 'full';
+
+  // The flip layer, mounted once in idle time after first paint (and at once if a turn comes first). The audio context
+  // is made then too, in an idle callback of its own: both cost the first turn a long frame otherwise.
+  const [flipLayerReady, setFlipLayerReady] = useState(false);
+  useEffect(() => whenIdle(() => setFlipLayerReady(true)), []);
+  useEffect(() => whenIdle(() => soundEngine.warm()), []);
+  const ghostRiffle = isRiffle && ghostLeaves;
 
   // Reset riffle counter each time a new flip begins
   useEffect(() => {
@@ -434,65 +453,67 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
 
       {/* ================================================================
           FLIP ANIMATION LAYER
-          Mounted only while isFlipping=true.
+          Mounted once (idle time after first paint) and kept. At rest it lies beneath the base layer (its leaf hidden
+          once warmed up); while a flip runs it is above the pages.
           Pivots around the spine — right edge of left page / left edge of right page.
           ================================================================ */}
-      {isFlipping && (
+      {(flipLayerReady || isFlipping) && (
         <div
           aria-hidden={true}
+          data-flip-layer=""
           style={{
             position: 'absolute',
             inset: 0,
-            zIndex: 18,
+            zIndex: isFlipping ? 18 : 1,
             // inherit perspective from parent via preserve-3d
             transformStyle: 'preserve-3d',
             pointerEvents: 'none',
           }}
         >
-          {isRiffle && ghostLeaves ? (
-            /* ── CASCADING RIFFLE: 5 staggered ghost leaves ──────────── */
-            <>
-              {Array.from({ length: NUM_RIFFLE_LEAVES }, (_, k) => {
-                const isFirst = k === 0;
-                const isLast = k === NUM_RIFFLE_LEAVES - 1;
-                return (
-                  <PageFlipLeaf
-                    key={k}
-                    direction={flipDirection}
-                    duration={leafDuration}
-                    startDelay={k * stagger}
-                    zIndexOffset={k}
-                    // First and last carry real page content; middle ones are ghosts
-                    showGhost={!isFirst && !isLast}
-                    outgoingPage={
-                      flipDirection === 'forward'
-                        ? (isFirst ? rightPage : null)
-                        : (isFirst ? leftPage : null)
-                    }
-                    incomingPage={
-                      flipDirection === 'forward'
-                        ? (isLast ? targetLeftPage : null)
-                        : (isLast ? targetRightPage : null)
-                    }
-                    onMidpoint={() => {
-                      if (isLast) soundEngine.playPageTurn();
-                    }}
-                    onComplete={handleRiffleLeafComplete}
-                  />
-                );
-              })}
-            </>
-          ) : (
-            /* ── SINGLE PAGE TURN ─────────────────────────────────────── */
-            <PageFlipLeaf
-              direction={flipDirection}
-              duration={flipDuration}
-              outgoingPage={singleOutgoing}
-              incomingPage={singleIncoming}
-              highlightedWord={highlightedWord}
-              onMidpoint={() => soundEngine.playPageTurn()}
-              onComplete={onFlipComplete}
-            />
+          {/* ── SINGLE PAGE TURN: one leaf, kept mounted; its faces render once per turn ── */}
+          <PageFlipLeaf
+            key="single"
+            turning={isFlipping && !ghostRiffle}
+            warmUp={!isFlipping}
+            direction={flipDirection}
+            duration={flipDuration}
+            outgoingPage={singleOutgoing}
+            incomingPage={singleIncoming}
+            highlightedWord={highlightedWord}
+            onMidpoint={() => soundEngine.playPageTurn()}
+            onComplete={onFlipComplete}
+          />
+          {isFlipping && ghostRiffle && (
+            /* ── CASCADING RIFFLE: 5 staggered ghost leaves, mounted for the riffle ── */
+            Array.from({ length: NUM_RIFFLE_LEAVES }, (_, k) => {
+              const isFirst = k === 0;
+              const isLast = k === NUM_RIFFLE_LEAVES - 1;
+              return (
+                <PageFlipLeaf
+                  key={`riffle-${k}`}
+                  direction={flipDirection}
+                  duration={leafDuration}
+                  startDelay={k * stagger}
+                  zIndexOffset={k}
+                  // First and last carry real page content; middle ones are ghosts
+                  showGhost={!isFirst && !isLast}
+                  outgoingPage={
+                    flipDirection === 'forward'
+                      ? (isFirst ? rightPage : null)
+                      : (isFirst ? leftPage : null)
+                  }
+                  incomingPage={
+                    flipDirection === 'forward'
+                      ? (isLast ? targetLeftPage : null)
+                      : (isLast ? targetRightPage : null)
+                  }
+                  onMidpoint={() => {
+                    if (isLast) soundEngine.playPageTurn();
+                  }}
+                  onComplete={handleRiffleLeafComplete}
+                />
+              );
+            })
           )}
         </div>
       )}
