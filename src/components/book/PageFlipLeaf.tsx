@@ -303,7 +303,11 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     if (!turning) {
       if (!warmUp || drawnRef.current) { rest(true); return; }
       rest(false);
-      let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => { drawnRef.current = true; rest(true); }); });
+      // Under a hidden ancestor nothing was laid out, so it warmed nothing: do not count it as done.
+      let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => {
+        if (leafRef.current && leafRef.current.getClientRects().length > 0) drawnRef.current = true;
+        rest(true);
+      }); });
       return () => cancelAnimationFrame(raf);
     }
     drawnRef.current = true;

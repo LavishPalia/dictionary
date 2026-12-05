@@ -134,7 +134,19 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   const reducedMotion = useReducedMotion();
   const turnsAnimate = flipDuration > 0 && !reducedMotion;
   const [flipLayerReady, setFlipLayerReady] = useState(false);
-  useEffect(() => (turnsAnimate && !flipLayerReady ? whenIdle(() => setFlipLayerReady(true)) : undefined), [turnsAnimate, flipLayerReady]);
+  // The spread can sit inside a hidden Book section (the front page); a leaf warmed there has no layout to warm. So wait
+  // until the container is displayed. (A turn mounts the layer at once, wherever it is.)
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [displayed, setDisplayed] = useState(false);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setDisplayed(true); return; }
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { setDisplayed(true); io.disconnect(); } });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => (turnsAnimate && !flipLayerReady && displayed ? whenIdle(() => setFlipLayerReady(true)) : undefined), [turnsAnimate, flipLayerReady, displayed]);
+  useEffect(() => { if (isFlipping && turnsAnimate) setFlipLayerReady(true); }, [isFlipping, turnsAnimate]);
   useEffect(() => soundEngine.warm(), []);
   const ghostRiffle = isRiffle && ghostLeaves;
 
@@ -197,6 +209,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   return (
     <div
       id="book-spread-container"
+      ref={containerRef}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       style={{
