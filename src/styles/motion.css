@@ -93,6 +93,10 @@
    The bar, the header and the offer dock hold still: each is pictured on its own, its old picture hidden and its new one
    live, so the bar's own marker is the only one that slides. Not under Off (DictionaryApp starts none). */
 :root[data-vt='place']::view-transition-group(root) { animation: none; } /* the page keeps its size: nothing to morph */
+/* Our own animation replaces the browser's, which also set plus-lighter: put it back, or at the midpoint both
+   pictures are ~75% opaque and what lies under shows through. */
+:root[data-vt='place']::view-transition-old(root), :root[data-vt='place']::view-transition-new(root),
+:root[data-vt='duel']::view-transition-old(root), :root[data-vt='duel']::view-transition-new(root) { mix-blend-mode: plus-lighter; }
 :root[data-vt='place']::view-transition-old(root) { animation: place-out calc(160ms * var(--motion-scale, 1)) var(--ease-out) both; }
 :root[data-vt='place']::view-transition-new(root) { animation: place-in calc(160ms * var(--motion-scale, 1)) var(--ease-out) both; }
 :root[data-vt-slide]::view-transition-old(root) {
