@@ -1,5 +1,5 @@
 // Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, the reduce-motion
-// setting, and the Motion levels (Full, Calm, Off) with their ticks, at desktop and phone sizes.
+// setting, the Motion levels (Full, Calm, Off) with their ticks, and dragging a phone sheet down, at desktop and phone sizes.
 // Usage: node scripts/test-motion-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -828,6 +828,13 @@ async function main() {
     const offRow = await motionRow();
     check('C4: choosing Off: <html data-motion="off">, the row stays changeable, and Page-turn speed says pages turn instantly',
       offRow?.attr === 'off' && offRow.off && offRow.checked === 'Off' && offRow.disabled.every((d) => !d) && offRow.speedSub === 'Motion is off, so pages turn instantly', offRow);
+    // The level is applied in the click itself, so the Motion row's own pill jumps into Off instead of sliding.
+    await evaluate(`document.querySelector('#motion-calm').click(); true`);
+    await sleep(500);
+    const pillIntoOff = await evaluate(`(async () => { document.querySelector('#motion-off').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const pill = document.querySelector('#motion-off').closest('.ui-seg').querySelector('.ui-seg-pill'); const slides = pill.getAnimations().filter((a) => a.effect.getComputedTiming().duration >= 1); // Off leaves a 0.01 ms transition: a cut, not a slide
+      return { moving: slides.length, dur: getComputedStyle(pill).transitionDuration, attr: document.documentElement.dataset.motion }; })()`);
+    check('C4: the Motion row own pill jumps into Off (no slide)', pillIntoOff.attr === 'off' && pillIntoOff.moving === 0, pillIntoOff);
     await key('Escape');
     await sleep(200);
     await addPressButtons();
@@ -906,6 +913,163 @@ async function main() {
     await sleep(500);
     check('N3 phone: unsaved again, the count goes and the star empties',
       await evaluate(`!document.querySelector('#nav-saved-btn .app-count') && !document.querySelector('#nav-saved-btn .saved-star').hasAttribute('data-filled')`));
+
+    // ── M1: drag a phone sheet down to close it (real touch events) ──
+    // Touch emulation only for this section: it also turns on (pointer: coarse) and (hover: none).
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    const P412 = { width: 412, height: 915, mobile: true };
+    const touch = (type, x = 0, y = 0, timestamp) => send('Input.dispatchTouchEvent',
+      { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y, id: 0 }], ...(timestamp ? { timestamp } : {}) });
+    // The word card while a finger works it: where the sheet is, how dark the scrim's layer is, and what plays.
+    const dragLook = `(() => { const d = document.querySelector('#word-sheet'), s = document.querySelector('#word-drawer-backdrop'); if (!d || !s) return null;
+      const cs = getComputedStyle(d), ss = getComputedStyle(s), f = document.activeElement;
+      return { y: Math.round(new DOMMatrix(cs.transform).m42), h: d.offsetHeight, dark: Math.round(+getComputedStyle(s, '::before').opacity * 1000) / 1000,
+        state: s.dataset.state, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '),
+        back: [cs.transitionProperty, cs.transitionDuration, cs.transitionTimingFunction].join(' '), whole: [ss.animationName, ss.animationDuration].join(' '),
+        scroll: Math.round(d.scrollTop), focus: f?.closest('.entry-open') ? f.textContent : f?.id || f?.tagName }; })()`;
+    // A finger puts down at (x, y) and moves by (dx, dy) in `steps` moves, each stamped `msEach` later and sent no sooner (so its
+    // speed is exact whatever else the machine is doing), then rests `rest` ms. It stays down; lift() lets go.
+    let fingerEnd = 0;
+    const finger = async (x, y, dy, { dx = 0, steps = 8, msEach = 40, rest = 0 } = {}) => {
+      const t0 = Date.now() / 1000;
+      await touch('touchStart', x, y, t0);
+      for (let i = 1; i <= steps; i++) { await touch('touchMove', x + (dx * i) / steps, y + (dy * i) / steps, t0 + (i * msEach) / 1000); await sleep(msEach); }
+      if (rest) await sleep(rest);
+      fingerEnd = t0 + (steps * msEach + rest) / 1000;
+      return evaluate(dragLook);
+    };
+    // Lets go, and reads the card as the page has just handled it (a listener after the sheet's own).
+    const lift = () => evaluate(`window.__atLift = null; document.addEventListener('touchend', () => { window.__atLift = ${dragLook}; }, { once: true }); true`)
+      .then(() => touch('touchEnd', 0, 0, fingerEnd)).then(() => evaluate('window.__atLift'));
+    const centreOf = (selector) => evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()`);
+    // Opens Camel's card from its headword (which has focus, so it is the opener), and waits for it to settle.
+    const openCard = async () => {
+      await evaluate(`(() => { const b = [...document.querySelectorAll('.entry-open')].find((e) => e.textContent === 'Camel' && e.getBoundingClientRect().width > 0); b.focus(); b.click(); return true; })()`);
+      await sleep(600);
+      return evaluate(dragLook);
+    };
+    const atRest = async () => { await sleep(400); return evaluate(dragLook); };
+    const springTransition = 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)';
+
+    await reduce(false);
+    check('M1: phone app hydrates', await open(`/page/${CAMEL_PAGE}`, P412));
+    const shut = await openCard();
+    const handle = await evaluate(`(() => { const d = document.querySelector('#word-sheet'), g = d.querySelector('.ui-sheet-grab'), r = g.getBoundingClientRect(), bar = getComputedStyle(g, '::before');
+      return { tag: g.tagName, label: g.getAttribute('aria-label'), first: d.firstElementChild === g, box: [Math.round(r.width), Math.round(r.height), Math.round(r.top - d.getBoundingClientRect().top)],
+        bar: [bar.width, bar.height, bar.top], content: Math.round(d.querySelector('.word-head').getBoundingClientRect().top - d.getBoundingClientRect().top) }; })()`);
+    check('M1: the handle is a button named "Close", 64 × 26 at the very top; its bar and the card under it sit where they did (bar 10 px down, content 26 px down)',
+      handle.tag === 'BUTTON' && handle.label === 'Close' && handle.first && JSON.stringify(handle.box) === '[64,26,0]'
+        && JSON.stringify(handle.bar) === '["40px","4px","10px"]' && handle.content === 26, handle);
+    const [hx, hy] = await centreOf('#word-sheet .ui-sheet-grab');
+    const held = await finger(hx, hy, 80, { steps: 8, msEach: 40 });
+    check('M1: the sheet follows a finger on its handle (80 px down), and the scrim thins in step (1 − 80 / height)',
+      held?.y === 80 && held.state === 'open' && Math.abs(held.dark - (1 - 80 / held.h)) < 0.01, held);
+    const shortLift = await lift();
+    const shortAfter = await atRest();
+    check('M1: a short, slow drag (under 30% of its height) springs back over 220 ms, ease-out, the scrim with it; the card stays open',
+      shortLift?.state === 'open' && shortLift.back === springTransition && shortLift.y > 0
+        && shortAfter?.state === 'open' && shortAfter.y === 0 && shortAfter.dark === 1, { shortLift, shortAfter });
+    check('M1: …and nothing else happens: no click on the handle, focus still in the card', shortAfter?.focus !== 'Camel' && await evaluate(`document.querySelector('#word-sheet').contains(document.activeElement)`), shortAfter);
+    const far = Math.round(0.4 * shut.h);
+    await finger(hx, hy, far, { steps: 10, msEach: 40 });
+    const farLift = await lift();
+    check(`M1: a slow drag past 30% (${far} of ${shut.h} px) closes it: its 182 ms ease-in exit starts from where the finger left it`,
+      farLift?.state === 'closing' && farLift.anim === 'ui-sheet-down 0.182s cubic-bezier(0.4, 0, 1, 1)' && farLift.y >= far - 2 && farLift.dark < 1 - 0.35, farLift);
+    check('M1: …then it goes, and focus is back on the headword, as for any close',
+      await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`), await evaluate(`document.activeElement?.outerHTML.slice(0, 80)`));
+    await openCard();
+    await finger(hx, hy, 80, { steps: 4, msEach: 8 });
+    await evaluate(`window.__sprang = false; new MutationObserver(() => { if (document.querySelector('#word-drawer-backdrop')?.dataset.drag === 'back') window.__sprang = true; })
+      .observe(document.querySelector('#word-drawer-backdrop'), { attributes: true, attributeFilter: ['data-drag'] }); true`);
+    // After the card's own close handler, the main thread stalls for 150 ms (more than the old two-frame wait): a close that
+    // is slow to start must not make the card spring back and then leave.
+    await evaluate(`document.addEventListener('touchend', () => { const t = performance.now(); while (performance.now() - t < 150); }, { once: true }); true`);
+    const flick = await lift();
+    check('M1: a closing release is held where it was left: it never springs back before it leaves, even when the main thread stalls after the lift',
+      await evaluate('window.__sprang') === false && await goneSoon('#word-sheet'), flick);
+    check('M1: a quick flick (80 px at 2.5 px/ms, under 30%) closes it too', flick?.state === 'closing' && flick.anim.startsWith('ui-sheet-down') && await goneSoon('#word-sheet'), flick);
+    await openCard();
+    await finger(hx, hy, 80, { steps: 4, msEach: 8, rest: 200 });
+    const stopped = await lift();
+    check('M1: a quick move that stops before the finger lifts is no flick: it springs back', stopped?.state === 'open' && stopped.back === springTransition, stopped);
+    await atRest();
+    const up = await finger(hx, hy, -80, { steps: 6 });
+    await lift();
+    const [tx, ty] = await centreOf('#word-sheet-title');
+    const side = await finger(tx, ty, 10, { dx: 120, steps: 6 });
+    await lift();
+    check('M1: upward and sideways drags do nothing to the sheet', up?.y === 0 && up.state === 'open' && side?.y === 0 && side.state === 'open', { up, side });
+    const [cx, cy] = await centreOf('#word-sheet .word-def');
+    const fromContent = await finger(cx, cy, 70, { steps: 7 });
+    await lift();
+    check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, fromContent);
+    await atRest();
+    // A flick that starts on a text field (the report form's note) must not close the sheet and lose what was typed.
+    await evaluate(`document.querySelector('#report-btn')?.click(); true`);
+    await sleep(500);
+    await evaluate(`const n = document.querySelector('#report-note'); if (n) { n.focus(); n.value = n.value; } true`);
+    const [nx, ny] = await centreOf('#report-note');
+    await finger(nx, ny, 200, { steps: 4, msEach: 8 });
+    const noteLift = await lift();
+    const noteAfter = await atRest();
+    check('M1: a downward flick that starts on the focused report note does not drag or close the sheet',
+      noteLift?.state === 'open' && noteLift.y === 0 && noteAfter?.state === 'open' && noteAfter.y === 0 && await evaluate(`document.activeElement?.id === 'report-note'`), { noteLift, noteAfter });
+    await evaluate(`document.querySelector('#report-cancel-btn')?.click(); true`);
+    await sleep(400);
+    await touch('touchStart', hx, hy, Date.now() / 1000);
+    await touch('touchEnd', hx, hy, Date.now() / 1000 + 0.06);
+    const tapped = await closingLook();
+    check('M1: a tap on the handle closes the card', tapped?.state === 'closing' && await goneSoon('#word-sheet'), tapped);
+    await openCard();
+    await evaluate(`document.querySelector('#word-sheet .ui-sheet-grab').focus(); true`);
+    await key('Enter', 'Enter', '\r');
+    check('M1: so does Enter on the handle, with focus back on the headword',
+      (await closingLook())?.state === 'closing' && await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`));
+
+    // A long card on a short screen: content scrolled down scrolls back up, instead of dragging the sheet.
+    await open(`/page/${CAMEL_PAGE}`, { width: 412, height: 480, mobile: true });
+    await openCard();
+    const [sx, sy] = await evaluate(`(() => { const r = document.querySelector('#word-sheet').getBoundingClientRect(); return [Math.round(r.left + 150), Math.round(r.top + r.height * 0.6)]; })()`);
+    await finger(sx, sy, -160, { steps: 8 });
+    await lift();
+    const scrolled = await atRest(); // and any fling is over
+    const downAgain = await finger(sx, sy - 60, 60, { steps: 6 });
+    await lift();
+    const backAfter = await atRest();
+    check('M1: content scrolled down scrolls back up under a downward drag; the sheet does not move',
+      scrolled?.scroll > 20 && downAgain?.y === 0 && downAgain.state === 'open' && backAfter?.state === 'open' && backAfter.y === 0 && backAfter.scroll < scrolled.scroll,
+      { scrolled, downAgain, backAfter });
+
+    // Desktop: the side panel has no handle and ignores a finger.
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    await openCard();
+    const [dx0, dy0] = await evaluate(`(() => { const r = document.querySelector('#word-sheet').getBoundingClientRect(); return [Math.round(r.left + 120), Math.round(r.top + 140)]; })()`);
+    const desk = await finger(dx0, dy0, 300, { steps: 8 });
+    await lift();
+    const deskAfter = await atRest();
+    check('M1 desktop: a finger dragging the side panel down moves nothing, and it stays open',
+      desk?.y === 0 && desk.state === 'open' && deskAfter?.state === 'open' && deskAfter.y === 0 && await evaluate(`!document.querySelector('#word-sheet').style.transform && getComputedStyle(document.querySelector('#word-sheet .ui-sheet-grab')).display === 'none'`), { desk, deskAfter });
+    // The focus trap skips the hidden handle: Tab from the last control comes round to the first one shown.
+    const wrap = await evaluate(`(() => { const items = [...document.querySelectorAll('#word-sheet button:not([disabled]), #word-sheet a[href]')].filter((e) => e.getClientRects().length);
+      items[items.length - 1].focus(); return items[0].id || items[0].textContent; })()`);
+    await key('Tab', 'Tab');
+    check('M1 desktop: Tab from the card\'s last control wraps to its first shown one, not to the hidden handle',
+      await evaluate(`(document.activeElement.id || document.activeElement.textContent) === ${JSON.stringify(wrap)}`), { wrap, now: await evaluate('document.activeElement.id || document.activeElement.textContent') });
+    await key('Escape');
+    await goneSoon('#word-sheet');
+
+    // Off: the sheet still follows the finger, but letting go closes it with the 120 ms fade, where the finger left it.
+    await reduce(true);
+    await open(`/page/${CAMEL_PAGE}`, P412);
+    await openCard();
+    const offHeld = await finger(hx, hy, 220, { steps: 8 });
+    const offLift = await lift();
+    check('M1 Off: the sheet still follows the finger', offHeld?.y === 220, offHeld);
+    check('M1 Off: let go past 30%, the card fades out over 120 ms where it is (no slide), then focus is back on the headword',
+      offLift?.state === 'closing' && offLift.whole === 'motion-fade-out 0.12s' && offLift.anim.startsWith('none') && offLift.y === 220
+        && await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`), offLift);
+    await reduce(false);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

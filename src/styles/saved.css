@@ -114,3 +114,6 @@
   .saved-tabs .ui-seg button { flex: 1; }
   .saved-toast-slot { bottom: calc(74px + env(safe-area-inset-bottom)); }
 }
+
+/* The list under a segment cross-fades when the choice changes (SV1); the first draw does not. */
+.saved-swap.motion-fade { animation: motion-fade-in var(--dur-fade) linear; }

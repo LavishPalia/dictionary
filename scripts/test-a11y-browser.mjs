@@ -193,8 +193,12 @@ async function main() {
         check(`${pass}${sizeName}: ${view.name} has no WCAG 2.1 A/AA or best-practice violations`, Array.isArray(out) && out.length === 0,
           out?.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })));
         if (size.mobile) {
-          const targets = { 'voice overlay': '[role="dialog"][aria-label="Voice search"] button, [role="dialog"][aria-label="Voice search"] [role="radio"]',
-            'word card with a Heard strip': '#word-heard button', 'sentence sheet': '#sentence-sheet button.sentence-word, #sentence-sheet button' }[view.name];
+          // Not the sheet's handle: 64 × 26 px, the mockup's height so nothing in the sheet moves (over WCAG 2.5.8's 24 px), and a
+          // second way to close beside the sheet's own Close or Cancel and the scrim.
+          const targets = { 'voice overlay': '[role="dialog"][aria-label="Voice search"] button:not(.ui-sheet-grab), [role="dialog"][aria-label="Voice search"] [role="radio"]',
+            'word card with a Heard strip': '#word-heard button', 'sentence sheet': '#sentence-sheet button.sentence-word, #sentence-sheet button:not(.ui-sheet-grab)' }[view.name];
+          const grab = await evaluate(`(() => { const g = document.querySelector('[role="dialog"] .ui-sheet-grab, #word-sheet .ui-sheet-grab'); if (!g) return null; const r = g.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`);
+          if (grab) check(`${pass}phone: ${view.name} handle is at least 44 px wide and 24 px tall`, grab[0] >= 44 && grab[1] >= 24, grab);
           if (targets) {
             const small = await evaluate(`[...document.querySelectorAll(${JSON.stringify(targets)})].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 43.5; }).map((b) => b.id || b.textContent.slice(0, 20))`);
             check(`${pass}phone: ${view.name} controls are at least 44 px tall`, Array.isArray(small) && small.length === 0, small);

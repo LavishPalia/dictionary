@@ -9,7 +9,7 @@ import { Button, IconButton, Segmented } from '@/components/ui';
 import { BookIcon, CloseIcon, SearchIcon, StarIcon } from '@/components/ui/icons';
 import { sourceLabel, type HistoryWord } from '@/lib/history';
 import { searchSaved, SAVED_SEARCH_FROM, type SavedMark } from '@/lib/saved-search';
-import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
+import { DUR, EASE, exitMs, liveExitMs, prefersReducedMotion, useLastOpen, usePresence } from '@/lib/motion';
 
 /** A saved word; saved_at is missing for words saved before it was recorded. */
 export type SavedWord = DictionaryEntry & { saved_at?: number };
@@ -111,6 +111,24 @@ function PageWords({ page, through = page, loadPage }: { page: number; through?:
   return <span className="saved-sub">{label ?? ' '}</span>;
 }
 
+// A row folds shut (SV2) or unfolds: its own box collapses once, over 200 ms (220 ms back). Folding the one row is cheap
+// and short, and the rows below simply follow it, so there is no per-row FLIP. Off: the row fades over 120 ms and the
+// gap then closes at once. Resolves when it is over.
+function foldRow(el: HTMLElement, open: boolean): Promise<void> {
+  const fade = prefersReducedMotion();
+  const ms = liveExitMs(open ? DUR.base : 200);
+  // The row's min-height and padding hold its box open, so they collapse with its height.
+  const style = getComputedStyle(el);
+  const full = { height: `${el.offsetHeight}px`, minHeight: style.minHeight, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, borderBottomWidth: style.borderBottomWidth, opacity: 1 };
+  const shut = { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', borderBottomWidth: '0px', opacity: 0 };
+  const from = fade ? { opacity: open ? 0 : 1 } : open ? shut : full;
+  const to = fade ? { opacity: open ? 1 : 0 } : open ? full : shut;
+  el.style.overflow = 'hidden';
+  const animation = el.animate([from, to], { duration: ms, easing: open ? EASE.out : EASE.ink, fill: open ? 'none' : 'forwards' });
+  const done = () => { if (open) el.style.overflow = ''; };
+  return animation.finished.then(done, done);
+}
+
 export function SavedScreen(props: SavedScreenProps) {
   const { words, ribbonPages, dogEaredPages, notes } = props;
   const [tab, setTab] = useState<Tab>(props.initialTab ?? 'words');
@@ -187,11 +205,31 @@ export function SavedScreen(props: SavedScreenProps) {
   const hits = searching ? searchSaved(inFilter, query) : [];
   const hitsInAll = searching && hits.length === 0 && filter !== 'all' ? searchSaved(words, query).length : 0;
   const filterName = filter === 'all' ? '' : `${STATUS_LABEL[filter].toLowerCase()} `;
-  const removeWord = (w: SavedWord) => { props.onRemoveWord(w); removed(`Removed “${w.headword}”`, () => props.onRestoreWord(w)); };
+  // A removed word's row folds shut first, then the word goes and the Undo message comes; Undo unfolds the row when it returns.
+  const rowEls = useRef(new Map<string, HTMLElement>());
+  const folding = useRef(new Set<string>());
+  const unfold = useRef<string | null>(null);
+  const removeWord = (w: SavedWord) => {
+    if (folding.current.has(w.normalized)) return;
+    const finish = () => {
+      folding.current.delete(w.normalized);
+      props.onRemoveWord(w);
+      removed(`Removed “${w.headword}”`, () => { unfold.current = w.normalized; setTimeout(() => { unfold.current = null; }, 1000); props.onRestoreWord(w); });
+    };
+    const el = rowEls.current.get(w.normalized);
+    if (!el) { finish(); return; }
+    folding.current.add(w.normalized);
+    el.inert = true;
+    foldRow(el, false).then(finish);
+  };
   const wordRow = (w: SavedWord, mark?: SavedMark) => {
     const status = props.statusFor(w.normalized);
     return (
-      <div key={w.normalized} className="ui-list-item saved-item">
+      <div key={w.normalized} className="ui-list-item saved-item" ref={(el) => {
+        if (!el) { rowEls.current.delete(w.normalized); return; }
+        rowEls.current.set(w.normalized, el);
+        if (unfold.current === w.normalized) { unfold.current = null; void foldRow(el, true); }
+      }}>
         <button type="button" className="saved-open" onClick={() => props.onOpenWord(w)}>
           <span className="saved-hw"><Marked text={w.headword} mark={mark} field="headword" /></span>
           <span className="saved-hi" lang="hi"><Marked text={w.meaning_hi} mark={mark} field="hindi" /></span>
@@ -207,6 +245,16 @@ export function SavedScreen(props: SavedScreenProps) {
   };
 
   const total = words.length + pages.length + notes.length;
+
+  // When the segment changes, the list below cross-fades over 120 ms (SV1). It is keyed by the choice, so the first draw
+  // and later edits to the list do not fade.
+  const swapSig = `${tab}|${filter}|${historyFilter}`;
+  const lastSig = useRef(swapSig);
+  const swapped = useRef(false);
+  if (lastSig.current !== swapSig) { lastSig.current = swapSig; swapped.current = true; }
+  const swap = (key: string, children: React.ReactNode) => (
+    <div key={key} className={swapped.current ? 'saved-swap motion-fade' : 'saved-swap'} data-swapped={swapped.current || undefined}>{children}</div>
+  );
 
   const { history, isSaved } = props;
   const unsavedCount = history.filter((w) => !isSaved(w.normalized)).length;
@@ -296,56 +344,58 @@ export function SavedScreen(props: SavedScreenProps) {
         </p>
       )}
 
-      {tab === 'words' && searching && (
-        <>
-          {hits.length ? (
-            <div className="ui-list saved-list" id="saved-search-results">{hits.map((h) => wordRow(h.word, h.mark))}</div>
-          ) : (
-            <div className="saved-filter-empty" id="saved-search-empty">
-              <p>No {filterName}saved word matches “{query.trim()}”.</p>
-              {hitsInAll > 0 ? (
-                <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-search-all" onClick={() => { setFilter('all'); document.getElementById('saved-search')?.focus(); }}>
-                  Show all saved words · {plural(hitsInAll, 'match', 'matches')} ›
-                </button>
-              ) : (
-                <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-search-lookup" onClick={() => props.onLookUp(query.trim())}>
-                  Look it up in the book ›
-                </button>
-              )}
-            </div>
-          )}
-        </>
-      )}
-
-      {tab === 'words' && !searching && (
-        groups.length === 0 ? (
-          words.length > 0 ? (
-            <p className="saved-filter-empty" id="saved-filter-empty">
-              {filter === 'mastered'
-                ? 'No words mastered yet. A word is mastered after four right answers in a row, spread over a couple of weeks.'
-                : filter === 'learning'
-                  ? 'No words being learned right now. Words move here after their first review.'
-                  : 'No new words. Every saved word has had at least one review.'}
-            </p>
-          ) : (
-            <>
-              <p className="saved-empty">No saved words yet. Open any word and tap <b>Save word</b> to keep it here.</p>
-              <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-learn-link" onClick={props.onOpenGuide}>How to learn with Panna ›</button>
-            </>
-          )
-        ) : (
-          <div className="ui-list saved-list">
-            {groups.map((g) => (
-              <div key={g.name} role="group" aria-label={g.name}>
-                <div className="ui-list-group">{g.name}</div>
-                {g.items.map((w) => wordRow(w))}
+      {tab === 'words' && swap(`words-${filter}`, <>
+        {tab === 'words' && searching && (
+          <>
+            {hits.length ? (
+              <div className="ui-list saved-list" id="saved-search-results">{hits.map((h) => wordRow(h.word, h.mark))}</div>
+            ) : (
+              <div className="saved-filter-empty" id="saved-search-empty">
+                <p>No {filterName}saved word matches “{query.trim()}”.</p>
+                {hitsInAll > 0 ? (
+                  <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-search-all" onClick={() => { setFilter('all'); document.getElementById('saved-search')?.focus(); }}>
+                    Show all saved words · {plural(hitsInAll, 'match', 'matches')} ›
+                  </button>
+                ) : (
+                  <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-search-lookup" onClick={() => props.onLookUp(query.trim())}>
+                    Look it up in the book ›
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
-        )
-      )}
+            )}
+          </>
+        )}
 
-      {tab === 'pages' && (
+        {tab === 'words' && !searching && (
+          groups.length === 0 ? (
+            words.length > 0 ? (
+              <p className="saved-filter-empty" id="saved-filter-empty">
+                {filter === 'mastered'
+                  ? 'No words mastered yet. A word is mastered after four right answers in a row, spread over a couple of weeks.'
+                  : filter === 'learning'
+                    ? 'No words being learned right now. Words move here after their first review.'
+                    : 'No new words. Every saved word has had at least one review.'}
+              </p>
+            ) : (
+              <>
+                <p className="saved-empty">No saved words yet. Open any word and tap <b>Save word</b> to keep it here.</p>
+                <button type="button" className="lookup-link tour-howlink tour-howlink--desk" id="saved-learn-link" onClick={props.onOpenGuide}>How to learn with Panna ›</button>
+              </>
+            )
+          ) : (
+            <div className="ui-list saved-list">
+              {groups.map((g) => (
+                <div key={g.name} role="group" aria-label={g.name}>
+                  <div className="ui-list-group">{g.name}</div>
+                  {g.items.map((w) => wordRow(w))}
+                </div>
+              ))}
+            </div>
+          )
+        )}
+      </>)}
+
+      {tab === 'pages' && swap('pages', (
         pages.length === 0 ? (
           <p className="saved-empty">No marked pages yet. Tap the ribbon to mark a spread, or fold a page’s top corner.</p>
         ) : (
@@ -368,9 +418,9 @@ export function SavedScreen(props: SavedScreenProps) {
             })}
           </div>
         )
-      )}
+      ))}
 
-      {tab === 'notes' && (
+      {tab === 'notes' && swap('notes', (
         notes.length === 0 ? (
           <p className="saved-empty">No pencil notes yet. Tap a page’s outer margin to write one.</p>
         ) : (
@@ -389,7 +439,7 @@ export function SavedScreen(props: SavedScreenProps) {
             ))}
           </div>
         )
-      )}
+      ))}
 
       {tab === 'history' && (
         history.length === 0 ? (
@@ -412,6 +462,7 @@ export function SavedScreen(props: SavedScreenProps) {
                 {editing ? 'Done' : 'Edit'}
               </Button>
             </div>
+            {swap(`history-${historyFilter}`, <>
             {historyGroups.length === 0 ? (
               <p className="saved-filter-empty" id="history-filter-empty">Every word here is saved.</p>
             ) : historyGroups.map((g) => (
@@ -452,6 +503,7 @@ export function SavedScreen(props: SavedScreenProps) {
                 </div>
               </div>
             ))}
+            </>)}
             {editing && (
               <Button variant="desk" full id="history-clear-btn" className="history-clear"
                 onClick={() => { const all = history; props.onClearHistory(); setEditing(false); removed('Cleared history', () => props.onRestoreHistory(all)); }}>

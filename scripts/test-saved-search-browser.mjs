@@ -166,7 +166,7 @@ async function main() {
 
       await type('lov');
       await evaluate(`document.querySelector('[aria-label="Remove glove from saved words"]').click(); true`);
-      await sleep(200);
+      await sleep(500); // the row folds shut first (200 ms)
       r = await results();
       check(`${tag}: removing a result shows Undo and drops it from the results`,
         !r.rows.includes('glove') && (await evaluate(`document.querySelector('.saved-toast')?.innerText ?? ''`)).includes('Undo'), r);

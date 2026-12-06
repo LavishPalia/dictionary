@@ -199,7 +199,7 @@ async function main() {
       check(`${sizeName}: Hindi speech fills the search box`, await evaluate(`document.querySelector('#lookup-input').value === 'प्यार'`), await evaluate(`document.querySelector('#lookup-input').value`));
       await speak({ hold: true });
       await tapMic();
-      await click(`${DIALOG} [role="radio"]:first-child`);
+      await click(`${DIALOG} button[role="radio"]:first-of-type`);
       await key('Escape');
       await sleep(200);
       check(`${sizeName}: switching back to English is remembered`, await evaluate(`localStorage.getItem('panna-voice-lang') === 'en'`));

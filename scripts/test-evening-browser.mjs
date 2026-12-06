@@ -353,8 +353,10 @@ async function main() {
             alpha *= Number(cs.opacity);
             if (cs.display === 'none') { alpha = 0; break; }
             // The pencil underline is a 2px gradient strip under the word, not the word's background.
-            const stops = n.classList.contains('pencil-underlined') ? [] : parseAll(cs.backgroundImage);
-            const solid = parseAll(cs.backgroundColor).filter((c) => c.a > 0);
+            // The chosen segment's fill is the control's pill, a sibling layer under the button (SV1).
+            const fill = n.matches('.ui-seg[data-pill] > button[aria-checked="true"]') ? getComputedStyle(n.parentElement.querySelector('.ui-seg-pill')) : cs;
+            const stops = n.classList.contains('pencil-underlined') ? [] : parseAll(fill.backgroundImage);
+            const solid = parseAll(fill.backgroundColor).filter((c) => c.a > 0);
             if (stops.length) layers.push(stops);
             else if (solid.length) layers.push(solid);
             const last = layers[layers.length - 1];

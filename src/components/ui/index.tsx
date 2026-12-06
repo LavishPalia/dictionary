@@ -1,8 +1,9 @@
 'use client';
 
-import { forwardRef, useEffect, useId, useRef } from 'react';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
+import { useSheetDrag } from './sheetDrag';
 
 // Shared building blocks for the redesign. Styling lives in src/styles/ui.css.
 const cx = (...names: Array<string | false | null | undefined>) => names.filter(Boolean).join(' ');
@@ -57,6 +58,41 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   describedBy?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLElement>(null);
+  const lastValue = useRef<T | null>(null);
+  const lastTransform = useRef('');
+  // One pill under the chosen segment (SV1): a block 100 px wide that is moved and stretched with transform alone. The
+  // first draw, a resize and a change of the labels set it at once; only a change of choice slides.
+  const placePill = (slide: boolean) => {
+    const group = groupRef.current, pill = pillRef.current;
+    const button = refs.current[options.findIndex((o) => o.value === value)];
+    if (!group || !pill || !button || !group.clientWidth) return;
+    // Exact (fractional) edges, kept inside the control so rounding never adds a pixel of scroll.
+    const box = button.getBoundingClientRect(), edge = group.getBoundingClientRect();
+    const left = Math.max(0, box.left - edge.left - group.clientLeft);
+    const width = Math.min(box.width, group.clientWidth - left);
+    const transform = `translateX(${left}px) scaleX(${width / 100})`;
+    if (lastTransform.current === transform) return;
+    lastTransform.current = transform;
+    if (!slide) pill.style.transition = 'none';
+    pill.style.transform = transform;
+    if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
+    group.dataset.pill = '';
+  };
+  useLayoutEffect(() => {
+    placePill(lastValue.current !== null && lastValue.current !== value);
+    lastValue.current = value;
+  });
+  const placeRef = useRef(placePill);
+  placeRef.current = placePill;
+  useEffect(() => {
+    const group = groupRef.current;
+    if (!group || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => placeRef.current(false));
+    watch.observe(group);
+    return () => watch.disconnect();
+  }, []);
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
@@ -66,7 +102,8 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
     refs.current[next]?.focus();
   };
   return (
-    <div className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
+    <div ref={groupRef} className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
+      <i ref={pillRef} className="ui-seg-pill" aria-hidden="true" />
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -103,6 +140,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // use a heading inside children as the dialog's name instead of the built-in title, or ariaLabel to name it without one.
 // Closing slides it back out (ui.css) with what it showed; focus goes back at once. While it leaves it is no longer a
 // dialog, and inert: keyboard shortcuts work again straight away, and nothing in it can be reached.
+// On phones its handle is a button that closes it, and a finger can drag the sheet down to close it (sheetDrag.ts).
 export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, children, id, scrimId, className, returnFocusTo, backCloses, variant = 'center' }: {
   open: boolean;
   onClose: () => void;
@@ -132,6 +170,8 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
   const scrim = useRef<HTMLDivElement>(null);
   const presence = usePresence(open, exitMs(DUR.sheet), { ref: scrim, covers: true });
   const shown = useLastOpen(children, open);
+  const grab = useRef<HTMLButtonElement>(null);
+  useSheetDrag({ open, scrim, sheet: panel, grab, titleId: ariaLabel ? null : labelledBy ?? titleId, onClose });
 
   useEffect(() => {
     if (!open) return;
@@ -150,7 +190,8 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCloseRef.current(); return; } // preventDefault: the watcher would close it again
       if (event.key !== 'Tab' || !panel.current) return;
-      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      // Only what is shown: the handle is hidden on wider screens.
+      const items = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
       if (!items.length) return;
       const [head, tail] = [items[0], items[items.length - 1]];
       if (event.shiftKey && (document.activeElement === head || document.activeElement === panel.current)) { event.preventDefault(); tail.focus(); }
@@ -184,7 +225,7 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
         tabIndex={-1}
         className={cx('ui-sheet', variant === 'side' && 'ui-sheet--side', className)}
       >
-        <div className="ui-sheet-grab" aria-hidden="true" />
+        <button ref={grab} type="button" className="ui-sheet-grab" aria-label="Close" onClick={onClose} />
         {!labelledBy && !ariaLabel && <h2 id={titleId} className={hideTitle ? 'ui-visually-hidden' : 'ui-sheet-title'}>{title}</h2>}
         {shown}
       </div>
