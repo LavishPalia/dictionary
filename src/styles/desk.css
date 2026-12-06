@@ -22,6 +22,8 @@
 }
 :where(html:not([data-motion='off'])) .desk-scene { animation: desk-arrive .35s ease-out; }
 @keyframes desk-arrive { from { opacity: 0; } }
+/* Brought in by a switch of screen (T3): the switch's cross-fade is its arrival. */
+.desk-scene.desk-scene--switched { animation: none; }
 /* the wall behind the desk's back edge */
 .desk-scene::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 26%; pointer-events: none;
   background: linear-gradient(180deg, rgba(0, 0, 0, .35), rgba(0, 0, 0, .12)); }

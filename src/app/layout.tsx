@@ -21,6 +21,7 @@ import { Caveat, IM_Fell_English, IM_Fell_English_SC, Tiro_Devanagari_Hindi } fr
 import { PRE_PAINT_SCRIPT } from '@/lib/lighting';
 import { FIRST_VISIT_PRE_PAINT } from '@/lib/first-visit';
 import { MOTION_PRE_PAINT } from '@/lib/motion-level';
+import { DUEL_ENTRY_PRE_PAINT } from '@/lib/duel-entry-pre-paint';
 
 // Self-hosted at build time: no request to Google at runtime, and fallback metrics are adjusted so text
 // does not jump when the real font arrives. Components use the --font-* tokens from globals.css, never
@@ -62,6 +63,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: FIRST_VISIT_PRE_PAINT }} />
         <script dangerouslySetInnerHTML={{ __html: MOTION_PRE_PAINT }} />
+        <script dangerouslySetInnerHTML={{ __html: DUEL_ENTRY_PRE_PAINT }} />
       </head>
       <body>{children}</body>
     </html>

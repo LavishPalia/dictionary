@@ -1,5 +1,6 @@
 // Panna's way into the Duel in a real browser: the Play tab (phones), the Play header item (desktop) and the Today
-// card in its states, with axe on Today. A stand-in schedule is served through CDP for the dated states.
+// card in its states, with axe on Today, and the View Transition Play on Today runs into the Duel home (D1). A stand-in
+// schedule is served through CDP for the dated states.
 // Usage: node scripts/test-duel-entry-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -69,7 +70,7 @@ async function main() {
     await send('Runtime.enable');
 
     // A stand-in schedule through CDP's Fetch domain: the fixture, or with route(false) an empty one (no puzzle today).
-    let routing = false;
+    let routing = false, puzzleBlocked = false;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused') return;
@@ -77,6 +78,7 @@ async function main() {
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
       const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
       if (request.url.includes('/duel/schedule.json')) void ok(routing ? FIXTURE : { dates: {}, files: {} });
+      else if (puzzleBlocked && request.url.includes('/duel/p/')) void send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
       else if (routing && request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
       else void send('Fetch.continueRequest', { requestId });
     });
@@ -163,6 +165,109 @@ async function main() {
     check('desktop: a Play item in the header', await visible('#open-play-btn') && (await evaluate(`document.querySelector('#open-play-btn').getAttribute('href')`)) === '/play');
     check('desktop: no bottom bar', !(await visible('.app-bottomnav')));
     await axe('desktop Today');
+
+    // ── D1: Play on Today glides the DUEL tiles into the Duel home, across a cross-document View Transition ──
+    // From here every document notes how it was revealed: with a transition or not, and each frame of one.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('pagereveal', (e) => {
+      const t0 = performance.now(), d = window.__reveal = { vt: Boolean(e.viewTransition), frames: [] };
+      if (!e.viewTransition) return;
+      e.viewTransition.finished.then(() => { d.finished = Math.round(performance.now() - t0); });
+      const css = (p, k) => { try { return getComputedStyle(document.documentElement, p)[k]; } catch { return null; } };
+      const frame = () => { const h = document.documentElement, mini = document.querySelector('#duel-hero .mini'), r = mini?.getBoundingClientRect();
+        if (d.finished !== undefined) return;
+        d.frames.push({ t: Math.round(performance.now() - t0), vt: h.dataset.vt ?? null, hold: h.hasAttribute('data-vt-hold'), mini: r ? [r.left, r.top, r.width, r.height] : null,
+          anims: document.getAnimations().filter((a) => a.effect?.pseudoElement).map((a) => (a.animationName ?? 'script') + ' ' + a.effect.pseudoElement.replace('::view-transition-', '')),
+          group: css('::view-transition-group(duel-tiles)', 'transform'), width: css('::view-transition-group(duel-tiles)', 'width'),
+          height: css('::view-transition-group(duel-tiles)', 'height') });
+        if (performance.now() - t0 < 4000) requestAnimationFrame(frame); };
+      requestAnimationFrame(frame); }, { once: true });` });
+    const consoleErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error' ? m.params.args.map((a) => a.value ?? a.description).join(' ')
+        : m.method === 'Log.entryAdded' && m.params.entry.level === 'error' ? m.params.entry.text : '';
+      if (text) consoleErrors.push(text);
+    });
+    await send('Log.enable');
+    /** A real tap on `selector`, then the page it opens, once it is settled: how it was revealed, and what is left over. */
+    const tapAway = async (selector, done) => {
+      const c = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: c[0], y: c[1], button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: c[0], y: c[1], button: 'left', buttons: 0, clickCount: 1 });
+      const arrived = await waitFor(`(${done}) && Boolean(window.__reveal) && (!window.__reveal.vt || window.__reveal.finished !== undefined)`, 20000);
+      await sleep(300);
+      return { arrived, reveal: await evaluate(`window.__reveal ?? null`), left: await evaluate(`({ marks: ['data-vt', 'data-vt-hold'].filter((a) => document.documentElement.hasAttribute(a)),
+        style: Boolean(document.getElementById('panna-duel-entry')), entry: window.__pannaDuelEntry ?? null, asked: sessionStorage.getItem('panna_duel_entry'),
+        // (a <track> reports an empty name)
+        named: [...document.querySelectorAll('body *')].filter((e) => !['none', ''].includes(getComputedStyle(e).viewTransitionName)).length,
+        anims: document.getAnimations().filter((a) => a.effect?.pseudoElement).length })`) };
+    };
+    const atHome = `location.pathname === '/play' && Boolean(document.querySelector('#duel-hero .mini'))`;
+    const clean = (left) => left.marks.length === 0 && !left.style && left.entry === null && left.asked === null && left.named === 0 && left.anims === 0;
+    const has = (frame, anim) => frame.anims.includes(anim);
+    const mat = (s) => { const n = s?.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number); return n?.length === 6 ? { a: n[0], e: n[4], f: n[5] } : null; };
+    for (const [name, size, play] of [['desktop', { width: 1280, height: 800, mobile: false }, '#open-play-btn'], ['phone', { width: 412, height: 915, mobile: true }, '#nav-play-btn']]) {
+      await setSize(size);
+      await today({ panna_settings: { lighting: 'day' } });
+      await sleep(800);
+      consoleErrors.length = 0;
+      const tiles = await evaluate(`(() => { const r = document.querySelector('#today-duel .today-duel-tiles').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+      const full = await tapAway(play, atHome);
+      const frames = full.reveal?.frames ?? [];
+      const let_go = frames.findIndex((f) => !f.hold);
+      check(`D1 ${name}: Play on Today reaches the Duel home through a View Transition`, full.arrived && full.reveal?.vt === true && full.reveal.finished !== undefined, full.reveal && { ...full.reveal, frames: frames.length });
+      check(`D1 ${name}: Today's picture is held, with its DUEL tiles pictured on their own, while the Duel draws its home`,
+        frames.length > 0 && frames[0].vt === 'duel' && frames[0].hold && ['duel-hold-out old(root)', 'duel-hold-in new(root)', 'duel-hold-out old(duel-tiles)'].every((a) => has(frames[0], a))
+          && Math.abs(mat(frames[0].group)?.e - tiles[0]) < 1.5 && Math.abs(mat(frames[0].group)?.f - tiles[1]) < 1.5,
+        { first: frames[0], tiles });
+      check(`D1 ${name}: it lets go once the home's mini board is drawn (or at the cap)`,
+        let_go > 0 && (frames[let_go].mini !== null || frames[let_go].t >= 600) && frames.slice(0, let_go).every((f) => f.hold), frames.slice(Math.max(0, let_go - 2), let_go + 2));
+      const go = frames[let_go + 1] ?? frames[let_go];
+      check(`D1 ${name}: then the page cross-fades (--dur-sheet) while the tiles glide by script and fade`,
+        Boolean(go) && ['place-out old(root)', 'place-in new(root)', 'duel-tiles-out old(duel-tiles)', 'script group(duel-tiles)'].every((a) => has(go, a)), go);
+      const end = frames.filter((f) => f.group && f.group !== 'none').at(-1), box = end?.mini, m = mat(end?.group), [w, h] = [parseFloat(end?.width ?? '0'), parseFloat(end?.height ?? '0')];
+      check(`D1 ${name}: the tiles land on the mini board, as wide as it and centred on it`,
+        Boolean(m && box) && Math.abs(m.a * w - box[2]) < 1.5 && Math.abs(m.e + (m.a * w) / 2 - (box[0] + box[2] / 2)) < 1.5 && Math.abs(m.f + (m.a * h) / 2 - (box[1] + box[3] / 2)) < 1.5,
+        { end, w, h });
+      check(`D1 ${name}: afterwards nothing is left: no marks, opt-in, names, request or animations`, clean(full.left), full.left);
+      check(`D1 ${name}: no console errors on the way`, consoleErrors.length === 0, consoleErrors);
+    }
+    // The mini board never comes (its puzzle can't load): Today's picture is let go at the cap, not held on.
+    route(true);
+    puzzleBlocked = true;
+    await today({ panna_settings: { lighting: 'day' } });
+    await sleep(800);
+    consoleErrors.length = 0;
+    const capped = await tapAway('#nav-play-btn', `location.pathname === '/play' && Boolean(document.querySelector('#duel-hero'))`);
+    const cf = capped.reveal?.frames ?? [], cgo = cf.findIndex((f) => !f.hold);
+    check('D1 phone, no mini board: Today is let go at the cap (650 ms), not held longer', capped.arrived && capped.reveal?.vt === true && cgo > 0
+      && cf[cgo].mini === null && cf[cgo].t >= 600 && cf[cgo].t <= 900 && cf.slice(0, cgo).every((f) => f.hold), { cgo, at: cf[cgo]?.t, frames: cf.length });
+    check('D1 phone, no mini board: the transition ends within 1.6 s, the Duel is usable, nothing is left',
+      capped.reveal?.finished !== undefined && capped.reveal.finished < 1600 && await visible('#duel-hero-btn') && clean(capped.left), { finished: capped.reveal?.finished, left: capped.left });
+    puzzleBlocked = false;
+    consoleErrors.length = 0; // (the blocked request logs one)
+    // Phone, Calm: the tiles still glide (it explains a change); only Off is a plain navigation.
+    await today({ panna_settings: { lighting: 'day', motion: 'calm' } });
+    await sleep(800);
+    const calm = await tapAway('#nav-play-btn', atHome);
+    const calmFrames = calm.reveal?.frames ?? [];
+    check('D1 phone, Calm: a cross-fade, and the tiles glide by script like Full', calm.arrived && calm.reveal?.vt === true && calmFrames.some((f) => has(f, 'place-out old(root)'))
+      && calmFrames.some((f) => has(f, 'script group(duel-tiles)') && has(f, 'duel-tiles-out old(duel-tiles)')) && clean(calm.left), { reveal: calm.reveal && { ...calm.reveal, frames: calmFrames.slice(0, 3) }, left: calm.left });
+    // Phone, Off: a plain navigation, as before.
+    await today({ panna_settings: { lighting: 'day', motion: 'off' } });
+    await sleep(800);
+    const off = await tapAway('#nav-play-btn', atHome);
+    check('D1 phone, Off: a plain navigation (no transition, nothing left)', off.arrived && off.reveal?.vt === false && clean(off.left), off);
+    // Only Today's Play: from the Book, and back from the Duel, a plain navigation.
+    await today({ panna_settings: { lighting: 'day' } });
+    await evaluate(`document.querySelector('#nav-book-btn').click(); true`);
+    await sleep(800);
+    const fromBook = await tapAway('#nav-play-btn', atHome);
+    check('D1 phone: Play from the Book is a plain navigation', fromBook.arrived && fromBook.reveal?.vt === false && clean(fromBook.left), fromBook);
+    const home = await tapAway('a[aria-label="Back to Panna"]', `location.pathname === '/' && Boolean(document.querySelector('#today-screen'))`);
+    check('D1 phone: Back to Panna from the Duel is a plain navigation', home.arrived && home.reveal?.vt === false && clean(home.left), home);
+    check('D1: no console errors', consoleErrors.length === 0, consoleErrors);
   } finally {
     try { socket?.close(); } catch {}
     edge.kill();

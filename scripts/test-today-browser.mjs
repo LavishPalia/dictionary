@@ -21,6 +21,23 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// View Transitions started from now on (T3, W6): for each, what <html> said and what was named as it started, when it
+// finished, and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [{ name: n, id: e.id, cls: typeof e.className === 'string' ? e.className : '', text: e.textContent.trim() }] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.catch((e) => { rec.error = String(e?.message ?? e); });
+    t.finished.then(() => { rec.finishedAt = performance.now(); setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, named: named() }; }, 50); });
+    return t; };
+  return true; })()`;
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after || r.error))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
 
 async function main() {
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -68,6 +85,18 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
+    // The desk scene's arrival: its classes and the animation it plays.
+    const deskLook = `(() => { const d = document.querySelector('.desk-scene'); return d ? { switched: d.classList.contains('desk-scene--switched'), anim: getComputedStyle(d).animationName } : null; })()`;
 
     const DAY = 24 * 60 * 60 * 1000;
     const seed = (data) => evaluate(`(async () => {
@@ -105,6 +134,10 @@ async function main() {
       check(`${sizeName}: the front page opens`, await open('/', size));
       let w = await where();
       check(`${sizeName}: the front page is Today`, w.screen === 'today' && w.path === '/', w);
+      if (sizeName === 'desktop') {
+        const desk = await evaluate(deskLook);
+        check('desktop: loaded directly, Today\'s desk plays its own arrival fade (no switch brought it)', desk && !desk.switched && desk.anim === 'desk-arrive', desk);
+      }
       const text = await evaluate(`document.querySelector('#today-screen').innerText`);
       check(`${sizeName}: Today shows the due review with a time estimate`, text.includes('3 words are due') && text.includes('About 1 minute'), text);
       check(`${sizeName}: Today shows the streak`, text.includes('2 days in a row'), text);
@@ -146,9 +179,18 @@ async function main() {
       await evaluate(`document.querySelector('#today-word-save').click(); true`);
       await sleep(200);
       check(`${sizeName}: the word of the day can be saved from Today`, await evaluate(`JSON.parse(localStorage.getItem('panna_saved_words')).some((x) => x.headword === ${JSON.stringify(wod)})`));
+      // On screen, as the reader sees it when pressing Open (a word off screen opens its card with no glide).
+      await evaluate(`document.querySelector('#today-word').scrollIntoView({ block: 'center' }); true`);
+      await sleep(200);
+      await evaluate(VT_WATCH);
       await evaluate(`document.querySelector('#today-word-open').click(); true`);
-      await sleep(600);
+      const glides = await evaluate(VT_LOG);
+      await sleep(300);
       check(`${sizeName}: the word of the day opens in its word sheet`, await evaluate(`document.querySelector('#word-sheet-title')?.textContent === ${JSON.stringify(wod)}`));
+      const glide = glides.filter((r) => r.kind === 'glide');
+      check(`${sizeName}: W6: its headword glides in: named only on Today's word as it starts, and only on the card's title after`,
+        glide.length === 1 && !glide[0].error && glide[0].named.length === 1 && glide[0].named[0].name === 'word-headword' && glide[0].named[0].cls === 'today-word'
+          && glide[0].named[0].text === wod && glide[0].after?.kind === null && glide[0].after.named.length === 1 && glide[0].after.named[0].id === 'word-sheet-title', glides);
       await key('Escape');
       await sleep(300);
 
@@ -174,8 +216,23 @@ async function main() {
       check(`${sizeName}: the Book ${sizeName === 'phone' ? 'tab' : 'button'} shows the book with its page in the address`, w.screen === 'book' && w.path.startsWith('/page/'), w);
       const bookPath = w.path;
       if (sizeName === 'desktop') check('desktop: the Book button is pressed on the book', await evaluate(`document.querySelector('#open-book-btn').getAttribute('aria-pressed') === 'true'`));
-      w = await go(`document.querySelector('${todayBtn}').click()`);
+      // Today brought in by a switch (T3): the cross-fade is the desk's arrival, and its ink waits for the switch to end.
+      await evaluate(`localStorage.removeItem('panna_desk'); true`); // the notebook's words are new again
+      await evaluate(VT_WATCH);
+      await evaluate(`document.querySelector('${todayBtn}').click(); true`);
+      const toToday = (await evaluate(VT_LOG)).find((r) => r.kind === 'place');
+      w = await where();
       check(`${sizeName}: Today from the book`, w.screen === 'today' && w.path === '/', w);
+      check(`${sizeName}: the switch to Today is a place transition, left clean`, toToday && !toToday.error && toToday.after?.kind === null && toToday.after.named.length === 0, toToday);
+      if (sizeName === 'desktop') {
+        const desk = await evaluate(deskLook);
+        check('desktop: brought in by the switch, the desk does not fade in again on its own', desk?.switched && desk.anim === 'none', desk);
+        // When each word's ink starts (an animation still pending starts at the next frame: from now).
+        const ink = await evaluate(`[...document.querySelectorAll('#desk-notebook .desk-goal-words li[data-key]')].flatMap((li) => li.getAnimations())
+          .map((a) => Math.round((a.startTime ?? document.timeline.currentTime) + a.effect.getTiming().delay))`);
+        check('desktop: the notebook\'s ink starts only once the switch is over',
+          ink.length > 0 && toToday && ink.every((t) => t >= toToday.finishedAt - 20), { ink, finishedAt: toToday && Math.round(toToday.finishedAt) });
+      }
       w = await go(`history.back()`);
       check(`${sizeName}: Back from Today returns to the same page of the book`, w.screen === 'book' && w.path === bookPath, { w, bookPath });
       w = await go(`document.querySelector('${todayBtn}').click()`);
@@ -222,6 +279,7 @@ async function main() {
         && (sizeName === 'phone' ? first.includes('Start reading') && first.includes('Page 1') : first.includes('New here?')), first);
       check(`${sizeName}: no streak is shown without one`, !first.includes('in a row'));
       check(`${sizeName}: no Today line without lookups today`, !(await evaluate(`Boolean(document.querySelector('#today-lookups'))`)));
+      check(`${sizeName}: no view-transition errors in the console`, vtErrors.length === 0, vtErrors);
     }
     await evaluate(`localStorage.clear(); localStorage.setItem('panna_visited', '1'); true`);
   } finally {

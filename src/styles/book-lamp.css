@@ -189,6 +189,14 @@ html[data-light="evening"] .flip-leaf-sheen > i {
 .book-switch-copy { display: block; flex: none; width: 44px; height: 44px; }
 /* Reduced motion: the old page's copy fades over the new one (MobilePage animates its opacity); taps go through. */
 .phone-turn-fade { position: absolute; left: 0; top: 0; width: 100%; z-index: 32; pointer-events: none; }
+/* A long jump (N9): the page jumped from, on top while three page edges flick past it from the right (MobilePage animates
+   them, then fades the copy away). Taps go through. The edges stop above the foot row. */
+.phone-turn-jump { position: absolute; left: 0; top: 0; width: 100%; z-index: 32; pointer-events: none; overflow: hidden; border-radius: 4px; }
+.phone-jump-edge {
+  position: absolute; top: 0; bottom: 57px; left: calc(100% + 4px); width: 14px; z-index: 1;
+  background: linear-gradient(90deg, var(--rule), var(--parch-hi) 40%, var(--parch-3)); box-shadow: -5px 0 9px rgba(40, 20, 5, .3);
+}
+:where([data-motion-tier='lite']) .phone-jump-edge { box-shadow: none; }
 /* A phone held sideways: the page is wider (shell.css), and so are the turning area and its copies. */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 500px) {
   .phone-turn, .phone-page-copy { max-width: 640px !important; }

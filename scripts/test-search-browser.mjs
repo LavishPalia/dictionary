@@ -67,6 +67,16 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
 
     const type = async (text) => {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -141,6 +151,24 @@ async function main() {
       await key('Escape');
       await sleep(200);
       check(`${sizeName}: Escape closes the panel`, !(await panel()));
+
+      // From another place (Saved), a result moves to the book (T3) and turns it to the word; it opens no card, so
+      // nothing glides (W6), and no view-transition-name or transition mark is left behind.
+      await evaluate(`document.querySelector(${JSON.stringify(sizeName === 'phone' ? '#nav-saved-btn' : '#open-bookmarks-btn')}).click(); true`);
+      await sleep(500);
+      await evaluate(`(() => { window.__vts = []; const orig = document.startViewTransition.bind(document);
+        document.startViewTransition = (cb) => { window.__vts.push(document.documentElement.dataset.vt); return orig(cb); }; return true; })()`);
+      await type('camel');
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Camel').click(); true`);
+      await sleep(sizeName === 'phone' ? 800 : 2200); // the desktop turn starts once the book is there
+      const landed = await evaluate(`({ path: location.pathname, saved: Boolean(document.querySelector('#saved-screen')), card: Boolean(document.querySelector('#word-sheet')), vts: window.__vts,
+        marks: ['data-vt', 'data-vt-slide'].filter((a) => document.documentElement.hasAttribute(a)),
+        named: [...document.querySelectorAll('body *')].filter((e) => getComputedStyle(e).viewTransitionName !== 'none').map((e) => e.id || e.className),
+        onPage: [...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === 'Camel' && el.getBoundingClientRect().width > 0) })`);
+      check(`${sizeName}: a result chosen on Saved moves to the book (one place transition) and turns it to the word, opening no card`,
+        landed.path === '/word/Camel' && !landed.saved && !landed.card && landed.onPage && landed.vts.join() === 'place', landed);
+      check(`${sizeName}: after it, no view-transition-name or transition mark is left behind`, landed.marks.length === 0 && landed.named.length === 0, landed);
+      check(`${sizeName}: no view-transition errors in the console`, vtErrors.length === 0, vtErrors);
 
       await type('ceremonis');
       p = await panel();

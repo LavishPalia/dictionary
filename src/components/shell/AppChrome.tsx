@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui';
 import { DUR, isCovered, liveExitMs, motionLevel, starLanding, whenOverlaysGone } from '@/lib/motion';
 import { BookIcon, CardsIcon, MoreIcon, PlayIcon, StarIcon, SunIcon } from '@/components/ui/icons';
 
 // Top bar. Desktop: wordmark, search, Book, Today, Saved, Review, Play, ⋯. Phones: search and ⋯ only (Saved lives in the bottom bar).
 // Which layout shows is decided in CSS at the same 1024px breakpoint the book uses.
-export function AppHeader({ search, savedCount, savedReady, onOpenBook, onOpenToday, onOpenSaved, onOpenReview, section, dueCount, onOpenMenu, menuOpen, showPlay }: {
+export function AppHeader({ search, savedCount, savedReady, onOpenBook, onOpenToday, onOpenSaved, onOpenReview, section, dueCount, onOpenMenu, menuOpen, showPlay, onPlay }: {
   search: ReactNode;
   /** The way into Panna Duel (a page of its own at /play), hidden on production until launch. */
   showPlay: boolean;
+  /** Play is tapped (the link still navigates). */
+  onPlay?: (event: MouseEvent<HTMLAnchorElement>) => void;
   onOpenBook: () => void;
   onOpenToday: () => void;
   savedCount: number;
@@ -43,7 +45,7 @@ export function AppHeader({ search, savedCount, savedReady, onOpenBook, onOpenTo
         <CardsIcon /> Review<DueCount count={dueCount} />
       </Button>
       {showPlay && (
-        <a className="ui-btn ui-btn--desk app-desktop-only" id="open-play-btn" href="/play">
+        <a className="ui-btn ui-btn--desk app-desktop-only" id="open-play-btn" href="/play" onClick={onPlay}>
           <PlayIcon /> Play
         </a>
       )}
@@ -158,9 +160,18 @@ function DueCount({ count }: { count: number }) {
 
 export type Section = 'today' | 'book' | 'saved' | 'review' | 'learn';
 
-export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, onBook, onSaved, onReview, showPlay }: {
+/** Which way the bottom bar moves from one tab to another (T3): 1 to a tab on the right, -1 to the left, 0 when the bar
+ *  is not shown (desktop) or either place has no tab (Learn). Read from the bar itself, so it follows the tabs' order. */
+export function navStep(from: Section, to: Section): number {
+  const a = document.getElementById(`nav-${from}-btn`), b = document.getElementById(`nav-${to}-btn`);
+  if (!a || !b || !a.offsetParent || !b.offsetParent) return 0;
+  return Math.sign(b.offsetLeft - a.offsetLeft);
+}
+
+export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, onBook, onSaved, onReview, showPlay, onPlay }: {
   active: Section;
   showPlay: boolean;
+  onPlay?: (event: MouseEvent<HTMLAnchorElement>) => void;
   onToday: () => void;
   savedCount: number;
   savedReady: boolean;
@@ -224,7 +235,7 @@ export function BottomNav({ active, savedCount, savedReady, dueCount, onToday, o
       <button type="button" id="nav-review-btn" aria-current={active === 'review' ? 'page' : undefined} onClick={onReview}>
         <CardsIcon />Review<DueCount count={dueCount} />
       </button>
-      {showPlay && <a id="nav-play-btn" href="/play"><PlayIcon />Play</a>}
+      {showPlay && <a id="nav-play-btn" href="/play" onClick={onPlay}><PlayIcon />Play</a>}
     </nav>
   );
 }

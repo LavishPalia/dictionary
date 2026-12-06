@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Light } from '@/lib/lighting';
-import { isLite, prefersReducedMotion, useLite, useReducedMotion } from '@/lib/motion';
+import { isLite, prefersReducedMotion, useArrivedDuring, useLite, useReducedMotion } from '@/lib/motion';
 import { aimToScene, clampScene, DEFAULT_AIM, lampGeometry, readDesk, SCENE_W, type Aim, type LightVersion } from '@/lib/desk';
 import { LampArt, lampLabel, shadeHitStyle } from '@/components/desk/LampArt';
 import { createDeskLight } from './deskLight';
@@ -55,6 +55,8 @@ export function DeskScene({ wide, light, onToggleLamp, book, notebook }: DeskSce
   scaleRef.current = scale;
   const [aim, setAim] = useState<Aim>(aimToScene(DEFAULT_AIM));
   const [version, setVersion] = useState<LightVersion>('A');
+  // Brought in by a switch of screen (T3), whose cross-fade is its arrival: its own fade-in would fade it twice.
+  const switched = useArrivedDuring('place');
 
   useEffect(() => { setAim(clampScene(aimToScene(readDesk().aim ?? DEFAULT_AIM))); }, []);
   // B unless motion is reduced, the browser lacks SVG lighting filters, the session is on the lite tier, or this device
@@ -95,7 +97,7 @@ export function DeskScene({ wide, light, onToggleLamp, book, notebook }: DeskSce
   return (
     <div className="desk-scene-box" ref={boxRef} id="desk-scene">
       {wide && (
-        <div ref={sceneRef} className={`desk-scene desk-scene--${version.toLowerCase()}${click ? ' desk-scene--click' : ''}`}
+        <div ref={sceneRef} className={`desk-scene desk-scene--${version.toLowerCase()}${click ? ' desk-scene--click' : ''}${switched ? ' desk-scene--switched' : ''}`}
           style={{ transform: `scale(${scale})`, ...poolVars(aim) } as React.CSSProperties}>
           <div className="desk-pen" aria-hidden="true" />
           <div className="desk-daylight" aria-hidden="true" />

@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { deskCanRemember, readDesk, writeDesk } from '@/lib/desk';
-import { EASE, haptic, liveExitMs, motionLevel } from '@/lib/motion';
+import { EASE, haptic, liveExitMs, motionLevel, useArrivedDuring } from '@/lib/motion';
 import { localDate } from '@/lib/review';
 import type { TodayWord } from '@/lib/today-words';
 
@@ -13,7 +13,8 @@ import type { TodayWord } from '@/lib/today-words';
 /** How many words the notebook lists (the latest). */
 export const NOTEBOOK_SHOWN = 4;
 const INK_MS = 500, INK_GAP_MS = 120;
-/** The desk scene fades in over 350 ms; ink waits for it, so the two never stack. */
+/** The desk scene fades in over 350 ms (desk.css); ink waits for it, so the two never stack. Brought in by a switch of
+ *  screen (T3), the desk has no fade of its own and the notebook is not seen (useSeen) until the switch is over. */
 const ARRIVE_MS = 380;
 
 /** A roll of the count from an older number (N1): the old digit goes up and out, the new one comes up under it. */
@@ -26,6 +27,7 @@ export function useNotebookInk(list: RefObject<HTMLUListElement | null>, words: 
   // When the last word is done, in ms after the last change (a ref: the tick reads it in the same commit).
   const endMs = useRef(0);
   const mountedAt = useRef(0);
+  const switched = useArrivedDuring('place');
   useLayoutEffect(() => {
     const ul = list.current;
     if (editing || !ul || !seen) return;
@@ -43,7 +45,7 @@ export function useNotebookInk(list: RefObject<HTMLUListElement | null>, words: 
     // The cheap question first: is anything new? Only then is storage probed.
     if ((!fresh.length && words.length <= before) || motionLevel() === 'off' || !deskCanRemember()) { if (changed) save(); return; }
     // Only the notebook's own arrival is waited for, once; later words (saved while it is open) start at once.
-    const wait = Math.max(0, ARRIVE_MS - (now - mountedAt.current));
+    const wait = switched ? 0 : Math.max(0, ARRIVE_MS - (now - mountedAt.current));
     const each = liveExitMs(INK_MS), gap = liveExitMs(INK_GAP_MS);
     let end = wait;
     const anims: Animation[] = [];
@@ -62,7 +64,7 @@ export function useNotebookInk(list: RefObject<HTMLUListElement | null>, words: 
     if (wait === 0) { begin(); return; }
     const t = window.setTimeout(begin, wait);
     return () => { if (!started) { window.clearTimeout(t); anims.forEach((x) => x.cancel()); } };
-  }, [list, words, editing, seen]);
+  }, [list, words, editing, seen, switched]);
   // The roll is over after its delay and the 220 ms turn; it must not be there to replay when the notebook is rebuilt.
   useEffect(() => {
     if (!roll) return;

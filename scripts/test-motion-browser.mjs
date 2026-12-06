@@ -1,5 +1,6 @@
 // Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, the reduce-motion
-// setting, the Motion levels (Full, Calm, Off) with their ticks, and dragging a phone sheet down, at desktop and phone sizes.
+// setting, the Motion levels (Full, Calm, Off) with their ticks, dragging a phone sheet down, a phone's long jump and an
+// offer sent into ⋯, at desktop and phone sizes.
 // Usage: node scripts/test-motion-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -58,6 +59,26 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// View Transitions started from now on (T3, W6): for each, what <html> said and what was named as it started, whether it
+// was cut short, and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [n + '@' + (e.id || (typeof e.className === 'string' ? e.className.split(' ')[0] : e.tagName))] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.catch((e) => { rec.cut = e?.name ?? String(e); });
+    t.finished.then(() => setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, named: named() }; }, 50));
+    return t; };
+  return true; })()`;
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
+// What <html> and the page still carry: transition marks, and elements with a view-transition-name.
+const VT_LEFT = `({ marks: ['data-vt', 'data-vt-slide'].filter((a) => document.documentElement.hasAttribute(a)),
+  named: [...document.querySelectorAll('body *')].filter((e) => getComputedStyle(e).viewTransitionName !== 'none').map((e) => e.id || e.className) })`;
 
 async function main() {
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -105,6 +126,16 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
 
     // ── usePresence on a blank page (C3, C4): when an exit ends, an exit time of 0, reopening, the overlay store ──
     await send('Page.navigate', { url: 'about:blank' });
@@ -1388,6 +1419,278 @@ async function main() {
         && await goneSoon('#word-sheet') && await evaluate(`document.activeElement?.textContent === 'Camel'`), offLift);
     await reduce(false);
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+    // ── One View Transition at a time (T3 with W6): one started before the last is over cuts it short, cleanly ──
+    await reduce(false);
+    check('overlap: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
+    await sleep(500);
+    const shownNow = () => evaluate(`document.querySelector('#review-screen') ? 'review' : document.querySelector('#saved-screen') ? 'saved' : 'book'`);
+    await evaluate(VT_WATCH);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); document.querySelector('#open-review-btn').click(); true`);
+    let vtLog = await evaluate(VT_LOG);
+    let left = await evaluate(VT_LEFT);
+    check('T3: a second switch before the first is over cuts it short (no error): Review shows, and no mark or name is left',
+      vtLog.length === 2 && vtLog.every((r) => r.kind === 'place') && vtLog[0].cut === 'AbortError' && !vtLog[1].cut
+        && (await shownNow()) === 'review' && left.marks.length === 0 && left.named.length === 0, { vtLog, left });
+    await evaluate(`history.back(); true`);
+    await sleep(700);
+    check('T3: the quick pair spent one Back step, as two taps one after the other would', (await shownNow()) === 'book', await shownNow());
+    await evaluate(VT_WATCH);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click();
+      [...document.querySelectorAll('.entry-text')].find((p) => p.textContent.startsWith('Camel') && p.style.cursor === 'pointer').click(); true`);
+    vtLog = await evaluate(VT_LOG);
+    left = await evaluate(VT_LEFT);
+    check('T3 + W6: a word tapped while a switch is starting cuts the switch short: the glide names only that headword, and after it only the title of the card',
+      vtLog.map((r) => r.kind).join() === 'place,glide' && vtLog[1].named.length === 1 && vtLog[1].named[0].startsWith('word-headword@') && !vtLog[1].cut
+        && (await evaluate(`document.querySelector('#word-sheet-title')?.textContent`)) === 'Camel' && left.marks.length === 0 && left.named.join() === 'word-sheet-title', { vtLog, left });
+    await key('Escape');
+    await sleep(500);
+    check('overlap: no view-transition errors in the console', vtErrors.length === 0, vtErrors);
+
+    // ── N9: a long jump on a phone flicks three page edges past, then the new page fades in ──
+    // Each frame while it plays: the copy of the page jumped from (its page label and opacity), and where each edge is.
+    const jumpWatch = (ms) => `(async () => { const t0 = performance.now(), rows = []; let timing = null, last = '';
+      while (performance.now() - t0 < ${ms}) {
+        const j = document.querySelector('.phone-turn-jump'), edges = j ? [...j.querySelectorAll('.phone-jump-edge')] : [];
+        if (j && !timing && j.getAnimations().length) timing = { fade: j.getAnimations().map((a) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.easing]; })[0],
+          edges: edges.map((e) => e.getAnimations().map((a) => { const t = a.effect.getTiming(); return [t.duration, t.delay, t.easing]; })[0] ?? null), width: j.offsetWidth };
+        const row = j ? { copy: j.querySelector('.page-number-btn')?.textContent, live: document.querySelector('#mobile-page .page-number-btn')?.textContent,
+          opacity: Number(getComputedStyle(j).opacity), hidden: j.getAttribute('aria-hidden'), taps: getComputedStyle(j).pointerEvents,
+          x: edges.map((e) => Math.round(new DOMMatrix(getComputedStyle(e).transform).m41)), vt: document.documentElement.dataset.vt ?? null } : null;
+        const key = JSON.stringify(row);
+        if (key !== last) { rows.push({ t: Math.round(performance.now() - t0), ...(row ?? { gone: true }) }); last = key; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { rows, timing }; })()`;
+    const goToPage = async (n) => {
+      await evaluate(`document.querySelector('#page-number-btn').click(); true`);
+      await sleep(500);
+      await evaluate(`(() => { const input = document.querySelector('#goto-page-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(input, '${n}'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      const watch = evaluate(jumpWatch(1500));
+      await evaluate(`document.querySelector('#goto-go-btn').click(); true`);
+      return watch;
+    };
+    await reduce(false);
+    for (const level of ['full', 'calm', 'off']) {
+      await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'full' ? '' : `, motion: '${level}'`} })); true`);
+      await open('/page/40', phone);
+      await sleep(600);
+      const jump = await goToPage(200);
+      const seen = jump.rows.filter((r) => !r.gone);
+      const moved = (i) => seen.findIndex((r) => r.x[i] < 0);
+      const gone = jump.rows.at(-1)?.gone === true;
+      if (level === 'full') {
+        check('N9 phone: Go to page 200 from 40 keeps page 40 on top of page 200, out of the way of taps and screen readers, then lets it go',
+          seen.length > 0 && seen.every((r) => r.copy === '40' && r.live === '200' && r.hidden === 'true' && r.taps === 'none') && gone, jump.rows);
+        check('N9 phone: three page edges flick past, right to left, one after the other (60 ms each, 40 ms apart, ease-in), then the page fades in over 120 ms: 260 ms in all',
+          jump.timing?.edges.length === 3 && jump.timing.edges.every((e, i) => e && e[0] === 60 && e[1] === i * 40 && e[2] === 'cubic-bezier(0.4, 0, 1, 1)')
+            && jump.timing.fade[0] === 120 && jump.timing.fade[1] === 140 && jump.timing.fade[1] + jump.timing.fade[0] < 300, jump.timing);
+        check('N9 phone: each edge crosses the whole page, starting after the one before',
+          seen.some((r) => r.x.every((x) => x === -(jump.timing.width + 36))) && moved(0) >= 0 && moved(0) <= moved(1) && moved(1) <= moved(2)
+            && seen.slice(0, moved(2)).every((r) => r.opacity === 1), { moved: [0, 1, 2].map(moved), rows: jump.rows });
+        // Four pages or fewer is not a long jump (the desktop riffles from five).
+        await sleep(400);
+        const near = await goToPage(204);
+        check('N9 phone: a jump of four pages has no flick', near.rows.every((r) => r.gone) && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '204', near.rows);
+        await sleep(400);
+        const step = evaluate(jumpWatch(1000));
+        await evaluate(`document.querySelector('button[aria-label="Next page"]').click(); true`);
+        const one = await step;
+        check('N9 phone: a one-page turn has no flick (the leaf turns as before)', one.rows.every((r) => r.gone)
+          && (await evaluate(`document.querySelector('#mobile-page .page-number-btn')?.textContent`)) === '205', one.rows);
+        // A search from Today: the book arrives (T3) open at the page it was left at, and flicks on once it is on screen.
+        await evaluate(`document.querySelector('#nav-today-btn').click(); true`);
+        await sleep(800);
+        await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          set.call(input, 'zebra'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+        await evaluate(`(async () => { for (let i = 0; i < 40 && !document.querySelector('#lookup-panel[data-state="open"] [role="option"]'); i++) await new Promise((r) => setTimeout(r, 100)); return true; })()`);
+        const fromToday = evaluate(jumpWatch(1500));
+        await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].find((o) => o.querySelector('.lookup-hw')?.textContent === 'Zebra').click(); true`);
+        const far = await fromToday;
+        const shown = far.rows.filter((r) => !r.gone), firstMove = shown.findIndex((r) => r.x.some((x) => x < 0));
+        check('N9 phone: a search from Today moves to the book open at page 205, and its edges flick only once the switch is over',
+          shown.length > 0 && shown.every((r) => r.copy === '205') && shown.some((r) => r.vt === 'place') && firstMove > 0
+            && shown.slice(firstMove).every((r) => r.vt === null) && far.rows.at(-1).gone, far.rows);
+      } else {
+        check(`N9 phone, ${level}: the long jump only fades (120 ms, no edges)`, seen.length > 0 && seen.every((r) => r.copy === '40' && r.live === '200' && r.x.length === 0)
+          && jump.timing?.edges.length === 0 && jump.timing.fade[0] === 120 && jump.timing.fade[1] === 0 && gone, jump);
+      }
+    }
+
+    // ── N10: "Not now" sends the offer into ⋯, which bumps once ──
+    const lookedUp = Date.now() - 60000;
+    const notNow = () => evaluate(`(async () => {
+      const card = document.querySelector('#today-bookplate').getBoundingClientRect(), menu = document.querySelector('#menu-btn').getBoundingClientRect();
+      const t0 = performance.now(), rows = []; let ghost = null, bumps = [], bumpAt = null;
+      document.querySelector('#bookplate-not-now').click();
+      while (performance.now() - t0 < 800) {
+        const g = document.querySelector('.motion-flying-card'), real = document.querySelector('#today-bookplate');
+        if (g && !ghost) ghost = { ids: g.querySelectorAll('[id]').length + (g.id ? 1 : 0), hidden: g.getAttribute('aria-hidden'), inert: g.inert,
+          timing: g.getAnimations().map((a) => a.effect.getTiming().duration) };
+        const r = g?.getBoundingClientRect();
+        rows.push({ t: Math.round(performance.now() - t0), ghost: r ? [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), Math.round(r.width)] : null,
+          real: real ? getComputedStyle(real).visibility : null, dock: document.querySelector('#offer-dock')?.dataset.state ?? null });
+        for (const a of document.querySelector('#menu-btn').getAnimations()) if (!bumps.includes(a)) { bumps.push(a); bumpAt ??= rows.at(-1).t; }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      const goneAt = rows.find((r, i) => i > 0 && r.ghost === null && rows[i - 1].ghost !== null)?.t ?? null;
+      return { card: [Math.round(card.left + card.width / 2), Math.round(card.top + card.height / 2), Math.round(card.width)],
+        menu: [Math.round(menu.left + menu.width / 2), Math.round(menu.top + menu.height / 2)], ghost, rows,
+        bumps: bumps.map((a) => ({ ms: a.effect.getTiming().duration, frames: a.effect.getKeyframes().map((k) => k.transform) })), bumpAt, goneAt,
+        after: { card: Boolean(document.querySelector('#today-bookplate')), ghost: Boolean(document.querySelector('.motion-flying-card')), dock: Boolean(document.querySelector('#offer-dock')),
+          stored: JSON.parse(localStorage.getItem('panna_settings') || '{}').bookplateOffer ?? null } };
+    })()`);
+    for (const level of ['full', 'calm']) {
+      await evaluate(`localStorage.setItem('panna_tours', JSON.stringify({ welcomeDone: true, tipsOff: true }));
+        localStorage.setItem('panna_history', JSON.stringify([{ normalized: 'calm', headword: 'Calm', meaning_hi: 'शांत', first_at: ${lookedUp}, last_at: ${lookedUp}, count: 1, lookups: [${lookedUp}], source: 'search', page: null }]));
+        localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'calm' ? ", motion: 'calm'" : ''} })); true`);
+      await open('/page/40', phone);
+      const offered = await evaluate(`(async () => { for (let i = 0; i < 60 && !document.querySelector('#offer-dock #today-bookplate'); i++) await new Promise((r) => setTimeout(r, 100)); return Boolean(document.querySelector('#offer-dock #today-bookplate')); })()`);
+      await sleep(500);
+      const out = offered ? await notNow() : null;
+      const flown = out?.rows.filter((r) => r.ghost) ?? [];
+      if (level === 'full') {
+        check('N10 phone: the bookplate offer shows in the dock', offered);
+        check('N10 phone: Not now hides the card at once, and a copy of it (no ids, hidden from screen readers, inert) flies for 280 ms',
+          out?.rows[0]?.real === 'hidden' && out.ghost?.ids === 0 && out.ghost.hidden === 'true' && out.ghost.inert === true && out.ghost.timing[0] === 280, out);
+        check("N10 phone: the copy leaves from the card's place, rises above ⋯ on the save star's arc, and lands on ⋯ at 6% of its size",
+          flown.length > 3 && Math.abs(flown[0].ghost[0] - out.card[0]) <= 2 && Math.abs(flown[0].ghost[1] - out.card[1]) <= 2
+            && flown.some((r) => r.ghost[1] < out.menu[1] - 10) && Math.abs(flown.at(-1).ghost[0] - out.menu[0]) <= 3 && Math.abs(flown.at(-1).ghost[1] - out.menu[1]) <= 3
+            && flown.at(-1).ghost[2] <= Math.round(out.card[2] * 0.06) + 2, { card: out?.card, menu: out?.menu, flown: flown.map((r) => r.ghost) });
+        check('N10 phone: ⋯ bumps once (200 ms) as the copy lands', out?.bumps.length === 1 && out.bumps[0].ms === 200 && out.bumps[0].frames[1] === 'scale(1.22)' && out.goneAt !== null && out.bumpAt >= out.goneAt, { bumps: out?.bumps, bumpAt: out?.bumpAt, goneAt: out?.goneAt });
+      } else {
+        check('N10 phone, calm: no copy flies and ⋯ stays still: the card leaves with the dock (its slide and fade)',
+          offered && flown.length === 0 && out.bumps.length === 0 && out.rows[0].real === 'visible' && out.rows.some((r) => r.dock === 'closing'), out);
+      }
+      check(`N10 phone, ${level}: afterwards no card, no copy and no dock are left, and the answer is kept`,
+        out?.after.card === false && !out.after.ghost && !out.after.dock && out.after.stored === 'done', out?.after);
+    }
+    await evaluate(`localStorage.removeItem('panna_history'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
+    // ── PR E final review: the cross-fades keep their additive blend; closing Saved shows the list scrolled; taps go through; the lite tier; /word/ popstates; the tapped row ──
+    const pixelsAt = async (points) => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      return evaluate(`(async () => { const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        return ${JSON.stringify(points)}.map(([a, b]) => Array.from(x.getImageData(a, b, 1, 1).data).slice(0, 3)); })()`);
+    };
+    const quiet = `localStorage.setItem('panna_tours', JSON.stringify({ welcomeDone: true, tipsOff: true })); localStorage.setItem('panna_visited', '1');`;
+    for (const lighting of ['day', 'evening']) {
+      await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: '${lighting}' })); true`);
+      await open('/page/40', desktop);
+      await sleep(1200);
+      // Three bare spots of the header itself (not on a button or the search box).
+      const header = await evaluate(`(() => { const h = document.querySelector('.app-header'), r = h.getBoundingClientRect(), out = [];
+        for (let x = Math.round(r.left) + 4; x < r.right - 4 && out.length < 3; x += 7) for (const y of [Math.round(r.top + 3), Math.round(r.bottom - 3), Math.round(r.top + r.height / 2)])
+          if (document.elementFromPoint(x, y) === h) { out.push([x, y]); break; } return out; })()`);
+      const rest = await pixelsAt(header);
+      // Paused 80 ms into the cross-fade: the header is the same in both pictures, so it must keep its brightness.
+      const mid = async (extra = '') => {
+        await evaluate(`(async () => { ${extra}
+          window.__mid = null; document.querySelector('#open-bookmarks-btn').click();
+          for (let i = 0; i < 200; i++) { await new Promise((r) => requestAnimationFrame(r)); const a = document.getAnimations().filter((x) => x.effect?.pseudoElement); if (a.length) { a.forEach((x) => { x.pause(); x.currentTime = 80; }); break; } }
+          await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r));
+          const cs = (p) => getComputedStyle(document.documentElement, p).mixBlendMode;
+          window.__mid = { old: cs('::view-transition-old(root)'), nw: cs('::view-transition-new(root)'), n: document.getAnimations().filter((x) => x.effect?.pseudoElement).length };
+          return true; })()`);
+        const got = await pixelsAt(header);
+        const info = await evaluate(`(async () => { const r = window.__mid; document.getAnimations().filter((x) => x.effect?.pseudoElement).forEach((x) => x.play());
+          await new Promise((res) => setTimeout(res, 700)); return r; })()`);
+        return { got, info };
+      };
+      const fixed = await mid();
+      check(`T3 ${lighting}: both pictures of a switch keep the browser's additive blend (plus-lighter)`, fixed.info?.old === 'plus-lighter' && fixed.info?.nw === 'plus-lighter' && fixed.info.n > 0, fixed.info);
+      // (Saved's own lighting under the header can differ a little from the book's, so the 80 ms picture may sit between the two rests.)
+      const after = await pixelsAt(header);
+      const between = fixed.got.every((p, i) => p.every((v, j) => v >= Math.min(rest[i][j], after[i][j]) - 3 && v <= Math.max(rest[i][j], after[i][j]) + 3));
+      check(`T3 ${lighting}: paused at 80 ms the header keeps its brightness: between its rest before and after (within 3 of 255), no dip`, between, { rest, mid: fixed.got, after });
+      await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+      await sleep(900);
+      // Without the blend (as the browser's own animation was replaced before), the same moment dips: shows the check can fail.
+      const broken = await mid(`window.__s = document.createElement('style'); window.__s.textContent = ':root[data-vt]::view-transition-old(root), :root[data-vt]::view-transition-new(root) { mix-blend-mode: normal !important; }'; document.head.appendChild(window.__s);`);
+      console.log(`  (info) ${lighting} header pixels: rest ${JSON.stringify(rest)}, after ${JSON.stringify(after)}, paused 80 ms ${JSON.stringify(fixed.got)}, same moment without the blend ${JSON.stringify(broken.got)}`);
+      await evaluate(`window.__s?.remove(); document.querySelector('#open-bookmarks-btn').click(); true`);
+      await sleep(900);
+    }
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
+    // Closing Saved back to Today: the list goes to the top when the switch is made, not before (the old picture shows it scrolled).
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-today-btn').click(); true`);
+    await sleep(700);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+    await sleep(700);
+    const closingSaved = await evaluate(`(async () => {
+      const pad = document.createElement('div'); pad.id = 't-pad'; pad.style.cssText = 'height:4000px'; document.body.appendChild(pad);
+      window.scrollTo(0, 900); await new Promise((r) => setTimeout(r, 100));
+      const rec = { before: window.scrollY, calledAt: null, inCallback: null };
+      const orig = document.startViewTransition.bind(document);
+      document.startViewTransition = (cb) => { rec.calledAt = window.scrollY; return orig(() => { rec.inCallback = window.scrollY; return cb(); }); };
+      document.querySelector('#open-bookmarks-btn').click();
+      await new Promise((r) => setTimeout(r, 900));
+      rec.after = window.scrollY; rec.shown = document.querySelector('#saved-screen') ? 'saved' : 'other'; pad.remove(); document.startViewTransition = orig;
+      return rec; })()`);
+    check('T3: closing Saved to Today keeps the list scrolled until the switch is made, then takes it to the top',
+      closingSaved.before === 900 && closingSaved.calledAt === 900 && closingSaved.inCallback === 900 && closingSaved.after === 0 && closingSaved.shown === 'other', closingSaved);
+
+    // (Taps during a switch: with the pictures up, Chromium hit-tests only <html>, even with pointer-events: none on the
+    // pseudo-tree, so a tap in those ms is lost; DictionaryApp's pendingSectionRef is the keyboard backstop. Nothing to test.)
+    await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
+    // Lite tier: a phone's switch is a cross-fade only (no slide).
+    for (const lite of [false, true]) {
+      await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); ${lite ? "sessionStorage.setItem('panna_motion_lite', '1')" : "sessionStorage.removeItem('panna_motion_lite')"}; true`);
+      await open('/page/40', phone);
+      await sleep(800);
+      const seenSlide = await evaluate(`(async () => { const r = { tier: document.documentElement.getAttribute('data-motion-tier'), slide: null, vt: false };
+        document.querySelector('#nav-saved-btn').click();
+        for (let i = 0; i < 40; i++) { await new Promise((x) => requestAnimationFrame(x)); const h = document.documentElement; if (h.dataset.vt === 'place') r.vt = true; if (h.hasAttribute('data-vt-slide')) r.slide = h.getAttribute('data-vt-slide'); }
+        return r; })()`);
+      check(`T3 phone, ${lite ? 'lite tier: a cross-fade only, no slide' : 'full tier: the screen slides'}`, seenSlide.vt && (lite ? seenSlide.slide === null && seenSlide.tier === 'lite' : seenSlide.slide !== null), seenSlide);
+    }
+    await evaluate(`sessionStorage.removeItem('panna_motion_lite'); true`);
+
+    // A popstate to a /word/ address opens the card without a place switch started under it.
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-today-btn').click(); true`);
+    await sleep(800);
+    await evaluate(VT_WATCH);
+    await evaluate(`{ const { panna, ...rest } = history.state ?? {}; history.replaceState(rest, '', '/word/Camel'); window.dispatchEvent(new PopStateEvent('popstate', { state: rest })); } true`);
+    await sleep(1200);
+    const popped = await evaluate(`({ log: window.__vtLog.map((r) => r.kind), title: document.querySelector('#word-sheet-title')?.textContent ?? null })`);
+    check('T3: a popstate to /word/Camel starts no place transition, and the card opens', !popped.log.includes('place') && popped.title === 'Camel', popped);
+
+    // The Saved glide starts from the tapped row, even when another visible headword reads the same.
+    await evaluate(`${quiet} localStorage.setItem('panna_saved_words', JSON.stringify([{ normalized: 'zebra', headword: 'Zebra', meaning_hi: 'ज़ेबरा', saved_at: Date.now() }, { normalized: 'camel', headword: 'Camel', meaning_hi: 'ऊँट', saved_at: Date.now() - 1000 }])); true`);
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+    await sleep(900);
+    const rowSource = await evaluate(`(async () => {
+      const rows = [...document.querySelectorAll('#saved-screen .saved-open')];
+      const row = rows.find((r) => r.querySelector('.saved-hw')?.textContent.trim() === 'Camel');
+      const decoy = document.createElement('span'); decoy.className = 'saved-hw'; decoy.id = 't-decoy'; decoy.textContent = 'Camel';
+      document.querySelector('#saved-screen').prepend(decoy);
+      const rec = {}; const orig = document.startViewTransition.bind(document);
+      document.startViewTransition = (cb) => { if (document.documentElement.dataset.vt === 'glide') { rec.decoy = getComputedStyle(decoy).viewTransitionName; rec.row = getComputedStyle(row.querySelector('.saved-hw')).viewTransitionName; } return orig(cb); };
+      row.click();
+      await new Promise((r) => setTimeout(r, 900)); document.startViewTransition = orig; decoy.remove(); return rec; })()`);
+    check('W6: the Saved glide starts from the tapped row, not the first visible headword with the same text', rowSource.row === 'word-headword' && rowSource.decoy === 'none', rowSource);
+    await evaluate(`localStorage.removeItem('panna_saved_words'); true`);
+
+    // N10 follows Page-turn speed: Slow (x1.3) flies for 364 ms and bumps for 260 ms.
+    await evaluate(`localStorage.setItem('panna_history', JSON.stringify([{ normalized: 'calm', headword: 'Calm', meaning_hi: 'शांत', first_at: ${lookedUp}, last_at: ${lookedUp}, count: 1, lookups: [${lookedUp}], source: 'search', page: null }]));
+      localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', speed: 'slow' })); true`);
+    await open('/page/40', phone);
+    await evaluate(`(async () => { for (let i = 0; i < 60 && !document.querySelector('#offer-dock #today-bookplate'); i++) await new Promise((r) => setTimeout(r, 100)); return true; })()`);
+    await sleep(500);
+    const slowOut = await notNow();
+    check('N10 phone, Slow speed: the copy flies for 364 ms and ⋯ bumps for 260 ms (x the speed)',
+      slowOut.ghost?.timing[0] === 364 && slowOut.bumps.length === 1 && slowOut.bumps[0].ms === 260, { timing: slowOut.ghost?.timing, bumps: slowOut.bumps });
+    await evaluate(`localStorage.removeItem('panna_history'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

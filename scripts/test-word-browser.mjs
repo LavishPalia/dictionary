@@ -26,6 +26,23 @@ const FAKE_SYNTH = `(() => {
   window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
   Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
 })();`;
+// View Transitions started from now on (W6): for each, what <html> said and what was named (and whether it was on screen)
+// as it started, and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [{ name: n, id: e.id, cls: typeof e.className === 'string' ? e.className : '', text: e.textContent.trim(), shown: e.getBoundingClientRect().width > 0 }] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.catch((e) => { rec.error = String(e?.message ?? e); });
+    t.finished.then(() => setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, named: named() }; }, 50));
+    return t; };
+  return true; })()`;
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after || r.error))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = 9319 + Number(process.env.PANNA_CDP_OFFSET || 0);
 const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
@@ -86,6 +103,16 @@ async function main() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_SYNTH });
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
 
     const sheet = () => evaluate(`(() => {
       const d = document.querySelector('#word-sheet');
@@ -172,10 +199,16 @@ async function main() {
 
       check(`${sizeName}: page 16 loads`, await open(`/page/${CAMEL_PAGE}`, size));
       // The desktop spread also renders non-interactive copies of pages for the page-turn animation.
+      await evaluate(VT_WATCH);
       await evaluate(`[...document.querySelectorAll('.entry-text')].find((p) => p.textContent.startsWith('Camel') && p.style.cursor === 'pointer').click(); true`);
-      await sleep(600);
+      const glides = await evaluate(VT_LOG);
+      await sleep(200);
       s = await sheet();
       check(`${sizeName}: tapping an entry opens its sheet`, s?.name === 'Camel' && await evaluate(`location.pathname === '/word/Camel'`), s?.name);
+      const g = glides.filter((r) => r.kind === 'glide');
+      check(`${sizeName}: W6: the headword glides from the page: only the tapped entry's headword (on screen, not a hidden copy) is named as it starts, only the card's title after`,
+        g.length === 1 && !g[0].error && g[0].named.length === 1 && g[0].named[0].name === 'word-headword' && g[0].named[0].cls.includes('entry-headword')
+          && g[0].named[0].text === 'Camel' && g[0].named[0].shown && g[0].after?.kind === null && g[0].after.named.length === 1 && g[0].after.named[0].id === 'word-sheet-title', glides);
       check(`${sizeName}: reviewed entry has no "not yet checked by a reviewer" note`, s && !s.text.includes('not yet checked by a reviewer'));
       check(`${sizeName}: Hindi meaning is shown large`, await evaluate(`parseFloat(getComputedStyle(document.querySelector('.word-hi')).fontSize) >= 28`));
       await evaluate(`document.querySelector('#see-on-page-btn').click(); true`);
@@ -183,6 +216,7 @@ async function main() {
       check(`${sizeName}: "See on page" closes the sheet and marks the word on the page`,
         !(await sheet()) && await evaluate(`[...document.querySelectorAll('.pencil-underlined')].some((e) => e.textContent.trim() === 'Camel')`));
       check(`${sizeName}: nothing overflows sideways`, await evaluate(`document.documentElement.scrollWidth <= innerWidth`));
+      check(`${sizeName}: no view-transition errors in the console`, vtErrors.length === 0, vtErrors);
 
       // ── The example sentence ──
       const exampleCard = () => evaluate(`(() => {

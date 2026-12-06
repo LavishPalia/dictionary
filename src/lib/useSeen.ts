@@ -1,17 +1,19 @@
 'use client';
 
 import { useLayoutEffect, useState, type RefObject } from 'react';
+import { subscribeTransitions, transitionRunning } from './view-transition';
 
 /** Whether the element is in front of the reader right now: the tab is showing, the element is not hidden (a hidden Today
- *  consumes nothing) and at least `threshold` of it is on screen and clear of the phone's fixed bottom bar. It follows the
- *  reader: scrolled away it turns false again, so one-time moments (ink, ticks) are never used up unseen. */
+ *  consumes nothing), no switch of screen is still fading it in (T3) and at least `threshold` of it is on screen and clear
+ *  of the phone's fixed bottom bar. It follows the reader: scrolled away it turns false again, so one-time moments (ink,
+ *  ticks) are never used up unseen. */
 export function useSeen(ref: RefObject<Element | null>, threshold = 0.5): boolean {
   const [seen, setSeen] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
-      if (document.visibilityState !== 'visible' || getComputedStyle(el).visibility === 'hidden') return false;
+      if (document.visibilityState !== 'visible' || transitionRunning('place') || getComputedStyle(el).visibility === 'hidden') return false;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return false;
       // The bottom bar sits over the page, so what is under it is not seen.
@@ -30,7 +32,9 @@ export function useSeen(ref: RefObject<Element | null>, threshold = 0.5): boolea
     addEventListener('scroll', soon, { passive: true, capture: true });
     addEventListener('resize', soon);
     document.addEventListener('visibilitychange', update);
+    const stopTransitions = subscribeTransitions(soon);
     return () => {
+      stopTransitions();
       io?.disconnect(); if (raf) cancelAnimationFrame(raf);
       removeEventListener('scroll', soon, true); removeEventListener('resize', soon);
       document.removeEventListener('visibilitychange', update);

@@ -20,6 +20,30 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// View Transitions started from now on (W6): for each, what <html> said and what was named (with where) as it started,
+// and what is still named once it is over.
+const VT_WATCH = `(() => { if (window.__vtLog) { window.__vtLog.length = 0; return true; } window.__vtLog = [];
+  const orig = document.startViewTransition?.bind(document); if (!orig) return false;
+  const named = () => [...document.querySelectorAll('body *')].flatMap((e) => { const n = getComputedStyle(e).viewTransitionName;
+    return n && n !== 'none' ? [{ name: n, id: e.id, cls: typeof e.className === 'string' ? e.className : '', text: e.textContent.trim(), top: Math.round(e.getBoundingClientRect().top) }] : []; });
+  document.startViewTransition = (cb) => {
+    const html = document.documentElement, rec = { kind: html.dataset.vt ?? null, named: named() };
+    window.__vtLog.push(rec);
+    const t = orig(cb);
+    t.ready.catch((e) => { rec.error = String(e?.message ?? e); });
+    t.finished.then(() => setTimeout(() => { rec.after = { kind: html.dataset.vt ?? null, named: named() }; }, 50));
+    return t; };
+  return true; })()`;
+// The transitions logged since VT_WATCH, once each one is over (up to 3 s).
+const VT_LOG = `(async () => { const t0 = performance.now();
+  while (performance.now() - t0 < 3000 && !(window.__vtLog.length && window.__vtLog.every((r) => r.after || r.error))) await new Promise((r) => setTimeout(r, 20));
+  return window.__vtLog; })()`;
+// A glide (W6) that named only `cls` with `text` as it started, and left only the card's title named once over.
+const glidOnly = (log, cls, text) => {
+  const g = log.filter((r) => r.kind === 'glide');
+  return g.length === 1 && !g[0].error && g[0].named.length === 1 && g[0].named[0].name === 'word-headword' && g[0].named[0].cls.split(' ').includes(cls)
+    && g[0].named[0].text === text && g[0].after?.kind === null && g[0].after.named.length === 1 && g[0].after.named[0].id === 'word-sheet-title';
+};
 // Measures `measure` (an expression that may use `el`) while an animation on `target` (an expression for the element, its subtree
 // included) is running and has played at least `minMs`, whatever the machine's speed: it reads the animation's own clock, so
 // no fixed wait is left to guess. Null if none got that far in 3 s.
@@ -74,6 +98,16 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
+    const vtErrors = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      const text = m.method === 'Log.entryAdded' ? m.params.entry.text
+        : m.method === 'Runtime.exceptionThrown' ? (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+        : m.method === 'Runtime.consoleAPICalled' ? m.params.args.map((a) => a.value ?? a.description).join(' ') : '';
+      if (/view-transition|transition was/i.test(text)) vtErrors.push(text);
+    });
+    await send('Log.enable');
 
     const DAY = 24 * 60 * 60 * 1000;
     // Saved items as the app stores them, with known save times.
@@ -256,10 +290,14 @@ async function main() {
       await key('ArrowRight');
       await sleep(600);
       check(`${sizeName}: arrow keys do not turn the hidden book's pages`, await evaluate(`location.pathname`) === `/page/${CAMEL_PAGE}`, await evaluate('location.pathname'));
+      await evaluate(VT_WATCH);
       await evaluate(`[...document.querySelectorAll('#saved-screen .saved-open')].find((b) => b.textContent.startsWith('Ceremony')).click(); true`);
-      await sleep(700);
+      let glides = await evaluate(VT_LOG);
+      await sleep(300);
       check(`${sizeName}: tapping a saved word opens its sheet over Saved`,
         await evaluate(`document.querySelector('#word-sheet-title')?.textContent === 'Ceremony' && Boolean(document.querySelector('#saved-screen'))`));
+      check(`${sizeName}: W6: its headword glides into the card: only the tapped row's headword is named as it starts, and only the card's title after`,
+        glidOnly(glides, 'saved-hw', 'Ceremony'), glides);
       await evaluate(`document.querySelector('#see-on-page-btn').click(); true`);
       await sleep(1800);
       check(`${sizeName}: "See on page" goes back to the book at that word`,
@@ -276,7 +314,25 @@ async function main() {
       await sleep(1800);
       check(`${sizeName}: tapping a saved page turns the book to it`, !(await saved()) && await evaluate(`location.pathname === '/page/23'`), await evaluate('location.pathname'));
 
-      await evaluate(`['panna_saved_words', 'panna_bookmarks', 'panna_dog_ears', 'panna_marginalia'].forEach((k) => localStorage.removeItem(k)); true`);
+      // W6 from History: the tapped row (the second) moves to the top as the card opens; the glide starts where it was tapped.
+      await evaluate(`(() => { const now = Date.now(), row = (normalized, headword, meaning_hi, at) => ({ normalized, headword, meaning_hi, first_at: at, last_at: at, count: 1, lookups: [at], source: 'search', page: null });
+        localStorage.setItem('panna_history', JSON.stringify([row('camel', 'Camel', 'ऊँट', now - 60000), row('ceremony', 'Ceremony', 'समारोह', now - 120000)])); return true; })()`);
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await openSaved(sizeName);
+      await tab('History');
+      const tappedTop = await evaluate(`Math.round([...document.querySelectorAll('#saved-screen .history-hw')].find((e) => e.textContent === 'Ceremony').getBoundingClientRect().top)`);
+      await evaluate(VT_WATCH);
+      await evaluate(`[...document.querySelectorAll('.history-row')].find((r) => r.querySelector('.history-hw')?.textContent === 'Ceremony').querySelector('.history-open').click(); true`);
+      glides = await evaluate(VT_LOG);
+      await sleep(300);
+      check(`${sizeName}: W6: a History row's headword glides into the card, named only on that row, from where it was tapped`,
+        (await evaluate(`document.querySelector('#word-sheet-title')?.textContent`)) === 'Ceremony' && glidOnly(glides, 'history-hw', 'Ceremony')
+          && glides.find((r) => r.kind === 'glide')?.named[0].top === tappedTop, { glides, tappedTop });
+      await key('Escape');
+      await sleep(500);
+      check(`${sizeName}: no view-transition errors in the console`, vtErrors.length === 0, vtErrors);
+
+      await evaluate(`['panna_saved_words', 'panna_bookmarks', 'panna_dog_ears', 'panna_marginalia', 'panna_history'].forEach((k) => localStorage.removeItem(k)); true`);
       await open(`/page/${CAMEL_PAGE}`, size);
       await openSaved(sizeName);
       s = await saved();

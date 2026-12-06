@@ -6,6 +6,7 @@ import { webPlatform } from '../../duel/platform/web';
 import { markDuelSeen } from '../../duel/platform/web/entry';
 import { registerServiceWorker } from '../../lib/offline';
 import { pageview, startAnalytics, track } from '../../lib/analytics';
+import { landDuelEntry } from '../../lib/duel-entry';
 
 // The game runs only in the browser: it needs the screen size, touch and audio from the first frame.
 const DuelApp = dynamic(() => import('../../duel/ui/DuelApp'), { ssr: false });
@@ -18,5 +19,7 @@ export default function PlayClient() {
   useEffect(() => { markDuelSeen(platform.storage); }, [platform]);
   // Panna's shell registers the worker on its own pages; someone who only ever opens /play needs it too.
   useEffect(() => { void registerServiceWorker(); }, []);
+  // Arrived from Today's Play (D1): Today's picture lets go once the home has drawn its mini board.
+  useEffect(() => landDuelEntry(), []);
   return <DuelApp basePath="/play" platform={platform} />;
 }
