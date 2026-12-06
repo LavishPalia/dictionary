@@ -17,6 +17,15 @@ const INEXACT = rowOf('SELECT n.headword, e.en FROM examples e JOIN entries n ON
 const UNREVIEWED = rowOf('SELECT n.headword, e.en FROM examples e JOIN entries n ON n.id = e.entry_id WHERE n.reviewed = 0 LIMIT 1');
 const NO_EXAMPLE = rowOf('SELECT headword FROM entries WHERE id NOT IN (SELECT entry_id FROM examples) LIMIT 1')?.headword ?? 'About';
 
+// A stand-in for speechSynthesis, so the speaker tests do not need a voice on the machine. Like Chrome, stopping
+// an utterance reports an error for it a moment later.
+const FAKE_SYNTH = `(() => {
+  const s = { spoken: [], current: null, getVoices: () => [{ lang: 'en-IN', name: 'Fake English' }, { lang: 'hi-IN', name: 'Fake Hindi' }], addEventListener() {}, removeEventListener() {},
+    cancel() { const u = s.current; s.current = null; if (u) setTimeout(() => u.onerror && u.onerror({ error: 'canceled' }), 0); },
+    speak(u) { s.spoken.push(u.text); s.current = u; if (!window.__noStart) setTimeout(() => u.onstart && u.onstart({}), 0); } };
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  Object.defineProperty(window, 'speechSynthesis', { value: s, configurable: true });
+})();`;
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = 9319 + Number(process.env.PANNA_CDP_OFFSET || 0);
 const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
@@ -76,6 +85,7 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_SYNTH });
 
     const sheet = () => evaluate(`(() => {
       const d = document.querySelector('#word-sheet');
@@ -97,6 +107,39 @@ async function main() {
       check(`${sizeName}: machine-written entry says it is not yet checked`, s?.text.includes('not yet checked by a reviewer'));
       check(`${sizeName}: speak buttons are enabled, or disabled with a reason`,
         s?.speak.every((b) => b && (!b.disabled || /No (Hindi|English) voice|cannot speak/.test(b.title))), s?.speak);
+      // N4: three arcs pulse on the speaker being heard; a second press stops it; the other language takes over.
+      const spk = (l) => evaluate(`(() => { const b = document.querySelector('#speak-${l}-btn'); return { arcs: b.querySelectorAll('.spk-arc').length, disabled: b.disabled, label: b.getAttribute('aria-label'),
+        anim: b.querySelector('.spk-arc') ? getComputedStyle(b.querySelector('.spk-arc')).animationName : null, live: Boolean(window.speechSynthesis.current), pressed: b.getAttribute('aria-pressed') === 'true', spoken: window.speechSynthesis.spoken.join('|') }; })()`);
+      let e = await spk('en');
+      check(`${sizeName}: the speakers show no arcs while quiet`, e.arcs === 0 && !e.disabled && e.label === 'English: say the English word aloud', e);
+      await evaluate(`document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(120);
+      e = await spk('en');
+      let h = await spk('hi');
+      check(`${sizeName}: while English speaks, its speaker pulses three arcs and stays enabled; the Hindi one is still pressable`,
+        e.arcs === 3 && e.anim === 'spk-pulse' && !e.disabled && e.pressed && e.label === 'English: say the English word aloud' && h.arcs === 0 && !h.disabled && e.spoken === 'About', { e, h });
+      await evaluate(`document.querySelector('#speak-hi-btn').click(); true`);
+      await sleep(120);
+      e = await spk('en'); h = await spk('hi');
+      check(`${sizeName}: pressing the other speaker hands the arcs over to it`, e.arcs === 0 && h.arcs === 3 && h.live && /^हिंदी: say /.test(h.label) && h.pressed, { e, h });
+      await evaluate(`document.querySelector('#speak-hi-btn').click(); true`);
+      await sleep(120);
+      h = await spk('hi');
+      check(`${sizeName}: a second press stops the audio and the arcs`, h.arcs === 0 && !h.live && h.label.startsWith('हिंदी: say'), h);
+      await evaluate(`document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(100);
+      await evaluate(`window.speechSynthesis.current.onend({}); true`);
+      await sleep(60);
+      e = await spk('en');
+      check(`${sizeName}: the arcs go when the word ends`, e.arcs === 0 && e.label === 'English: say the English word aloud', e);
+      // An utterance that never starts (some phones) does not leave the speaker "speaking".
+      await evaluate(`window.__noStart = true; document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(300);
+      check(`${sizeName}: while waiting for a start it shows speaking`, (await spk('en')).arcs === 3);
+      await sleep(5200);
+      e = await spk('en');
+      check(`${sizeName}: nothing starting within 5 s clears the speaking state`, e.arcs === 0 && !e.pressed, e);
+      await evaluate(`window.__noStart = false; true`);
       if (sizeName === 'desktop') {
         check('desktop: sheet is a full-height side panel on the right', s && s.right === size.width && s.top === 0 && s.height === size.height && s.width <= 460, s);
       } else {
@@ -112,8 +155,18 @@ async function main() {
       await sleep(200);
       check(`${sizeName}: Save word toggles back`, await evaluate(`document.querySelector('#save-word-btn').getAttribute('aria-pressed') === 'false'`));
 
+      // Closing the sheet mid-speech ends the audio and leaves nothing marked as speaking.
+      await evaluate(`document.querySelector('#speak-en-btn').click(); true`);
+      await sleep(100);
+      check(`${sizeName}: English is speaking before the sheet closes`, await evaluate(`Boolean(window.speechSynthesis.current)`));
       await key('Escape');
       await sleep(400);
+      check(`${sizeName}: closing the sheet mid-speech stops the audio`, await evaluate(`!window.speechSynthesis.current`));
+      await open('/word/About', size);
+      await sleep(600);
+      check(`${sizeName}: reopening the sheet shows quiet speakers`, await evaluate(`(() => { const b = document.querySelector('#speak-en-btn'); return Boolean(b) && b.getAttribute('aria-pressed') === 'false' && !b.querySelector('.spk-arc'); })()`));
+      await key('Escape');
+      await sleep(900);
       check(`${sizeName}: Escape closes the sheet and the URL returns to the page`,
         !(await sheet()) && await evaluate(`location.pathname.startsWith('/page/')`), await evaluate('location.pathname'));
 

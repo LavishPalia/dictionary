@@ -1,15 +1,15 @@
 'use client';
 
 import { track } from '@/lib/analytics';
-import { haptic } from '@/lib/motion';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { haptic, liveExitMs, motionLevel } from '@/lib/motion';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { QuizCard } from '@/lib/book-data';
 import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
 import {
   comesBackLabel, daysUntil, dueWords, nextDue, questionKind, type QuestionKind, type ReviewRecords, SESSION_SIZE,
 } from '@/lib/review';
-import { speechUnavailableReason, useSpeechVoices } from '@/lib/speech';
+import { speechUnavailableReason, useSpeaking, useSpeechVoices } from '@/lib/speech';
 import { earnReviewHint } from '@/duel/platform/web/entry';
 import { webStorage } from '@/duel/platform/web/storage';
 import { Button, IconButton } from '@/components/ui';
@@ -82,6 +82,56 @@ function InkTick() {
   );
 }
 
+// The wax seal's rim: a round blob with a slightly ragged edge (same shape as the mockup).
+const SEAL_PATH = (() => {
+  let d = '';
+  for (let i = 0; i <= 140; i++) {
+    const t = (i / 140) * Math.PI * 2;
+    const r = 31 + 2.3 * Math.sin(13 * t) + 0.9 * Math.sin(3 * t + 1);
+    d += `${i ? 'L' : 'M'}${(36 + r * Math.cos(t)).toFixed(1)} ${(36 + r * Math.sin(t)).toFixed(1)}`;
+  }
+  return `${d}Z`;
+})();
+
+function RoundSeal() {
+  return (
+    <span className="review-seal-wrap" aria-hidden="true">
+      <i className="review-seal-ring" />
+      <svg className="review-seal" viewBox="0 0 72 72" focusable="false">
+        <path className="review-seal-body" d={SEAL_PATH} />
+        <circle className="review-seal-in" cx="36" cy="36" r="22" />
+        <text className="review-seal-t" x="36" y="46" textAnchor="middle">प</text>
+      </svg>
+    </span>
+  );
+}
+
+const SEAL_MS = 380;
+const COUNT_MS = 600;
+
+// The number counts up once the seal has landed (Full only; Calm and Off show it at once). The frames write straight
+// to the text node, so nothing re-renders.
+function CountUp({ to }: { to: number }) {
+  const ref = useRef<HTMLElement>(null);
+  const [start] = useState(() => motionLevel() === 'full' && to > 0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!start || !el) return;
+    el.textContent = '0';
+    let raf = 0;
+    const t0 = performance.now() + liveExitMs(SEAL_MS), len = liveExitMs(COUNT_MS);
+    const step = (now: number) => {
+      const k = Math.min(1, Math.max(0, (now - t0) / len));
+      el.textContent = String(Math.round(to * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); el.textContent = String(to); };
+  }, [start, to]);
+  // The counting is for the eyes; a screen reader gets the final number once.
+  return <><span ref={ref} className="review-count" aria-hidden="true">{to}</span><span className="ui-visually-hidden">{to}</span></>;
+}
+
 const PROMPTS: Record<QuestionKind, string> = {
   'meaning': 'What does this mean?',
   'word-from-hindi': 'Which English word means this?',
@@ -110,6 +160,10 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
   const nextRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const speech = useSpeechVoices();
+  const { speaking, say, stop } = useSpeaking();
+  // R2: a missed word is added back; the note shows for about 1.6 s. The number counts the misses so each one replays it.
+  const [comesBack, setComesBack] = useState(0);
+  const [noteOn, setNoteOn] = useState(false);
 
   // Load cards (with wrong options) for the round from the server.
   useEffect(() => {
@@ -150,6 +204,8 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
     // Wrong: the same word comes back once at the end of the round, with its options reshuffled.
     if (!option.correct && !question.retry) {
       setQueue((prev) => prev && [...prev, buildQuestion(question.card, 'meaning', true)]);
+      setComesBack((n) => n + 1);
+      setNoteOn(true);
     }
   }, [question, answered, practice, onAnswer]);
 
@@ -157,6 +213,15 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
     setChosen(null);
     setIndex((i) => i + 1);
   }, []);
+
+  useEffect(() => {
+    if (!noteOn) return;
+    const t = window.setTimeout(() => setNoteOn(false), 1700);
+    return () => window.clearTimeout(t);
+  }, [noteOn, comesBack]);
+
+  // A new card ends the old card's audio.
+  useEffect(() => { stop(); }, [index, stop]);
 
   useEffect(() => { if (answered) nextRef.current?.focus(); }, [answered]);
 
@@ -173,16 +238,6 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [question, answered, choose]);
-
-  const speak = (text: string) => {
-    if (speechUnavailableReason(speech, 'en') || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    if (speech.voices.en) u.voice = speech.voices.en;
-    u.lang = speech.voices.en?.lang ?? 'en-IN';
-    u.rate = 0.9;
-    window.speechSynthesis.speak(u);
-  };
 
   const firstRoundSize = useMemo(() => (queue ? queue.filter((q) => !q.retry).length : 0), [queue]);
   const done = queue !== null && index >= queue.length;
@@ -205,6 +260,10 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
         {practice ? 'Practice' : 'Review'}{queue && question ? ` · ${Math.min(index + 1, queue.length)} of ${queue.length}` : ''}
       </h1>
       <span className="review-top-spacer" />
+      {/* Hidden from screen readers: the feedback under the question already says the word comes back. */}
+      <span className="review-plus-live" aria-hidden="true">
+        {noteOn && <span className="review-plus" key={comesBack}>+1 comes back</span>}
+      </span>
     </div>
   );
 
@@ -275,9 +334,12 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
                 <div className="review-meta">
                   {entry.pronunciation_deva && <span className="ui-pron" lang="hi">{entry.pronunciation_deva}</span>}
                   {pos.label && <span className="ui-pos">{pos.label}</span>}
-                  <IconButton surface="paper" aria-label={`Say ${entry.headword} aloud`} onClick={() => speak(entry.headword)}
+                  <IconButton surface="paper" aria-label={`Say ${entry.headword} aloud`}
+                    aria-pressed={speaking === 'review'}
+                    data-speaking={speaking === 'review' ? '' : undefined}
+                    onClick={() => say('review', entry.headword, speech.voices.en, 'en-IN')}
                     disabled={!!speechUnavailableReason(speech, 'en')} title={speechUnavailableReason(speech, 'en') ?? undefined}>
-                    <SpeakerIcon />
+                    <SpeakerIcon speaking={speaking === 'review'} />
                   </IconButton>
                 </div>
               </>
@@ -349,10 +411,11 @@ export function ReviewScreen({ saved, records, onAnswer, onClose, onOpenSaved, o
       )}
 
       {done && queue && (
-        <div className="ui-card review-card review-empty" id="review-done">
+        <div className="ui-card review-card review-empty review-done" id="review-done">
+          <RoundSeal />
           <p className="review-big">{practice ? 'Practice done' : 'Round complete'}</p>
           <p className="review-muted">
-            You got <b>{Object.values(firstTry).filter(Boolean).length} of {firstRoundSize}</b> right first time.
+            You got <b><CountUp to={Object.values(firstTry).filter(Boolean).length} /> of {firstRoundSize}</b> right first time.
           </p>
           {Object.entries(firstTry).some(([, ok]) => !ok) && (
             <p className="review-muted">To practise again: {Object.entries(firstTry).filter(([, ok]) => !ok)

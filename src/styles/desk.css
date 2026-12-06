@@ -313,3 +313,33 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 .desk-dust { position: absolute; z-index: 4; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(rgba(240, 220, 180, .7), rgba(240, 220, 180, 0) 70%); animation: desk-puff 1.4s ease-out forwards; }
 @keyframes desk-puff { from { transform: translate(0, 0) scale(.6); opacity: .9; } to { transform: translate(var(--dx), var(--dy)) scale(4); opacity: 0; } }
+
+/* ── Ink on the notebook (N1 words and count, N2 goal tick). The words' clip-path reveal is run from useDeskInk. ── */
+.desk-count-n { position: relative; display: inline-block; }
+.desk-count-new { display: inline-block; }
+.desk-count-n[data-prev]::before { content: attr(data-prev); position: absolute; left: 0; top: 0; }
+:where(html:not([data-motion='off'])) .desk-count-n[data-prev]::before { animation: desk-roll-out calc(220ms * var(--motion-scale, 1)) var(--ease-out) var(--roll-delay, 0ms) forwards; }
+:where(html:not([data-motion='off'])) .desk-count-n[data-prev] .desk-count-new { animation: desk-roll-in calc(220ms * var(--motion-scale, 1)) var(--ease-out) var(--roll-delay, 0ms) backwards; }
+:where([data-motion='off']) .desk-count-n[data-prev]::before { display: none; }
+@keyframes desk-roll-out { to { transform: translateY(-60%); opacity: 0; } }
+@keyframes desk-roll-in { from { transform: translateY(60%); opacity: 0; } }
+
+/* In the flow under "Today's page is full", so it never lies over text. */
+.desk-goal-tick { display: block; margin: 6px 4px 0 auto; width: 52px; height: 39px; overflow: visible; pointer-events: none;
+  fill: none; stroke: var(--brass-on-paper); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.desk-goal-tick path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.desk-goal-tick[data-phase='pending'] { visibility: hidden; }
+:where(html:not([data-motion='off'])) .desk-goal-tick[data-phase='play'] path { animation: desk-tick-draw calc(600ms * var(--motion-scale, 1)) var(--ease-ink) var(--tick-delay, 0ms) both; }
+@keyframes desk-tick-draw { from { stroke-dashoffset: 1; } }
+/* Calm: the tick fades in instead of being drawn. */
+:where([data-motion='calm']) .desk-goal-tick[data-phase='play'] path { animation: desk-tick-fade var(--dur-base) var(--ease-out) var(--tick-delay, 0ms) both; }
+@keyframes desk-tick-fade { from { opacity: 0; } }
+
+/* Phone: the fifth stroke strikes through the four, a pencil line across the last group of the tally. */
+.desk-goal-tally { position: relative; }
+.desk-goal-tally--struck::after { content: ''; position: absolute; right: -2px; bottom: 9px; width: var(--strike-w, 31px); height: 3px; border-radius: 2px;
+  background: var(--pencil-blue); transform: rotate(-32deg); transform-origin: left center; }
+.desk-goal-tally[data-phase='pending']::after { visibility: hidden; }
+:where(html:not([data-motion='off'])) .desk-goal-tally[data-phase='play']::after { animation: desk-strike calc(260ms * var(--motion-scale, 1)) var(--ease-ink) var(--tick-delay, 0ms) backwards; }
+@keyframes desk-strike { from { transform: rotate(-32deg) scaleX(0); } }
+:where([data-motion='calm']) .desk-goal-tally[data-phase='play']::after { animation: desk-tick-fade var(--dur-base) var(--ease-out) var(--tick-delay, 0ms) backwards; }

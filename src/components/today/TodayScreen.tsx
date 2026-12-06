@@ -212,7 +212,7 @@ export function TodayScreen(props: TodayScreenProps) {
             {props.bestStreak >= 2 && <span className="ui-label">Best streak: {props.bestStreak} days</span>}
           </div>
           <ProgressBar progress={props.progress} />
-          <ReviewCalendar days={props.calendar} />
+          <ReviewCalendar days={props.calendar} inkToday />
         </Card>
       )}
 

@@ -68,6 +68,10 @@ async function main() {
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
     await send('Runtime.enable');
+    // N6: counts the green fills added to the calendar (today's square is inked once).
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__fills = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('calendar-fill')) window.__fills++; }).observe(document, { childList: true, subtree: true });
+      window.__flash = 0; window.__frames = 0; (function tick() { const d = document.querySelector('.calendar-day--today'); let seen = false; try { seen = Boolean(JSON.parse(localStorage.getItem('panna_desk') || '{}').square); } catch {}
+        if (d && !seen) { window.__frames++; if (!d.querySelector('.calendar-fill') && !d.classList.contains('calendar-day--inking') && d.classList.contains('calendar-day--on')) window.__flash++; } requestAnimationFrame(tick); })();` });
 
     const AXE = fs.readFileSync(path.join(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js'), 'utf8');
     const axe = async () => {
@@ -121,6 +125,39 @@ async function main() {
       check(`${sizeName}: the best streak is shown`, (await evaluate(`document.querySelector('#today-progress').innerText`)).includes('Best streak: 5 days'));
       check(`${sizeName}: Today with progress has no accessibility violations`, (await axe()).length === 0, await axe());
       check(`${sizeName}: nothing overflows sideways on Today`, await evaluate(`document.documentElement.scrollWidth <= innerWidth`));
+
+      // N6: today's square is filled with ink once, when it is first seen after the day's first review.
+      const seeToday = async () => { await evaluate(`document.querySelector('#today-progress .calendar-days').scrollIntoView({ block: 'center' }); true`); await sleep(1000); };
+      if (size.mobile) {
+        // Behind the fixed bottom bar is not seen: with the card pushed down, the square waits there, and fills once scrolled into the clear.
+        const pad = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#today-progress { margin-top: 300px !important }'; document.head.append(s); });` })).identifier;
+        await evaluate(`localStorage.removeItem('panna_desk'); true`);
+        await open('/', size);
+        await sleep(1800);
+        const under = await evaluate(`(() => { const r = document.querySelector('#today-progress .calendar-day--today').getBoundingClientRect(); return { top: r.top, bar: document.querySelector('.app-bottomnav').getBoundingClientRect().top }; })()`);
+        check('phone: the square is behind the bottom bar', under.top >= under.bar, under);
+        check('phone: behind the bottom bar the square is not filled or remembered', await evaluate(`window.__fills`) === 0 && !(await evaluate(`JSON.parse(localStorage.getItem('panna_desk') || '{}').square`)), await evaluate(`window.__fills`));
+        await evaluate(`document.querySelector('#today-progress .calendar-days').scrollIntoView({ block: 'center' }); true`);
+        await sleep(1200);
+        check('phone: scrolled into the clear, it fills', await evaluate(`window.__fills`) === 1);
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pad });
+        await evaluate(`localStorage.removeItem('panna_desk'); true`);
+        await open('/', size);
+        await sleep(1200);
+      }
+      const flash = await evaluate(`[window.__flash, window.__frames]`);
+      await seeToday();
+      check(`${sizeName}: the square is never green before its ink (no flash) `, flash[0] === 0, flash);
+      check(`${sizeName}: today's square was inked in once`, await evaluate(`window.__fills`) === 1 && (await evaluate(`JSON.parse(localStorage.getItem('panna_desk') || '{}').square`)) === (await evaluate(`new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0') + '-' + String(new Date().getDate()).padStart(2, '0')`)), await evaluate(`[window.__fills, localStorage.getItem('panna_desk')]`));
+      check(`${sizeName}: the inked square ends filled green, without the fill layer`, await evaluate(`(() => { const d = document.querySelector('#today-progress .calendar-day--today'); return d.classList.contains('calendar-day--on') && !d.classList.contains('calendar-day--inking') && !d.querySelector('.calendar-fill'); })()`));
+      await open('/', size);
+      await sleep(1200);
+      await seeToday();
+      check(`${sizeName}: on the next visit the square is not inked again`, await evaluate(`window.__fills`) === 0, await evaluate(`window.__fills`));
+      await evaluate(`localStorage.setItem('panna_desk', '{"square": 5, "ink": "x"}'); true`);
+      await open('/', size);
+      await sleep(1200);
+      check(`${sizeName}: a corrupt desk record does not break Today`, await visible('#today-progress') && await visible('#today-review'));
 
       // ── Saved ──
       await click(size.mobile ? '#nav-saved-btn' : '#open-bookmarks-btn');
