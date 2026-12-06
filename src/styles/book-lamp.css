@@ -78,6 +78,81 @@ html[data-light="evening"]:where(:not([data-motion='off'])) .book-light, html[da
 :where(html:not([data-motion='off'])) .book-switch-art[data-on="true"] .book-switch-glow { transition: opacity .7s ease, visibility 0s; }
 :where([data-motion='off']) .book-switch[data-sunk="true"] .book-switch-cap { transform: none; }
 
+/* ── The desktop page turn (PageFlipLeaf in BookSpread's flip layer) ── */
+/* The leaf rests flat (this transform) and turns from its rAF loop, which writes rotateY inline, the shades' opacity and
+   the sheens' and the cast shadow's transform and opacity: nothing else changes per frame. Hidden (display: none,
+   inline) while no turn runs. */
+.flip-leaf {
+  position: absolute; top: 0; width: 560px; height: 640px; pointer-events: none;
+  transform: rotateY(0deg); transform-style: preserve-3d; will-change: transform;
+}
+.flip-leaf-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.flip-leaf-face--back { transform: rotateY(180deg); }
+/* Each face darkens as the leaf lifts (opacity 0 flat, 1 standing). */
+.flip-leaf-shade { position: absolute; inset: 0; pointer-events: none; background: rgba(15, 8, 0, .09); opacity: 0; will-change: opacity; }
+/* B1: a soft band of light (60% of the face) crosses each face outward from the spine while that face is up; clipped
+   to the face. Decoration: none at Calm (and Off, where pages turn at once). */
+.flip-leaf-sheen { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.flip-leaf-sheen > i {
+  position: absolute; top: 0; left: 0; width: 60%; height: 100%; opacity: 0; will-change: transform, opacity;
+  background: linear-gradient(90deg, rgba(255, 250, 235, 0), rgba(255, 250, 235, .4), rgba(255, 250, 235, 0));
+}
+html[data-light="evening"] .flip-leaf-sheen > i {
+  background: linear-gradient(90deg, rgba(255, 245, 220, 0), rgba(255, 245, 220, .24), rgba(255, 245, 220, 0));
+}
+:where([data-motion='calm'], [data-motion='off']) .flip-leaf-sheen { display: none; }
+/* B1: the leaf's shadow on the page it uncovers (the phone turn's, PhoneLeafTurn), clipped to that page. Its dark edge
+   follows the leaf's outer edge (translateX) and it deepens as the leaf stands (opacity). Hidden with the leaf at rest. */
+.flip-cast { position: absolute; top: 0; width: 560px; height: 640px; z-index: 19; overflow: hidden; pointer-events: none; }
+.flip-cast-shadow {
+  position: absolute; inset: 0; opacity: 0; will-change: transform, opacity;
+  background: linear-gradient(90deg, rgba(20, 10, 2, .38) 0%, rgba(20, 10, 2, .1) 22%, rgba(20, 10, 2, 0) 55%);
+}
+.flip-cast[data-leaf='backward'] .flip-cast-shadow {
+  background: linear-gradient(270deg, rgba(20, 10, 2, .38) 0%, rgba(20, 10, 2, .1) 22%, rgba(20, 10, 2, 0) 55%);
+}
+/* The lite tier (a slow device): neither. */
+:where([data-motion-tier='lite']) .flip-leaf-sheen, :where([data-motion-tier='lite']) .flip-cast { display: none; }
+
+/* N7: a page's lower outer corner (its turn trigger, .page-corner) lifts about 10 px under a fine pointer, inviting a
+   turn: the page beneath shows in the corner and the curled flap lies over the page with a small shadow. Art only:
+   placed inside the trigger, it moves nothing and takes no pointer events. 160 ms in, 200 ms out. Motion Off: no
+   lift, only the cursor.
+   The shadow is a gradient, not a filter: a filter anywhere on the page costs its text the LCD antialiasing, at rest. */
+.page-corner-lift {
+  position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; transform: scale(0);
+  transition: transform calc(200ms * var(--motion-scale, 1)) var(--ease-out);
+}
+.page-corner-lift > i { position: absolute; inset: 0; }
+.page-corner-lift > .page-corner-shadow { inset: auto; bottom: 0; width: 17px; height: 17px; }
+.page-corner[data-corner='next'] .page-corner-lift { right: 0; transform-origin: 100% 100%; }
+.page-corner[data-corner='prev'] .page-corner-lift { left: 0; transform-origin: 0 100%; }
+.page-corner[data-corner='next'] .page-corner-shadow {
+  right: 0; background: radial-gradient(circle at 100% 100%, rgba(60, 35, 10, .32) 10px, rgba(60, 35, 10, 0) 17px);
+}
+.page-corner[data-corner='prev'] .page-corner-shadow {
+  left: 0; background: radial-gradient(circle at 0 100%, rgba(60, 35, 10, .32) 10px, rgba(60, 35, 10, 0) 17px);
+}
+.page-corner[data-corner='next'] .page-corner-under {
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  background: linear-gradient(135deg, rgba(40, 20, 4, .3) 50%, rgba(40, 20, 4, 0) 90%), var(--parch-3);
+}
+.page-corner[data-corner='prev'] .page-corner-under {
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+  background: linear-gradient(225deg, rgba(40, 20, 4, .3) 50%, rgba(40, 20, 4, 0) 90%), var(--parch-3);
+}
+.page-corner[data-corner='next'] .page-corner-flap {
+  clip-path: polygon(0 0, 100% 0, 0 100%); background: linear-gradient(315deg, var(--fold-flap-1) 50%, var(--fold-flap-3));
+}
+.page-corner[data-corner='prev'] .page-corner-flap {
+  clip-path: polygon(0 0, 100% 0, 100% 100%); background: linear-gradient(45deg, var(--fold-flap-1) 50%, var(--fold-flap-3));
+}
+@media (hover: hover) and (pointer: fine) {
+  :where(html:not([data-motion='off'])) .page-corner:hover .page-corner-lift {
+    transform: none; transition-duration: calc(160ms * var(--motion-scale, 1));
+  }
+}
+
 /* ── The phone page turn (spec §5b): still copies on a stage over the live page, which is inert and unpainted (visibility: hidden) meanwhile ── */
 /* The turning area is exactly the page at rest; while a leaf turns, MobilePage gives it the taller page's height. */
 .phone-turn { position: relative; }

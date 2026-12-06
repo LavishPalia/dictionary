@@ -268,6 +268,105 @@ async function main() {
     const panelLook = () => evaluate(`(() => { const p = document.querySelector('#lookup-panel'); if (!p) return null; const cs = getComputedStyle(p);
       return { state: p.dataset.state, inert: p.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), expanded: document.querySelector('#lookup-input').getAttribute('aria-expanded') }; })()`);
 
+    // B1: turns forward one spread and samples every frame: whether the leaf's cast shadow and sheens are shown, how many
+    // distinct transforms and opacities they take, their peaks, and how far (spread px) the shadow's dark edge is from
+    // the leaf's outer edge as seen, while the leaf stands between 30° and 85° over the page it uncovers. Then its rest.
+    // The sampling reads boxes every frame, so it clears the session's count of slow turns before and after (a slow
+    // sampled turn must not add up with another and put the session on the lite tier).
+    const sampleTurn = () => evaluate(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      sessionStorage.removeItem('panna_motion_slow');
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let leaf = null;
+      for (let i = 0; i < 120 && !leaf; i++) { await frame(); leaf = document.querySelector('.flip-leaf[style*="rotateY"]'); }
+      if (!leaf) return null;
+      const castBox = leaf.parentElement.querySelector('.flip-cast'), shadow = castBox?.firstElementChild;
+      const [front, back] = [...leaf.querySelectorAll('.flip-leaf-sheen > i')];
+      const shown = (el) => Boolean(el) && getComputedStyle(el).display !== 'none' && getComputedStyle(el.parentElement).display !== 'none';
+      const scale = document.querySelector('#book-spread-container').getBoundingClientRect().width / 1120;
+      const cheap = (el) => !el || ([...el.style].every((p) => p === 'transform' || p === 'opacity') && el.getAnimations().length === 0);
+      const out = { tier: document.documentElement.dataset.motionTier ?? null, show: { cast: shown(shadow), sheen: shown(front) && shown(back) }, frames: 0,
+        castPeak: 0, frontPeak: 0, backPeak: 0, edgeFrames: 0, edgeGap: 0, frontLate: 0, backEarly: 0, onlyCheap: true };
+      const seen = { cast: new Set(), castOpacity: new Set(), front: new Set(), back: new Set() };
+      while (document.querySelector('[data-book-base][data-flipping]') && out.frames < 300) {
+        out.frames++;
+        const angle = Math.abs(parseFloat(leaf.style.transform.match(/-?[\\d.]+/)?.[0] ?? '0'));
+        if (shadow) { seen.cast.add(shadow.style.transform); seen.castOpacity.add(shadow.style.opacity); out.castPeak = Math.max(out.castPeak, +shadow.style.opacity); }
+        if (front) { seen.front.add(front.style.transform); out.frontPeak = Math.max(out.frontPeak, +front.style.opacity); if (angle > 95 && +front.style.opacity > 0) out.frontLate++; }
+        if (back) { seen.back.add(back.style.transform); out.backPeak = Math.max(out.backPeak, +back.style.opacity); if (angle < 85 && +back.style.opacity > 0) out.backEarly++; }
+        if (shadow && angle > 30 && angle < 85) {
+          out.edgeFrames++;
+          out.edgeGap = Math.max(out.edgeGap, Math.abs(shadow.getBoundingClientRect().left - leaf.getBoundingClientRect().right) / scale);
+        }
+        out.onlyCheap = out.onlyCheap && cheap(shadow) && cheap(front) && cheap(back);
+        await frame();
+      }
+      for (let i = 0; i < 3; i++) await frame();
+      sessionStorage.removeItem('panna_motion_slow');
+      Object.assign(out, { cast: seen.cast.size, castOpacity: seen.castOpacity.size, front: seen.front.size, back: seen.back.size, edgeGap: Math.round(out.edgeGap * 10) / 10,
+        rest: { castDisplay: castBox && getComputedStyle(castBox).display, leafDisplay: leaf.style.display, inline: [shadow, front, back].map((el) => el?.style.cssText ?? '').join('') } });
+      return out;
+    })()`);
+    // N7: the boxes of everything in the spread (the lifts' art left out), to show a lift moves nothing.
+    const spreadLayout = `JSON.stringify([...document.querySelectorAll('#book-spread-container *')].filter((e) => !e.closest('.page-corner-lift, [data-flip-layer]'))
+      .map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10)); }))`;
+    // N7: a corner's lift as the page resolves it: its transform, a running transform transition, its box, whether its
+    // art stays inside the corner's trigger, and what a click at its centre reaches.
+    const liftLook = (which) => `(() => { const c = document.querySelector('.page-corner[data-corner="${which}"]'), l = c.querySelector('.page-corner-lift'), s = getComputedStyle(l);
+      const t = l.getAnimations().find((a) => a.transitionProperty === 'transform'), cr = c.getBoundingClientRect(), r = l.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const inside = [l, ...l.querySelectorAll('*')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= cr.left - 0.5 && b.right <= cr.right + 0.5 && b.top >= cr.top - 0.5 && b.bottom <= cr.bottom + 0.5; });
+      return { t: s.transform, pe: s.pointerEvents, cursor: getComputedStyle(c).cursor, w: l.offsetWidth, h: l.offsetHeight, inside, hit: hit === c ? 'page-corner' : hit?.className || hit?.tagName,
+        running: t ? { prop: t.transitionProperty, ms: Math.round(parseFloat(s.transitionDuration) * 1000), ease: s.transitionTimingFunction } : null }; })()`;
+    // N7: the lift's hover rule is only inside @media (hover: hover) and (pointer: fine).
+    const liftMedia = `(() => { let inMedia = 0, outside = 0;
+      const walk = (rules, fine) => { for (const r of rules) { if (r.cssRules && !r.selectorText) walk(r.cssRules, fine || (r.media && /hover:\\s*hover/.test(r.media.mediaText) && /pointer:\\s*fine/.test(r.media.mediaText)));
+        else if ((r.selectorText || '').includes(':hover .page-corner-lift')) fine ? inMedia++ : outside++; } };
+      for (const sheet of document.styleSheets) { try { walk(sheet.cssRules, false); } catch {} }
+      return inMedia > 0 && outside === 0; })()`;
+    // N8: one page corner's dog-ear as drawn: every element's tag, state and computed look, what follows it, any animation
+    // on it, and a screenshot of the corner.
+    const cornerState = async (selector) => {
+      const s = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
+        const keys = ['position', 'top', 'left', 'right', 'width', 'height', 'opacity', 'transform', 'filter', 'clipPath', 'backgroundImage', 'backgroundColor',
+          'borderBottom', 'borderLeft', 'borderRight', 'zIndex', 'cursor', 'backfaceVisibility', 'display', 'visibility', 'transition'];
+        const look = (e) => { const cs = getComputedStyle(e); return [e.tagName, e.getAttribute('aria-pressed'), e.getAttribute('aria-hidden'), keys.map((k) => cs[k]).join('|'), [...e.children].map(look)]; };
+        const p = el.parentElement.getBoundingClientRect();
+        return { id: el.id, look: JSON.stringify([look(el), el.nextElementSibling?.className ?? null]),
+          anims: el.parentElement.getAnimations({ subtree: true }).filter((a) => a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding')).length,
+          clip: { x: p.right - 80, y: p.top, width: 80, height: 56, scale: 1 } }; })()`);
+      if (!s) return {};
+      return { ...s, png: (await send('Page.captureScreenshot', { format: 'png', clip: s.clip })).data };
+    };
+    // N8: clicks a dog-ear control and reads the fold it starts: the flap's turn, the shadow's fade, the paper side, how
+    // many distinct poses the flap takes over a few frames; then, once it has played, what is left.
+    const foldPlays = (selector) => `(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const target = document.querySelector('${selector}'); if (!target) return null;
+      const page = target.parentElement;
+      const mine = () => page.getAnimations({ subtree: true }).filter((a) => a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding'));
+      target.click();
+      await new Promise((r) => setTimeout(r, 0)); // the click's render commits and the fold starts
+      const anims = mine().filter((a) => a.constructor.name === 'Animation'); // the fold's own (Web Animations), not CSS transitions
+      const props = (a) => new Set(a.effect.getKeyframes().flatMap((f) => Object.keys(f).filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k))));
+      const describe = (a) => { if (!a) return null; const k = a.effect.getKeyframes(), t = a.effect.getTiming();
+        return { ms: t.duration, ease: t.easing, from: k[0].transform ?? null, to: k[k.length - 1].transform ?? null, props: [...props(a)] }; };
+      const flap = anims.find((a) => props(a).has('transform') && !props(a).has('opacity'));
+      const paper = anims.find((a) => props(a).has('transform') && props(a).has('opacity'));
+      const hole = anims.find((a) => a.effect.getKeyframes().some((f) => f.opacity === '0.35'));
+      const fades = anims.filter((a) => !props(a).has('transform')).map(describe);
+      const out = { n: anims.length, flap: describe(flap), paper: Boolean(paper), hole: describe(hole), fades, button: page.querySelector('[id^="dog-ear-"]')?.id,
+        leaving: page.querySelectorAll('.dog-ear-unfolding').length };
+      const poses = new Set();
+      for (let i = 0; i < 6 && flap; i++) { poses.add(getComputedStyle(flap.effect.target).transform); await frame(); }
+      out.moving = poses.size;
+      await Promise.all(anims.map((a) => a.finished.catch(() => undefined)));
+      await new Promise((r) => setTimeout(r, 60));
+      for (let i = 0; i < 3; i++) await frame();
+      out.after = { anims: mine().length, paper: Boolean(page.querySelector('[id^="dog-ear-"] [aria-hidden="true"]')), leaving: page.querySelectorAll('.dog-ear-unfolding').length };
+      return out;
+    })()`;
+
     // ── Desktop, normal motion ──────────────────────────────
     await reduce(false);
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
@@ -574,6 +673,8 @@ async function main() {
     await sleep(200);
     const restored = await evaluate(`[...document.querySelectorAll('[role="radio"][aria-checked="true"]')].map((r) => r.textContent)`);
     check('desktop: settings are restored after a reload', restored.includes('Evening') && restored.includes('Instant'), restored);
+    await sleep(800);
+    check('B3: while pages turn instantly no flip layer is mounted in idle time (nothing to warm up)', await evaluate(`!document.querySelector('[data-flip-layer]')`));
     await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Normal').click(); [...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Day').click(); true`);
     await key('Escape');
     await sleep(200);
@@ -586,6 +687,180 @@ async function main() {
     })()`);
     check('desktop: "Normal" speed still plays the 3D page turn', flipping.path === `/page/${NEXT_SPREAD}` && flipping.guide === GUIDE, flipping);
     await sleep(1500);
+
+    // B3: on the front page the Book section is hidden (display: none), so there is nothing to warm up: the layer waits
+    // until the spread is shown, and the leaf is then warmed with a real layout (it is laid out at least once, then hidden).
+    await evaluate(`localStorage.setItem('panna_visited', '1'); localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); true`);
+    // The Book opening from the front page is a measured turn on this machine: the session's slow-turn count is put back after.
+    const slowBefore = await evaluate(`({ slow: sessionStorage.getItem('panna_motion_slow'), lite: sessionStorage.getItem('panna_motion_lite') })`);
+    await open('/', desktop);
+    await sleep(2500);
+    const hiddenBook = await evaluate(`({ layer: Boolean(document.querySelector('[data-flip-layer]')), shown: document.querySelector('#book-spread-container')?.getClientRects().length ?? -1,
+      button: Boolean(document.querySelector('#today-continue-btn')) })`);
+    check('B3: while the Book section is hidden (the front page), no flip layer is mounted', hiddenBook.button && hiddenBook.shown === 0 && hiddenBook.layer === false, hiddenBook);
+    const warmedOnShow = await evaluate(`(async () => {
+      let laidOut = false, going = true;
+      const watch = () => { const leaf = document.querySelector('[data-flip-layer] .flip-leaf'); if (leaf && leaf.getClientRects().length > 0) laidOut = true; if (going) requestAnimationFrame(watch); };
+      watch();
+      document.querySelector('#today-continue-btn').click();
+      let rest = false;
+      for (let i = 0; i < 80 && !rest; i++) { await new Promise((r) => setTimeout(r, 50)); const leaf = document.querySelector('[data-flip-layer] .flip-leaf'); rest = Boolean(leaf) && laidOut && getComputedStyle(leaf).display === 'none'; }
+      going = false;
+      return { laidOut, rest, layer: Boolean(document.querySelector('[data-flip-layer]')) };
+    })()`);
+    check('B3: once the Book is shown, the layer mounts and its leaf is laid out (warmed) before it hides again', warmedOnShow.layer && warmedOnShow.laidOut && warmedOnShow.rest, warmedOnShow);
+    await evaluate(`for (const [k, v] of [['panna_motion_slow', ${JSON.stringify(slowBefore.slow)}], ['panna_motion_lite', ${JSON.stringify(slowBefore.lite)}]]) { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    // B2/B3: the flip layer waits beneath the pages (mounted in idle time after first paint), its leaf hidden and flat.
+    const layerAtRest = await evaluate(`(() => { const layer = document.querySelector('#book-spread-container [data-flip-layer]'), leaf = layer?.querySelector('.flip-leaf');
+      return layer && { z: layer.style.zIndex, leaves: layer.querySelectorAll('.flip-leaf').length, display: leaf && getComputedStyle(leaf).display, inline: leaf?.style.transform,
+        rotateY: document.querySelectorAll('#book-spread-container [style*="rotateY"]').length }; })()`);
+    check('B3: at rest the flip layer is mounted beneath the pages (z-index 1), with one leaf, hidden and carrying no transform of its own',
+      layerAtRest?.z === '1' && layerAtRest.leaves === 1 && layerAtRest.display === 'none' && layerAtRest.inline === '' && layerAtRest.rotateY === 0, layerAtRest);
+    const idsAtRest = await evaluate(`(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), dup = ids.filter((id, i) => ids.indexOf(id) !== i),
+        layer = document.querySelector('[data-flip-layer]');
+      return { dup: [...new Set(dup)], focusable: layer ? layer.querySelectorAll('a[href], button, input, textarea, select, [tabindex], [contenteditable]').length : -1, ids: layer ? layer.querySelectorAll('[id]').length : -1 }; })()`);
+    check('B2: with the flip layer at rest the page has no duplicate ids, and the layer holds no ids or focusable elements', idsAtRest?.dup.length === 0 && idsAtRest.ids === 0 && idsAtRest.focusable === 0, idsAtRest);
+    // B2: during a turn the leaf moves every frame, but the faces don't render again. A React render of a face gives its
+    // DOM nodes a new props object (__reactProps$), so each frame compares those of every node of the faces' pages with
+    // the turn's first, up to just after the turn ends. The leaf's own shade nodes render only as a turn starts and ends.
+    const turnRenders = await evaluate(`(async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const props = (el) => el[Object.keys(el).find((k) => k.startsWith('__reactProps$'))];
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let leaf = null;
+      for (let i = 0; i < 120 && !leaf; i++) { await frame(); leaf = document.querySelector('.flip-leaf[style*="rotateY"]'); }
+      if (!leaf) return null;
+      const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), dupIds = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+      const layerIds = document.querySelector('[data-flip-layer]').querySelectorAll('[id]').length;
+      const pages = [...leaf.querySelectorAll('[data-face] > :not(.flip-leaf-shade, .flip-leaf-sheen)')];
+      const nodes = pages.flatMap((p) => [p, ...p.querySelectorAll('*')]), shadeNodes = [...leaf.querySelectorAll('.flip-leaf-shade')];
+      // The leaf's other layers of its own (B1: each face's sheen, and its cast shadow beside it) render with it.
+      const extraNodes = [...leaf.querySelectorAll('.flip-leaf-sheen, .flip-leaf-sheen > i'), ...leaf.parentElement.querySelectorAll('.flip-cast, .flip-cast-shadow')];
+      const seen = nodes.map(props), shadeSeen = shadeNodes.map(props), extraSeen = extraNodes.map(props);
+      // The spread's base page renders when the turn ends: the same comparison sees that render.
+      const base = document.querySelector('[data-book-base] .page-inset'), baseProps = props(base);
+      let frames = 0, rerenders = 0, shadeRenders = 0, extraRenders = 0, after = 0; const angles = new Set(), shades = new Set();
+      while (after < 3 && frames < 300) {
+        await frame(); frames++;
+        if (!document.querySelector('[data-book-base][data-flipping]')) after++;
+        nodes.forEach((el, i) => { if (props(el) !== seen[i]) { rerenders++; seen[i] = props(el); } });
+        shadeNodes.forEach((el, i) => { if (props(el) !== shadeSeen[i]) { shadeRenders++; shadeSeen[i] = props(el); } });
+        extraNodes.forEach((el, i) => { if (props(el) !== extraSeen[i]) { extraRenders++; extraSeen[i] = props(el); } });
+        angles.add(leaf.style.transform); shades.add(leaf.querySelector('[data-face="front"] .flip-leaf-shade').style.opacity);
+      }
+      return { dupIds, layerIds, nodes: nodes.length, frames, rerenders, shadeRenders, extraNodes: extraNodes.length, extraRenders, angles: angles.size, shades: shades.size,
+        baseRendered: props(base) !== baseProps, path: location.pathname };
+    })()`);
+    check('B2: the desktop leaf turns frame by frame (transform and shade) while its faces render once, not per frame',
+      turnRenders?.nodes > 50 && turnRenders.frames >= 20 && turnRenders.angles >= 20 && turnRenders.shades >= 20 && turnRenders.rerenders === 0 && turnRenders.dupIds.length === 0 && turnRenders.layerIds === 0
+        && turnRenders.shadeRenders <= 4 && turnRenders.extraNodes === 6 && turnRenders.extraRenders <= 2 * turnRenders.extraNodes && turnRenders.baseRendered, turnRenders);
+    await sleep(500);
+
+    // ── B1: the leaf's cast shadow and sheen ──
+    const b1Full = await sampleTurn();
+    check('B1: on Full the leaf casts a shadow on the page it uncovers: shown, moving with the turn (transform and opacity only), its dark edge on the leaf\'s outer edge as seen',
+      b1Full?.show.cast && b1Full.cast >= 8 && b1Full.castOpacity >= 15 && b1Full.castPeak > 0.9 && b1Full.edgeFrames >= 5 && b1Full.edgeGap <= 2 && b1Full.onlyCheap, b1Full);
+    check('B1: a sheen crosses each face while that face is up, the front in the first half and the back in the second (transform and opacity only)',
+      b1Full?.show.sheen && b1Full.front >= 10 && b1Full.back >= 10 && b1Full.frontPeak > 0.8 && b1Full.backPeak > 0.8 && b1Full.frontLate === 0 && b1Full.backEarly === 0, b1Full);
+    check('B1: once the turn is over the shadow is hidden with the leaf, and the shadow and sheens carry no inline values',
+      b1Full?.rest.castDisplay === 'none' && b1Full.rest.inline === '' && b1Full.rest.leafDisplay === 'none', b1Full?.rest);
+    // The lite tier (a slow device, set for the session): the leaf turns plain.
+    await evaluate(`sessionStorage.setItem('panna_motion_lite', '1'); true`);
+    await open(`/page/${SPREAD}`, desktop);
+    const b1Lite = await sampleTurn();
+    check('B1 lite: on the lite tier the leaf turns with neither its shadow nor its sheens shown', b1Lite?.tier === 'lite' && b1Lite.frames >= 20 && !b1Lite.show.cast && !b1Lite.show.sheen, b1Lite);
+    await evaluate(`sessionStorage.removeItem('panna_motion_lite'); true`);
+
+    // ── N7: a page's lower outer corner lifts under the pointer ──
+    await open(`/page/${SPREAD}`, desktop);
+    const layoutBefore = await evaluate(spreadLayout);
+    const liftRest = await evaluate(liftLook('next'));
+    const n7at = await evaluate(`(() => { const r = document.querySelector('.page-corner[data-corner="next"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: n7at.x, y: n7at.y });
+    await sleep(30);
+    const liftGoing = await evaluate(liftLook('next'));
+    await sleep(300);
+    const lifted = await evaluate(liftLook('next'));
+    const layoutHover = await evaluate(spreadLayout);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await sleep(30);
+    const liftLeaving = await evaluate(liftLook('next'));
+    await sleep(400);
+    const liftDown = await evaluate(liftLook('next'));
+    check('N7: at rest the corner\'s lift is folded away (scale 0), art only (no pointer events)', liftRest.t === 'matrix(0, 0, 0, 0, 0, 0)' && liftRest.pe === 'none', liftRest);
+    check('N7: the pointer on the lower outer corner lifts it: a transform transition of 160 ms, ease-out, ending flat at full size (about 10 px)',
+      liftGoing.running?.prop === 'transform' && liftGoing.running.ms === 160 && liftGoing.running.ease === 'cubic-bezier(0.2, 0.8, 0.2, 1)' && lifted.t === 'none' && lifted.w === 10 && lifted.h === 10, { liftGoing, lifted });
+    check('N7: lifted, it changes no layout, stays inside the corner\'s own trigger, and a click there still reaches the trigger',
+      layoutHover === layoutBefore && lifted.inside && lifted.hit === 'page-corner', { lifted, same: layoutHover === layoutBefore });
+    check('N7: the pointer leaving lets it down over 200 ms, back to scale 0', liftLeaving.running?.ms === 200 && liftDown.t === 'matrix(0, 0, 0, 0, 0, 0)', { liftLeaving, liftDown });
+    check('N7: the lift is only for a fine pointer that hovers (its rule sits in @media (hover: hover) and (pointer: fine))', await evaluate(liftMedia), await evaluate(liftMedia));
+
+    // ── N8: the dog-ear folds along its diagonal, and rests exactly as before ──
+    // The right page's corner, unfolded, as a fresh page draws it.
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
+    await open(`/page/${SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const rightEar = `[id$="-${SPREAD + 1}"][id^="dog-ear-"]`;
+    const unfoldedFresh = await cornerState(rightEar);
+    const folding = await evaluate(foldPlays(`[id="dog-ear-trigger-${SPREAD + 1}"]`));
+    check('N8: folding, the flap turns over along its diagonal (a 3D turn of its own, 240 ms, ink ease) as the paper side lifts and the shadow beneath fades in',
+      folding?.flap?.ms === 240 && folding.flap.ease === 'cubic-bezier(0.3, 0.7, 0.3, 1)' && /rotate3d\(1, -1, 0, 180deg\)/.test(folding.flap.from) && /rotate3d\(1, -1, 0, 0deg\)/.test(folding.flap.to)
+        && folding.paper && folding.hole?.ms === 240 && folding.moving >= 3 && folding.button === `dog-ear-corner-${SPREAD + 1}`, folding);
+    check('N8: …then nothing is left playing and the paper side is gone', folding?.after.anims === 0 && !folding.after.paper && folding.after.leaving === 0, folding?.after);
+    await sleep(300);
+    const foldedAnimated = await cornerState(rightEar);
+    await open(`/page/${SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const foldedFresh = await cornerState(rightEar);
+    check('N8: a page that opens with its corner folded plays no fold', foldedFresh.anims === 0, foldedFresh.anims);
+    check('N8: the folded corner ends exactly as one drawn folded from the start (every element, its look, and its pixels)',
+      foldedAnimated.id === `dog-ear-corner-${SPREAD + 1}` && foldedAnimated.look === foldedFresh.look && foldedAnimated.png === foldedFresh.png, { animated: foldedAnimated.look, fresh: foldedFresh.look, samePixels: foldedAnimated.png === foldedFresh.png });
+    const unfolding = await evaluate(foldPlays(`[id="dog-ear-corner-${SPREAD + 1}"]`));
+    check('N8: unfolding reverses it (the flap turns back up, 240 ms, ink ease) over the trigger, which is there at once',
+      unfolding?.flap?.ms === 240 && /0deg\)/.test(unfolding.flap.from) && /180deg\)/.test(unfolding.flap.to) && unfolding.leaving === 1 && unfolding.moving >= 3 && unfolding.button === `dog-ear-trigger-${SPREAD + 1}`, unfolding);
+    check('N8: …then the unfolding corner is gone', unfolding?.after.anims === 0 && unfolding.after.leaving === 0 && !unfolding.after.paper, unfolding?.after);
+    await sleep(300);
+    const unfoldedAnimated = await cornerState(rightEar);
+    check('N8: the unfolded corner ends exactly as a fresh page draws it (every element, its look, and its pixels)',
+      unfoldedAnimated.id === `dog-ear-trigger-${SPREAD + 1}` && unfoldedAnimated.look === unfoldedFresh.look && unfoldedAnimated.png === unfoldedFresh.png,
+      { animated: unfoldedAnimated.look, fresh: unfoldedFresh.look, samePixels: unfoldedAnimated.png === unfoldedFresh.png });
+    // A fold cut short by a page turn must not replay when that page shows again.
+    await open(`/page/${SPREAD}`, desktop);
+    const staleFold = await evaluate(`(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const earAnims = () => document.getAnimations({ subtree: true }).filter((a) => a.constructor.name === 'Animation' && a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding')).length;
+      document.querySelector('[id="dog-ear-trigger-${SPREAD + 1}"]').click();
+      await wait(0);
+      document.querySelector('button[aria-label="Next spread"]').click(); // the turn lands during the 240 ms fold
+      await wait(1800);
+      document.querySelector('button[aria-label="Previous spread"]').click();
+      let most = 0;
+      for (let t = 0; t < 1800; t += 16) { most = Math.max(most, earAnims()); await wait(16); }
+      return { most, folded: Boolean(document.querySelector('[id="dog-ear-corner-${SPREAD + 1}"]')) };
+    })()`);
+    check('N8: a fold cut short by a page turn does not replay when the page comes back', staleFold?.folded && staleFold.most === 0, staleFold);
+    // At Instant the corners stay mounted across a page change, so a stale fold survives it: this fails without the reset.
+    const prevSettings = await evaluate(`localStorage.getItem('panna_settings')`);
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', speed: 'instant' })); localStorage.removeItem('panna_dog_ears'); true`);
+    await open(`/page/${SPREAD}`, desktop);
+    const staleInstant = await evaluate(`(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const earAnims = () => document.getAnimations({ subtree: true }).filter((a) => a.constructor.name === 'Animation' && a.effect?.target?.closest?.('[id^="dog-ear-"], .dog-ear-unfolding')).length;
+      const ear = document.querySelector('[id="dog-ear-trigger-${SPREAD + 1}"]'); ear.click();
+      await wait(0);
+      document.querySelector('button[aria-label="Next spread"]').click(); // lands at once, during the 240 ms fold
+      await wait(500);
+      const sameCorner = document.contains(ear) || document.querySelector('[id^="dog-ear-"]') !== null;
+      document.querySelector('button[aria-label="Previous spread"]').click();
+      let most = 0;
+      for (let t = 0; t < 1200; t += 16) { most = Math.max(most, earAnims()); await wait(16); }
+      return { most, sameCorner, folded: Boolean(document.querySelector('[id="dog-ear-corner-${SPREAD + 1}"]')), path: location.pathname };
+    })()`);
+    check('N8: at Instant, a fold cut short by a page turn does not replay when the page comes back (the corner stayed mounted)',
+      staleInstant?.folded && staleInstant.most === 0 && staleInstant.path === `/page/${SPREAD}`, staleInstant);
+    await evaluate(`localStorage.setItem('panna_settings', ${JSON.stringify(prevSettings ?? '{}')} ); true`);
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
 
     // ── Page 1's ‹ arrow, and the ribbon ──
     await open('/page/1', desktop);
@@ -714,13 +989,24 @@ async function main() {
       const d = document.querySelector('#t-deco'), name = (s) => getComputedStyle(d.querySelector(s)).animationName;
       const out = { shake: name('.review-option--wrong'), ring: name('.tour-ring'), voice: name('.voice-ring') }; d.remove(); return out; })()`);
     // A jump to A (from C) riffles: the most ghost leaves and turning leaves seen, and whether the page changed.
-    const riffle = () => evaluate(`(async () => { const from = location.pathname;
-      document.querySelector('[aria-label^="Letter A,"]').click();
-      let ghosts = 0, leaves = 0;
+    const riffle = (letter = 'A') => evaluate(`(async () => { const from = location.pathname;
+      document.querySelector('[aria-label^="Letter ${letter},"]').click();
+      let placeholders = 0;
+      let ghosts = 0, leaves = 0, casts = 0, ghostSheens = 0, realSheens = 0;
+      // The cost of a riffle: how many cast shadows show at once, and sheen layers on ghost leaves (there should be none).
+      const cost = () => {
+        const layer = document.querySelector('[data-flip-layer]'); if (!layer) return;
+        casts = Math.max(casts, [...layer.querySelectorAll('.flip-cast')].filter((c) => getComputedStyle(c).display !== 'none').length);
+        for (const leaf of layer.querySelectorAll('.flip-leaf')) {
+          if (leaf.style.display !== 'none' && (leaf.textContent.includes('[Endpapers]') || leaf.textContent.includes('[End of Book]'))) placeholders++;
+          const n = leaf.querySelectorAll('.flip-leaf-sheen').length;
+          if (leaf.querySelector('[data-face="front"] .page-inset--back') && leaf.querySelector('[data-face="back"] .page-inset--back')) ghostSheens = Math.max(ghostSheens, n); else realSheens = Math.max(realSheens, n);
+        }
+      };
       for (let i = 0; i < 24; i++) { await new Promise((r) => setTimeout(r, 25)); ghosts = Math.max(ghosts, document.querySelectorAll('.page-inset--back').length);
-        leaves = Math.max(leaves, document.querySelectorAll('#book-spread-container [style*="rotateY"]').length); }
-      for (let i = 0; i < 160 && document.querySelector('#book-spread-container [style*="rotateY"]'); i++) await new Promise((r) => setTimeout(r, 25));
-      return { ghosts, leaves, moved: location.pathname !== from }; })()`);
+        leaves = Math.max(leaves, document.querySelectorAll('#book-spread-container [style*="rotateY"]').length); cost(); }
+      for (let i = 0; i < 160 && document.querySelector('#book-spread-container [style*="rotateY"]'); i++) { await new Promise((r) => setTimeout(r, 25)); cost(); }
+      return { placeholders, ghosts, leaves, casts, ghostSheens, realSheens, moved: location.pathname !== from }; })()`);
 
     // Still under the device's reduce-motion setting: a stored Calm shows as Off, and can't be changed.
     await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', motion: 'calm' })); true`);
@@ -757,6 +1043,10 @@ async function main() {
       JSON.stringify(fullDeco) === JSON.stringify({ shake: 'review-shake', ring: 'tour-ring', voice: 'voice-pulse' }), fullDeco);
     const fullRiffle = await riffle();
     check('Full: a long jump riffles with ghost leaves', fullRiffle.ghosts > 0 && fullRiffle.moved, fullRiffle);
+    check('Full: a riffle costs one cast shadow at most (the last leaf), and its ghost leaves carry no sheen',
+      fullRiffle.casts === 1 && fullRiffle.ghostSheens === 0 && fullRiffle.realSheens >= 2, fullRiffle);
+    check('Full: mid-riffle (backward, then forward) no leaf face shows the endpaper or end-of-book label',
+      fullRiffle.placeholders === 0 && (fwdRiffle => fwdRiffle.placeholders === 0 && fwdRiffle.moved)(await riffle('Z')), fullRiffle);
 
     // Choosing Calm: on <html>, saved, and back before first paint after a reload (with a Slow reader's scale).
     await open(`/page/${CAMEL_PAGE}`, desktop);
@@ -809,6 +1099,10 @@ async function main() {
     await sleep(500);
     const calmRiffle = await riffle();
     check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
+    await open(`/page/${SPREAD}`, desktop);
+    const b1Calm = await sampleTurn();
+    check('B1 Calm: the leaf still casts its shadow on the page it uncovers, but no sheen crosses it (decoration)',
+      b1Calm?.show.cast && b1Calm.castPeak > 0.9 && b1Calm.edgeGap <= 2 && !b1Calm.show.sheen, b1Calm);
 
     // Off, chosen by the reader (the device doesn't ask): the reduce-motion behaviour, and no ticks.
     await open(`/page/${CAMEL_PAGE}`, desktop);
@@ -865,6 +1159,30 @@ async function main() {
       return { path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
     })()`);
     check('Off: page turns land at once', offTurn.path === `/page/${NEXT_SPREAD}` && offTurn.guide === NEXT_GUIDE, offTurn);
+    // N7 under Off: the pointer on a corner changes the cursor only.
+    const offCorner = await evaluate(`(() => { const r = document.querySelector('.page-corner[data-corner="next"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: offCorner.x, y: offCorner.y });
+    await sleep(300);
+    const offCornerLift = await evaluate(liftLook('next'));
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    check('N7 Off: under the pointer the corner does not lift; only the cursor changes', offCornerLift.t === 'matrix(0, 0, 0, 0, 0, 0)' && !offCornerLift.running && offCornerLift.cursor === 'pointer', offCornerLift);
+    // N8 under Off: the folded corner fades in and out over 120 ms (no turn), and ends as it is drawn from the start.
+    await sleep(200);
+    const offEar = `[id$="-${NEXT_SPREAD + 1}"][id^="dog-ear-"]`;
+    const offFoldIn = await evaluate(foldPlays(`[id="dog-ear-trigger-${NEXT_SPREAD + 1}"]`));
+    check('N8 Off: folding fades the folded corner in over 120 ms: no turn, no paper side',
+      offFoldIn?.n === 2 && !offFoldIn.flap && !offFoldIn.paper && offFoldIn.fades.every((f) => f.ms === 120 && f.props.join() === 'opacity') && offFoldIn.after.anims === 0, offFoldIn);
+    await sleep(300);
+    const offFolded = await cornerState(offEar);
+    await open(`/page/${NEXT_SPREAD}`, desktop);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    const offFoldedFresh = await cornerState(offEar);
+    check('N8 Off: …and ends exactly as a corner drawn folded', offFolded.look === offFoldedFresh.look && offFolded.png === offFoldedFresh.png && offFoldedFresh.anims === 0,
+      { animated: offFolded.look, fresh: offFoldedFresh.look, samePixels: offFolded.png === offFoldedFresh.png });
+    const offFoldOut = await evaluate(foldPlays(`[id="dog-ear-corner-${NEXT_SPREAD + 1}"]`));
+    check('N8 Off: unfolding fades the corner out over 120 ms, then it is gone',
+      offFoldOut?.leaving === 1 && offFoldOut.n === 1 && offFoldOut.fades[0]?.ms === 120 && offFoldOut.fades[0].props.join() === 'opacity' && offFoldOut.after.leaving === 0 && offFoldOut.after.anims === 0, offFoldOut);
+    await evaluate(`localStorage.removeItem('panna_dog_ears'); true`);
     // Back to the settings this section began with (Full, Day, Normal speed).
     await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', evening: false, speed: 'realistic', sounds: true })); true`);
 
@@ -1124,8 +1442,174 @@ async function main() {
     await sleep(500);
     try { fs.rmSync(USER_DATA, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch {}
   }
+  // After the main browser has closed, so its work doesn't load the machine while frames are timed.
+  await touchAudioWarmUp();
+  await firstTurnAfterLoad();
   console.log(`Motion: ${checks - failures}/${checks} checks passed.`);
   if (failures) process.exitCode = 1;
+}
+
+/**
+ * B3, on touch: a touch's pointerdown is not a user activation, so the audio context waits for the finger to lift
+ * (pointerup). Before that none exists; after, one does; and the browser says nothing about not being allowed to start.
+ */
+async function touchAudioWarmUp() {
+  const port = 9326 + Number(process.env.PANNA_CDP_OFFSET || 0);
+  const userData = path.join(process.cwd(), 'scratch', `panna-motion-touch-edge-${process.pid}-${Date.now()}`);
+  const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, '--disable-gpu', '--window-size=412,915', 'about:blank'], { stdio: 'ignore' });
+  let socket;
+  try {
+    let endpoint;
+    for (let i = 0; i < 40 && !endpoint; i++) {
+      await sleep(250);
+      try { endpoint = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl; }
+      catch {}
+    }
+    if (!endpoint) throw new Error('Could not connect to Edge DevTools (touch browser)');
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let nextId = 1;
+    const logs = [];
+    socket.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data);
+      if (m.method === 'Log.entryAdded') logs.push(m.params.entry.text);
+      if (m.method === 'Runtime.consoleAPICalled') logs.push(m.params.args.map((a) => a.value).join(' '));
+    });
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== id) return;
+        socket.removeEventListener('message', onMessage);
+        message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+      };
+      socket.addEventListener('message', onMessage);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async (expression) =>
+      (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Log.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await send('Page.navigate', { url: `${BASE}/api/meta` });
+    await sleep(1000);
+    await evaluate(`localStorage.setItem('panna_visited', '1'); localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); true`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__ctxMade = 0; const A = window.AudioContext; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__ctxMade++; } };` });
+    await send('Page.navigate', { url: `${BASE}/page/${CAMEL_PAGE}` });
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      try { if (await evaluate(`(() => { const el = document.querySelector('#lookup-input'); return Boolean(el && document.querySelector('.entry-text') && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) break; } catch {}
+    }
+    await sleep(500);
+    const point = { x: 206, y: 20, id: 0 };
+    const ctxBefore = await evaluate('window.__ctxMade');
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await sleep(300);
+    const ctxDown = await evaluate('window.__ctxMade');
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(500);
+    const ctxUp = await evaluate('window.__ctxMade');
+    const warned = logs.filter((l) => /not allowed to start/i.test(l));
+    check('B3 (touch): no audio context before the touch, none while the finger is down, one once it lifts, and no "not allowed to start" warning',
+      ctxBefore === 0 && ctxDown === 0 && ctxUp === 1 && warned.length === 0, { ctxBefore, ctxDown, ctxUp, warned });
+  } finally {
+    if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }
+    if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
+    await sleep(500);
+    try { fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch {}
+  }
+}
+
+/**
+ * B3: the first desktop turn after load has no frame over 50 ms. It needs a browser that has never turned a page or made
+ * a sound (the GPU's first 3D set-up and the first audio context are per browser, not per page), with the GPU on (the
+ * stall is the GPU's), so it gets one of its own. The page waits for its idle-time warm-up before the turn.
+ */
+async function firstTurnAfterLoad() {
+  const port = 9324 + Number(process.env.PANNA_CDP_OFFSET || 0);
+  const userData = path.join(process.cwd(), 'scratch', `panna-motion-gpu-edge-${process.pid}-${Date.now()}`);
+  const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+  let socket;
+  try {
+    let endpoint;
+    for (let i = 0; i < 40 && !endpoint; i++) {
+      await sleep(250);
+      try { endpoint = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl; }
+      catch {}
+    }
+    if (!endpoint) throw new Error('Could not connect to Edge DevTools (GPU browser)');
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let nextId = 1;
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== id) return;
+        socket.removeEventListener('message', onMessage);
+        message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+      };
+      socket.addEventListener('message', onMessage);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async (expression) =>
+      (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    // Storage is set from a plain JSON page on the same origin, so the app loads once only (a load warms the browser up).
+    await send('Page.navigate', { url: `${BASE}/api/meta` });
+    await sleep(1000);
+    await evaluate(`localStorage.setItem('panna_visited', '1'); localStorage.setItem('panna_tours', JSON.stringify({ seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true })); true`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__ctxMade = 0; const A = window.AudioContext; window.AudioContext = class extends A { constructor(...a) { super(...a); window.__ctxMade++; } };` });
+    await send('Page.navigate', { url: `${BASE}/page/${CAMEL_PAGE}` });
+    let warm = false;
+    for (let i = 0; i < 60 && !warm; i++) {
+      await sleep(250);
+      try {
+        warm = await evaluate(`(() => { const el = document.querySelector('#lookup-input'), leaf = document.querySelector('[data-flip-layer] .flip-leaf');
+          return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$')) && leaf && getComputedStyle(leaf).display === 'none'); })()`);
+      } catch {}
+    }
+    await sleep(300);
+    // No audio context before a gesture (no autoplay warning); a pointerdown makes it, ahead of the turn.
+    const ctxBefore = await evaluate('window.__ctxMade');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 4, y: 4, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 4, y: 4, button: 'left', clickCount: 1 });
+    await sleep(500);
+    const ctxAfterGesture = await evaluate('window.__ctxMade');
+    const turn = await evaluate(`(async () => {
+      const gaps = []; let last = 0, going = true;
+      const step = (now) => { if (last) gaps.push(Math.round((now - last) * 10) / 10); last = now; if (going) requestAnimationFrame(step); };
+      await new Promise((r) => requestAnimationFrame(r));
+      requestAnimationFrame(step);
+      const from = location.pathname;
+      document.querySelector('button[aria-label="Next spread"]').click();
+      let started = false;
+      for (let i = 0; i < 200; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        const flipping = Boolean(document.querySelector('[data-book-base][data-flipping]'));
+        if (flipping) started = true;
+        if (started && !flipping) break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+      going = false;
+      return { ctxDuringTurn: window.__ctxMade, started, moved: location.pathname !== from, frames: gaps.length, max: Math.max(...gaps), over50: gaps.filter((g) => g > 50) };
+    })()`);
+    check('B3: no audio context exists before a gesture; a pointerdown makes it, and the first turn makes no second one', ctxBefore === 0 && ctxAfterGesture === 1 && turn?.ctxDuringTurn === 1, { ctxBefore, ctxAfterGesture, turn: turn?.ctxDuringTurn });
+    // CI runners have no GPU, so the number proves nothing there (a loaded runner's slow frame would fail the build): report only.
+    const ci = Boolean(process.env.CI);
+    if (ci) console.log(`B3 (CI: report only): first desktop turn max frame gap ${turn?.max} ms, over 50 ms: ${JSON.stringify(turn?.over50)}`);
+    check(`B3: the first desktop turn after load (a fresh browser, GPU on) has no frame over 50 ms (rAF timestamps)${ci ? ' (CI: needs only a warm page and a completed turn)' : ''}`,
+      warm && turn?.started && turn.moved && turn.frames >= 30 && (ci || turn.max <= 50), { warm, ...turn });
+  } finally {
+    if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }
+    if (edge.pid) spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
+    await sleep(500);
+    try { fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); } catch {}
+  }
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
