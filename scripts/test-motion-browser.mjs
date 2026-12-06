@@ -1568,6 +1568,130 @@ async function main() {
     }
     await evaluate(`localStorage.removeItem('panna_history'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
 
+    // ── PR E final review: the cross-fades keep their additive blend; closing Saved shows the list scrolled; taps go through; the lite tier; /word/ popstates; the tapped row ──
+    const pixelsAt = async (points) => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      return evaluate(`(async () => { const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        return ${JSON.stringify(points)}.map(([a, b]) => Array.from(x.getImageData(a, b, 1, 1).data).slice(0, 3)); })()`);
+    };
+    const quiet = `localStorage.setItem('panna_tours', JSON.stringify({ welcomeDone: true, tipsOff: true })); localStorage.setItem('panna_visited', '1');`;
+    for (const lighting of ['day', 'evening']) {
+      await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: '${lighting}' })); true`);
+      await open('/page/40', desktop);
+      await sleep(1200);
+      // Three bare spots of the header itself (not on a button or the search box).
+      const header = await evaluate(`(() => { const h = document.querySelector('.app-header'), r = h.getBoundingClientRect(), out = [];
+        for (let x = Math.round(r.left) + 4; x < r.right - 4 && out.length < 3; x += 7) for (const y of [Math.round(r.top + 3), Math.round(r.bottom - 3), Math.round(r.top + r.height / 2)])
+          if (document.elementFromPoint(x, y) === h) { out.push([x, y]); break; } return out; })()`);
+      const rest = await pixelsAt(header);
+      // Paused 80 ms into the cross-fade: the header is the same in both pictures, so it must keep its brightness.
+      const mid = async (extra = '') => {
+        await evaluate(`(async () => { ${extra}
+          window.__mid = null; document.querySelector('#open-bookmarks-btn').click();
+          for (let i = 0; i < 200; i++) { await new Promise((r) => requestAnimationFrame(r)); const a = document.getAnimations().filter((x) => x.effect?.pseudoElement); if (a.length) { a.forEach((x) => { x.pause(); x.currentTime = 80; }); break; } }
+          await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r));
+          const cs = (p) => getComputedStyle(document.documentElement, p).mixBlendMode;
+          window.__mid = { old: cs('::view-transition-old(root)'), nw: cs('::view-transition-new(root)'), n: document.getAnimations().filter((x) => x.effect?.pseudoElement).length };
+          return true; })()`);
+        const got = await pixelsAt(header);
+        const info = await evaluate(`(async () => { const r = window.__mid; document.getAnimations().filter((x) => x.effect?.pseudoElement).forEach((x) => x.play());
+          await new Promise((res) => setTimeout(res, 700)); return r; })()`);
+        return { got, info };
+      };
+      const fixed = await mid();
+      check(`T3 ${lighting}: both pictures of a switch keep the browser's additive blend (plus-lighter)`, fixed.info?.old === 'plus-lighter' && fixed.info?.nw === 'plus-lighter' && fixed.info.n > 0, fixed.info);
+      // (Saved's own lighting under the header can differ a little from the book's, so the 80 ms picture may sit between the two rests.)
+      const after = await pixelsAt(header);
+      const between = fixed.got.every((p, i) => p.every((v, j) => v >= Math.min(rest[i][j], after[i][j]) - 3 && v <= Math.max(rest[i][j], after[i][j]) + 3));
+      check(`T3 ${lighting}: paused at 80 ms the header keeps its brightness: between its rest before and after (within 3 of 255), no dip`, between, { rest, mid: fixed.got, after });
+      await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+      await sleep(900);
+      // Without the blend (as the browser's own animation was replaced before), the same moment dips: shows the check can fail.
+      const broken = await mid(`window.__s = document.createElement('style'); window.__s.textContent = ':root[data-vt]::view-transition-old(root), :root[data-vt]::view-transition-new(root) { mix-blend-mode: normal !important; }'; document.head.appendChild(window.__s);`);
+      console.log(`  (info) ${lighting} header pixels: rest ${JSON.stringify(rest)}, after ${JSON.stringify(after)}, paused 80 ms ${JSON.stringify(fixed.got)}, same moment without the blend ${JSON.stringify(broken.got)}`);
+      await evaluate(`window.__s?.remove(); document.querySelector('#open-bookmarks-btn').click(); true`);
+      await sleep(900);
+    }
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
+    // Closing Saved back to Today: the list goes to the top when the switch is made, not before (the old picture shows it scrolled).
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-today-btn').click(); true`);
+    await sleep(700);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+    await sleep(700);
+    const closingSaved = await evaluate(`(async () => {
+      const pad = document.createElement('div'); pad.id = 't-pad'; pad.style.cssText = 'height:4000px'; document.body.appendChild(pad);
+      window.scrollTo(0, 900); await new Promise((r) => setTimeout(r, 100));
+      const rec = { before: window.scrollY, calledAt: null, inCallback: null };
+      const orig = document.startViewTransition.bind(document);
+      document.startViewTransition = (cb) => { rec.calledAt = window.scrollY; return orig(() => { rec.inCallback = window.scrollY; return cb(); }); };
+      document.querySelector('#open-bookmarks-btn').click();
+      await new Promise((r) => setTimeout(r, 900));
+      rec.after = window.scrollY; rec.shown = document.querySelector('#saved-screen') ? 'saved' : 'other'; pad.remove(); document.startViewTransition = orig;
+      return rec; })()`);
+    check('T3: closing Saved to Today keeps the list scrolled until the switch is made, then takes it to the top',
+      closingSaved.before === 900 && closingSaved.calledAt === 900 && closingSaved.inCallback === 900 && closingSaved.after === 0 && closingSaved.shown === 'other', closingSaved);
+
+    // (Taps during a switch: with the pictures up, Chromium hit-tests only <html>, even with pointer-events: none on the
+    // pseudo-tree, so a tap in those ms is lost; DictionaryApp's pendingSectionRef is the keyboard backstop. Nothing to test.)
+    await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
+    // Lite tier: a phone's switch is a cross-fade only (no slide).
+    for (const lite of [false, true]) {
+      await evaluate(`${quiet} localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); ${lite ? "sessionStorage.setItem('panna_motion_lite', '1')" : "sessionStorage.removeItem('panna_motion_lite')"}; true`);
+      await open('/page/40', phone);
+      await sleep(800);
+      const seenSlide = await evaluate(`(async () => { const r = { tier: document.documentElement.getAttribute('data-motion-tier'), slide: null, vt: false };
+        document.querySelector('#nav-saved-btn').click();
+        for (let i = 0; i < 40; i++) { await new Promise((x) => requestAnimationFrame(x)); const h = document.documentElement; if (h.dataset.vt === 'place') r.vt = true; if (h.hasAttribute('data-vt-slide')) r.slide = h.getAttribute('data-vt-slide'); }
+        return r; })()`);
+      check(`T3 phone, ${lite ? 'lite tier: a cross-fade only, no slide' : 'full tier: the screen slides'}`, seenSlide.vt && (lite ? seenSlide.slide === null && seenSlide.tier === 'lite' : seenSlide.slide !== null), seenSlide);
+    }
+    await evaluate(`sessionStorage.removeItem('panna_motion_lite'); true`);
+
+    // A popstate to a /word/ address opens the card without a place switch started under it.
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-today-btn').click(); true`);
+    await sleep(800);
+    await evaluate(VT_WATCH);
+    await evaluate(`{ const { panna, ...rest } = history.state ?? {}; history.replaceState(rest, '', '/word/Camel'); window.dispatchEvent(new PopStateEvent('popstate', { state: rest })); } true`);
+    await sleep(1200);
+    const popped = await evaluate(`({ log: window.__vtLog.map((r) => r.kind), title: document.querySelector('#word-sheet-title')?.textContent ?? null })`);
+    check('T3: a popstate to /word/Camel starts no place transition, and the card opens', !popped.log.includes('place') && popped.title === 'Camel', popped);
+
+    // The Saved glide starts from the tapped row, even when another visible headword reads the same.
+    await evaluate(`${quiet} localStorage.setItem('panna_saved_words', JSON.stringify([{ normalized: 'zebra', headword: 'Zebra', meaning_hi: 'ज़ेबरा', saved_at: Date.now() }, { normalized: 'camel', headword: 'Camel', meaning_hi: 'ऊँट', saved_at: Date.now() - 1000 }])); true`);
+    await open('/page/40', desktop);
+    await sleep(800);
+    await evaluate(`document.querySelector('#open-bookmarks-btn').click(); true`);
+    await sleep(900);
+    const rowSource = await evaluate(`(async () => {
+      const rows = [...document.querySelectorAll('#saved-screen .saved-open')];
+      const row = rows.find((r) => r.querySelector('.saved-hw')?.textContent.trim() === 'Camel');
+      const decoy = document.createElement('span'); decoy.className = 'saved-hw'; decoy.id = 't-decoy'; decoy.textContent = 'Camel';
+      document.querySelector('#saved-screen').prepend(decoy);
+      const rec = {}; const orig = document.startViewTransition.bind(document);
+      document.startViewTransition = (cb) => { if (document.documentElement.dataset.vt === 'glide') { rec.decoy = getComputedStyle(decoy).viewTransitionName; rec.row = getComputedStyle(row.querySelector('.saved-hw')).viewTransitionName; } return orig(cb); };
+      row.click();
+      await new Promise((r) => setTimeout(r, 900)); document.startViewTransition = orig; decoy.remove(); return rec; })()`);
+    check('W6: the Saved glide starts from the tapped row, not the first visible headword with the same text', rowSource.row === 'word-headword' && rowSource.decoy === 'none', rowSource);
+    await evaluate(`localStorage.removeItem('panna_saved_words'); true`);
+
+    // N10 follows Page-turn speed: Slow (x1.3) flies for 364 ms and bumps for 260 ms.
+    await evaluate(`localStorage.setItem('panna_history', JSON.stringify([{ normalized: 'calm', headword: 'Calm', meaning_hi: 'शांत', first_at: ${lookedUp}, last_at: ${lookedUp}, count: 1, lookups: [${lookedUp}], source: 'search', page: null }]));
+      localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', speed: 'slow' })); true`);
+    await open('/page/40', phone);
+    await evaluate(`(async () => { for (let i = 0; i < 60 && !document.querySelector('#offer-dock #today-bookplate'); i++) await new Promise((r) => setTimeout(r, 100)); return true; })()`);
+    await sleep(500);
+    const slowOut = await notNow();
+    check('N10 phone, Slow speed: the copy flies for 364 ms and ⋯ bumps for 260 ms (x the speed)',
+      slowOut.ghost?.timing[0] === 364 && slowOut.bumps.length === 1 && slowOut.bumps[0].ms === 260, { timing: slowOut.ghost?.timing, bumps: slowOut.bumps });
+    await evaluate(`localStorage.removeItem('panna_history'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (localStorage.getItem('test-slow-pages')) {
