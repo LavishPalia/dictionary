@@ -18,8 +18,8 @@ const UNREVIEWED = rowOf('SELECT n.headword, e.en FROM examples e JOIN entries n
 const NO_EXAMPLE = rowOf('SELECT headword FROM entries WHERE id NOT IN (SELECT entry_id FROM examples) LIMIT 1')?.headword ?? 'About';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9319;
-const BASE = 'http://localhost:3000';
+const PORT = 9319 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-word-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;

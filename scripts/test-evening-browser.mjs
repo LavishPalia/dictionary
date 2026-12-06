@@ -7,8 +7,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9367;
-const BASE = 'http://localhost:3000';
+const PORT = 9367 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-evening-edge-${process.pid}-${Date.now()}`);
 const FILES = path.join(process.cwd(), 'scratch', `panna-evening-files-${process.pid}`);
 const THEME = { day: '#2b1d14', evening: '#120a06' };
@@ -341,6 +341,9 @@ async function main() {
           if (el.closest('script, style, noscript, [disabled], [aria-disabled="true"], .ui-visually-hidden')) continue;
           // Drawn over a ::before dot the walk cannot see (the A–Z rail's current letter, 5.1:1 on its brass dot).
           if (el.matches('.letter-rail-letter[data-current="true"]')) continue;
+          // Drawn on the silk, a sibling layer the walk cannot see either (the ribbon's star: checked on the silk below,
+          // on the phone and on the desktop spread).
+          if (el.matches('.ribbon-star')) continue;
           const box = el.getBoundingClientRect();
           const s = getComputedStyle(el);
           if (!box.width || !box.height || s.visibility === 'hidden') continue;
@@ -427,6 +430,9 @@ async function main() {
     const bubble = await inPage(`const b = document.querySelector('#letter-bubble'); if (!b) return null;
       return { bright: bright(['#mobile-page'], 0.5), text: textOn([['bubble letter', '.letter-bubble-letter']], parseAll(getComputedStyle(b).backgroundColor)[0]) };`);
     check('phone: with the ribbon on and the rail bubble showing, nothing is bright', bubble && bubble.bright.length === 0, bubble);
+    const starOnSilk = await inPage(`const silk = document.querySelector('#mobile-ribbon > span');
+      return parseAll(getComputedStyle(silk).backgroundImage).flatMap((stop) => textOn([['ribbon star', '#mobile-ribbon .ribbon-star']], stop));`);
+    check('phone: the ribbon star passes 4.5:1 on every shade of the silk', starOnSilk?.length === 3 && starOnSilk.every((t) => t.ok), starOnSilk);
     check('phone: the rail bubble letter passes 4.5:1', bubble?.text.every((t) => t.ok), bubble?.text);
     const phoneAxe = await axeContrast('#mobile-page');
     check('phone: axe finds no contrast problem on the page in Evening', phoneAxe?.length === 0, phoneAxe);
@@ -453,6 +459,9 @@ async function main() {
     check('desktop: a dog-ear, a margin note and the ribbon are on the spread', marks?.ear && marks.note && marks.ribbon === 'true', marks);
     const deskBright = await inPage(`return bright(['#book-spread-container'], 0.5);`);
     check('no bright book surface in Evening (spread, thumb tabs, dog-ear, ribbon, arrows)', deskBright?.length === 0, deskBright?.slice(0, 8));
+    const deskStarOnSilk = await inPage(`const silk = document.querySelector('#silk-ribbon > span');
+      return parseAll(getComputedStyle(silk).backgroundImage).flatMap((stop) => textOn([['ribbon star', '#silk-ribbon .ribbon-star']], stop));`);
+    check('desktop: the ribbon star passes 4.5:1 on every shade of the silk', deskStarOnSilk?.length === 3 && deskStarOnSilk.every((t) => t.ok), deskStarOnSilk);
     const deskText = await inPage(`return textOn(${JSON.stringify(ENTRY_TEXT)}, token('--parch-2'));`);
     check('desktop: entry text, Hindi and guide words pass 4.5:1 on the lamp paper', deskText?.every((t) => t.ok), deskText);
     const tabs = await inPage(`return [...document.querySelectorAll('.thumb-tab')].map((t) => { const s = getComputedStyle(t); return { l: t.textContent, r: +ratio(parseAll(s.color)[0], parseAll(s.backgroundColor)[0]).toFixed(2) }; }).filter((t) => t.r < 4.5);`);

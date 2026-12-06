@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Light } from '@/lib/lighting';
-import { useReducedMotion } from '@/lib/motion';
+import { isLite, prefersReducedMotion, useLite, useReducedMotion } from '@/lib/motion';
 import { aimToScene, clampScene, DEFAULT_AIM, lampGeometry, readDesk, SCENE_W, type Aim, type LightVersion } from '@/lib/desk';
 import { LampArt, lampLabel, shadeHitStyle } from '@/components/desk/LampArt';
 import { createDeskLight } from './deskLight';
@@ -49,6 +49,7 @@ export function DeskScene({ wide, light, onToggleLamp, book, notebook }: DeskSce
   const boxRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+  const lite = useLite();
   const [scale, setScale] = useState(1);
   const scaleRef = useRef(1);
   scaleRef.current = scale;
@@ -56,11 +57,14 @@ export function DeskScene({ wide, light, onToggleLamp, book, notebook }: DeskSce
   const [version, setVersion] = useState<LightVersion>('A');
 
   useEffect(() => { setAim(clampScene(aimToScene(readDesk().aim ?? DEFAULT_AIM))); }, []);
-  // B unless motion is reduced, the browser lacks SVG lighting filters, or this device was found too slow for it.
+  // B unless motion is reduced, the browser lacks SVG lighting filters, the session is on the lite tier, or this device
+  // was found too slow for it.
   useEffect(() => {
     const supported = typeof window !== 'undefined' && 'SVGFESpotLightElement' in window;
-    setVersion(!reduced && supported && readDesk().light !== 'A' ? 'B' : 'A');
-  }, [reduced]);
+    // The hooks still say Full and not lite while hydrating: read <html> too, so B never mounts only to be thrown away.
+    const plain = reduced || lite || prefersReducedMotion() || isLite();
+    setVersion(!plain && supported && readDesk().light !== 'A' ? 'B' : 'A');
+  }, [reduced, lite]);
   useEffect(() => {
     const scene = sceneRef.current;
     if (!wide || !scene) return;

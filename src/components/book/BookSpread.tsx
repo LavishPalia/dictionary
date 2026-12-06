@@ -8,7 +8,8 @@
  *   – During flip: a CSS 3D perspective container replaces the DOM view.
  *     PageFlipLeaf components animate the turning leaf using rotateY with
  *     backface-visibility so front/back faces switch at the spine.
- *   – During riffle: 5 cascaded PageFlipLeaf components with staggered delays.
+ *   – During riffle: 5 cascaded PageFlipLeaf components with staggered delays (at Calm motion, one leaf: the
+ *     ghost leaves are decoration).
  *
  * No Three.js / WebGL. Pure CSS 3D. Always renders.
  */
@@ -24,6 +25,7 @@ import { SilkRibbon } from './SilkRibbon';
 import { DogEar } from './DogEar';
 import { Marginalia } from './Marginalia';
 import { soundEngine } from '@/lib/audio';
+import { useMotionLevel } from '@/lib/motion';
 import { InkLines } from './InkLines';
 import { BookLightLayer } from './lamp/BookLightLayer';
 import type { LightVersion } from '@/lib/desk';
@@ -101,6 +103,8 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   // ── Riffle cascade leaf counter ──────────────────────────────────────────
   const NUM_RIFFLE_LEAVES = 5;
   const riffleCompletedRef = useRef(0);
+  // At Calm a riffle turns one leaf, like a single turn (it still sounds like a riffle).
+  const ghostLeaves = useMotionLevel() === 'full';
 
   // Reset riffle counter each time a new flip begins
   useEffect(() => {
@@ -445,7 +449,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
             pointerEvents: 'none',
           }}
         >
-          {isRiffle ? (
+          {isRiffle && ghostLeaves ? (
             /* ── CASCADING RIFFLE: 5 staggered ghost leaves ──────────── */
             <>
               {Array.from({ length: NUM_RIFFLE_LEAVES }, (_, k) => {
@@ -520,14 +524,16 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
           height: '64px',
           border: '1px solid var(--sepia)',
           borderRadius: '5px 0 0 5px',
-          color: 'var(--ink)',
+          // At the start of the book: a faint outline in the same box, not a grey block.
+          background: canPrev ? undefined : 'transparent',
+          color: canPrev ? 'var(--ink)' : 'var(--sepia)',
           fontSize: '24px',
           cursor: canPrev && !isFlipping ? 'pointer' : 'not-allowed',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          boxShadow: '-2px 2px 8px rgba(0,0,0,0.35)',
-          transition: 'all 0.2s',
+          boxShadow: canPrev ? '-2px 2px 8px rgba(0,0,0,0.35)' : 'none',
+          transition: 'background-color 0.2s, opacity 0.2s',
           zIndex: 28,
           opacity: canPrev && !isFlipping ? 1 : 0.35,
         }}
@@ -550,14 +556,15 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
           height: '64px',
           border: '1px solid var(--sepia)',
           borderRadius: '0 5px 5px 0',
-          color: 'var(--ink)',
+          background: canNext ? undefined : 'transparent', // the end of the book: an outline, as at the start
+          color: canNext ? 'var(--ink)' : 'var(--sepia)',
           fontSize: '24px',
           cursor: canNext && !isFlipping ? 'pointer' : 'not-allowed',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          boxShadow: '2px 2px 8px rgba(0,0,0,0.35)',
-          transition: 'all 0.2s',
+          boxShadow: canNext ? '2px 2px 8px rgba(0,0,0,0.35)' : 'none',
+          transition: 'background-color 0.2s, opacity 0.2s',
           zIndex: 28,
           opacity: canNext && !isFlipping ? 1 : 0.35,
         }}

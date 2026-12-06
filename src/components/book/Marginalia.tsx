@@ -76,7 +76,7 @@ export const Marginalia: React.FC<MarginaliaProps> = ({
               userSelect: 'none',
               padding: '2px 4px',
               borderRadius: '3px',
-              transition: 'background 0.15s ease',
+              transition: 'background-color var(--dur-quick) var(--ease-out)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: isLeftPage ? 'flex-start' : 'flex-end',

@@ -9,8 +9,8 @@ const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9325;
-const BASE = 'http://localhost:3000';
+const PORT = 9325 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-saved-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -122,7 +122,12 @@ async function main() {
       check(`${sizeName}: removing a word shows an Undo message`, !s?.rows.includes('Camel') && toastBox?.text.includes('Removed “Camel”') && toastBox.text.includes('Undo'), toastBox);
       check(`${sizeName}: the Undo message is not hidden behind the bottom bar`, toastBox && toastBox.bottom <= toastBox.limit, toastBox);
       await evaluate(`document.querySelector('.saved-undo').click(); true`);
-      await sleep(200);
+      const toastOut = await evaluate(`(() => { const t = document.querySelector('.saved-toast'); if (!t) return null; const cs = getComputedStyle(t);
+        return { state: t.dataset.state, inert: t.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
+      check(`${sizeName}: the Undo message slides away (154 ms, ease-in), no longer usable as it goes`,
+        toastOut?.state === 'closing' && toastOut.inert && toastOut.anim === 'saved-toast-out 0.154s cubic-bezier(0.4, 0, 1, 1)', toastOut);
+      await sleep(300);
+      check(`${sizeName}: …then it is gone`, !(await evaluate(`Boolean(document.querySelector('.saved-toast'))`)));
       check(`${sizeName}: Undo puts the word back, in its group`, (await saved())?.rows[0] === 'Camel'
         && await evaluate(`JSON.parse(localStorage.getItem('panna_saved_words')).some((w) => w.headword === 'Camel')`));
 

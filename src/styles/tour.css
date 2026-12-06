@@ -6,7 +6,7 @@
 .tour-spot {
   position: fixed; border-radius: var(--radius-md);
   box-shadow: 0 0 0 2px var(--brass), 0 0 0 9999px rgba(10, 6, 3, 0.62);
-  transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+  transition: top var(--dur-base) var(--ease-out), left var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out), height var(--dur-base) var(--ease-out);
 }
 .tour-ring {
   position: fixed; border-radius: var(--radius-md); box-shadow: 0 0 0 2px var(--brass);
@@ -19,7 +19,7 @@
   padding: 14px 16px 12px; border-radius: var(--radius-lg); border: 1px solid var(--brass);
   background: linear-gradient(180deg, var(--tip-top), var(--tip-bottom)); color: var(--ink);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  transition: top 0.25s ease, left 0.25s ease, bottom 0.25s ease;
+  transition: top var(--dur-base) var(--ease-out), left var(--dur-base) var(--ease-out), bottom var(--dur-base) var(--ease-out);
 }
 .tour-tip:focus { outline: none; }
 /* The tip takes focus so screen readers read it; its buttons show the focus ring, not the card. */
@@ -58,8 +58,15 @@
 .tour-link:hover { text-decoration: underline; }
 .tour-btn:focus-visible, .tour-link:focus-visible, .tour-close:focus-visible { outline: 2px solid var(--brass-on-paper); outline-offset: 2px; }
 
+/* A one-time tip fades in, and out when it goes (TourLayers keeps it on screen meanwhile). */
+.tour-layer--tip { animation: motion-fade-in var(--dur-base) var(--ease-out); }
+.tour-layer--tip[data-state='closing'] { animation: motion-fade-out var(--dur-base-exit) var(--ease-in) forwards; }
+.tour-layer--tip[data-state='closing'] .tour-tip { pointer-events: none; }
+
 .tour--still .tour-spot, .tour--still .tour-tip { transition: none; }
 .tour--still .tour-ring { animation: none; }
+/* Calm: the ring around what a tip points at stays still. */
+:where([data-motion='calm'], [data-motion='off']) .tour-ring { animation: none; }
 
 /* Welcome card on Today, and the Guided tours sheet. */
 .today-welcome { border: 1px solid var(--brass); }

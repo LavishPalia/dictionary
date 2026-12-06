@@ -5,8 +5,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9365;
-const BASE = 'http://localhost:3000';
+const PORT = 9365 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-goto-edge-${process.pid}-${Date.now()}`);
 const START = 400; // a page part-way into C
 let checks = 0;
@@ -358,14 +358,28 @@ async function main() {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     check('reduce motion: app hydrates', await open(`/page/${START}`, phone));
     r = await rail();
+    await stubVibrate();
     await touch('touchStart', x, letterY(r, 'G'));
     await touch('touchMove', x, letterY(r, 'H'));
+    await touch('touchMove', x, letterY(r, 'I'));
     await sleep(100);
     bub = await bubble();
     // (motion.css's global reduce rule leaves 0.01ms transitions: effectively none.)
     check('reduce motion: the bubble has no transition', bub && bub.transition.split(',').every((d) => parseFloat(d) < 0.001) && bub.animation === 'none', bub);
+    check('reduce motion: the rail gives no ticks (motion Off)', (await evaluate('window.__vib')) === 0, await evaluate('window.__vib'));
     await touch('touchCancel');
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    // The Duel's Vibration switch is the one switch for every tick: off, the rail is silent too.
+    check('phone rail (vibration off): app hydrates', await open(`/page/${START}`, phone));
+    await evaluate(`localStorage.setItem('panna_duel_settings', JSON.stringify({ sound: true, vibration: false })); true`);
+    r = await rail();
+    await stubVibrate();
+    await touch('touchStart', x, letterY(r, 'G'));
+    for (const l of 'HIJ') { await touch('touchMove', x, letterY(r, l)); await sleep(16); }
+    await touch('touchCancel');
+    await sleep(300);
+    check('with the Vibration switch off, the rail gives no ticks', (await evaluate('window.__vib')) === 0, await evaluate('window.__vib'));
+    await evaluate(`localStorage.removeItem('panna_duel_settings'); true`);
 
     // ── R4: the phone ribbon, unmarked (60 px) and marked (90 px), covers neither the right guide word nor the rail ──
     const ribbonBoxes = () => evaluate(`(() => { const box = (el) => { const b = el?.getBoundingClientRect(); return b && { l: b.left, r: b.right, t: b.top, b: b.bottom }; };

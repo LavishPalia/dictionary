@@ -49,6 +49,10 @@ interface PhonePageBodyProps {
   loadingPage?: number | null;
 }
 
+const RIBBON_SHORT = 60;
+const RIBBON_LONG = 90;
+const RIBBON_MOVE = 'transform 0.3s ease'; // in step with the A–Z rail below it (goto.css)
+
 const arrowStyle = (enabled: boolean): React.CSSProperties => ({
   height: '40px',
   minWidth: '40px',
@@ -80,27 +84,53 @@ export const PhonePageBody = React.memo(function PhonePageBody({
   // The page's right edge is one column, 2px in and 24px wide: the ribbon hangs at its top and the A–Z rail runs
   // below it (from just under the ribbon's tip, so the rail moves down when the ribbon lengthens). The guide words
   // and entries keep 32px clear of it on the right, so the ribbon never covers the right guide word.
-  const ribbonHeight = isBookmarked ? 90 : 60;
+  const ribbonHeight = isBookmarked ? RIBBON_LONG : RIBBON_SHORT;
+  // The box takes its new height at once (it is what can be tapped); the silk inside is drawn at full length and scaled
+  // from the top, so the ribbon lengthens by a transform, never by layout.
   const ribbonStyle: React.CSSProperties = {
-    border: 0, margin: 0,
+    border: 0,
+    margin: 0,
+    padding: 0,
     position: 'absolute',
     right: '2px',
     top: 0,
     width: '24px',
     height: `${ribbonHeight}px`,
-    background: 'linear-gradient(to right, var(--ribbon-dark) 0%, var(--ribbon-light) 45%, var(--ribbon-deep) 100%)',
-    clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%)',
+    background: 'transparent',
     zIndex: 30,
-    boxShadow: '0 3px 8px rgba(0,0,0,0.4)',
     cursor: 'pointer',
-    transition: 'height 0.3s ease',
-    display: 'flex',
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    paddingBottom: '16px',
   };
-  const star = isBookmarked && (
-    <span aria-hidden="true" style={{ color: 'var(--ribbon-star)', fontSize: '13px', lineHeight: 1 }}>★</span>
+  const ribbonArt = (
+    <>
+      <span aria-hidden="true" style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height: `${RIBBON_LONG}px`,
+        background: 'linear-gradient(to right, var(--ribbon-dark) 0%, var(--ribbon-light) 45%, var(--ribbon-deep) 100%)',
+        clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%)',
+        boxShadow: '0 3px 8px rgba(0,0,0,0.4)',
+        transformOrigin: 'top',
+        transform: `scaleY(${ribbonHeight / RIBBON_LONG})`,
+        transition: RIBBON_MOVE,
+      }} />
+      {/* The star rides down with the tip, outside the silk so it isn't stretched. Hidden, it waits where the short
+          ribbon's tip would put it. */}
+      <span aria-hidden="true" style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: '16px',
+        display: 'flex',
+        justifyContent: 'center',
+        transform: `translateY(${isBookmarked ? 0 : RIBBON_SHORT - RIBBON_LONG}px)`,
+        transition: RIBBON_MOVE,
+        visibility: isBookmarked ? 'visible' : 'hidden',
+      }}>
+        <span className="ribbon-star" style={{ color: 'var(--ribbon-star)', fontSize: '13px', lineHeight: 1 }}>★</span>
+      </span>
+    </>
   );
   const pageLabel = page.page_number.toLocaleString('en-IN');
 
@@ -143,10 +173,10 @@ export const PhonePageBody = React.memo(function PhonePageBody({
           title={isBookmarked ? 'Page bookmarked! Click to remove' : 'Click to bookmark this page'}
           style={ribbonStyle}
         >
-          {star}
+          {ribbonArt}
         </button>
       ) : (
-        <span style={{ ...ribbonStyle, cursor: 'default' }}>{star}</span>
+        <span style={{ ...ribbonStyle, cursor: 'default' }}>{ribbonArt}</span>
       )}
 
       {/* Page content */}

@@ -20,9 +20,7 @@
     linear-gradient(180deg, var(--desk-center) 26%, var(--desk-edge) 100%);
   box-shadow: inset 0 0 80px rgba(0, 0, 0, .55), 0 10px 30px rgba(0, 0, 0, .4);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .desk-scene { animation: desk-arrive .35s ease-out; }
-}
+:where(html:not([data-motion='off'])) .desk-scene { animation: desk-arrive .35s ease-out; }
 @keyframes desk-arrive { from { opacity: 0; } }
 /* the wall behind the desk's back edge */
 .desk-scene::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 26%; pointer-events: none;
@@ -44,12 +42,13 @@
 .desk-light-b { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; mix-blend-mode: multiply; opacity: 0; }
 /* the faint beam from the shade; above about .35 a screen beam washes out text, so it stays under the book too */
 .desk-beam { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; mix-blend-mode: screen; filter: blur(10px); opacity: 0; }
+/* The lite tier (a slow device): no beam (a blurred blend layer) and no soft-light warm pool; the light falls back to A
+   (DeskScene). The darkness (.desk-dark, a plain layer) stays: it is the Evening look itself. */
+:where([data-motion-tier='lite']) :is(.desk-beam, .desk-warm) { display: none; }
 html[data-light="evening"] .desk-daylight { opacity: 0; }
 html[data-light="evening"] .desk-dark, html[data-light="evening"] .desk-warm, html[data-light="evening"] .desk-light-b { opacity: 1; }
 html[data-light="evening"] .desk-beam { opacity: .32; }
-@media (prefers-reduced-motion: no-preference) {
-  .desk-daylight, .desk-dark, .desk-warm, .desk-light-b, .desk-beam, .desk-lamp-glow, .desk-lamp-inner { transition: opacity .7s ease; }
-}
+:where(html:not([data-motion='off'])) :is(.desk-daylight, .desk-dark, .desk-warm, .desk-light-b, .desk-beam, .desk-lamp-glow, .desk-lamp-inner) { transition: opacity .7s ease; }
 
 /* The pool's handle: drag it to aim the light (a tap passes through to the book under it). */
 .desk-pool-handle { position: absolute; z-index: 8; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; cursor: grab; touch-action: none;
@@ -59,7 +58,7 @@ html[data-light="evening"] .desk-beam { opacity: .32; }
 .desk-scene[data-dragging], .desk-scene[data-dragging] * { cursor: grabbing !important; }
 .desk-lamp-tip { position: absolute; left: 24px; bottom: 6px; z-index: 9; padding: 3px 10px; border-radius: 999px; pointer-events: none; opacity: 0;
   background: rgba(15, 9, 4, .7); border: 1px solid var(--brass-line); font: 13px var(--font-fell-sc); color: #e8d3a0; }
-@media (prefers-reduced-motion: no-preference) { .desk-lamp-tip { transition: opacity .2s; } }
+:where(html:not([data-motion='off'])) .desk-lamp-tip { transition: opacity .2s; }
 .desk-lamp-hit:hover ~ .desk-lamp-tip, .desk-lamp-hit:focus-visible ~ .desk-lamp-tip { opacity: 1; }
 
 /* ── The lamp ── */
@@ -68,9 +67,7 @@ html[data-light="evening"] .desk-beam { opacity: .32; }
 html[data-light="evening"] .desk-lamp-glow { opacity: 1; }
 html[data-light="evening"] .desk-lamp-inner { opacity: .85; }
 /* the little "click" of the switch */
-@media (prefers-reduced-motion: no-preference) {
-  .desk-scene--click .desk-lamp-nudge { animation: desk-click .18s ease-out; }
-}
+:where(html:not([data-motion='off'])) .desk-scene--click .desk-lamp-nudge { animation: desk-click .18s ease-out; }
 @keyframes desk-click { 40% { transform: translate(1.5px, 1px); } }
 .desk-lamp-base { position: absolute; left: 40px; top: 300px; width: 124px; height: 92px; z-index: 8; cursor: pointer; border-radius: 40px 40px 10px 10px; }
 /* The shade's button: placed at the shade's hinge and turned with it (DeskLamp's shadeHitStyle). */
@@ -99,11 +96,9 @@ html[data-light="evening"] .desk-cord-glow { opacity: 1; }
 .desk-cord-bead { position: absolute; left: 31px; top: calc(48px + var(--pull, 0px)); width: 14px; height: 18px; border-radius: 7px 7px 8px 8px;
   background: radial-gradient(circle at 35% 30%, #f3d58e, #b08b3c 55%, #6e5124); box-shadow: 0 2px 3px rgba(0, 0, 0, .5); }
 html[data-light="evening"] .desk-cord-bead { background: radial-gradient(circle at 35% 30%, #b8954f, #7a5c26 55%, #4a3414); }
-@media (prefers-reduced-motion: no-preference) {
-  .desk-cord-string { transition: height .25s cubic-bezier(.3, 1.6, .5, 1); }
-  .desk-cord-bead { transition: top .25s cubic-bezier(.3, 1.6, .5, 1); }
-  .desk-cord-glow { transition: opacity .7s ease; }
-}
+:where(html:not([data-motion='off'])) .desk-cord-string { transition: height .25s cubic-bezier(.3, 1.6, .5, 1); }
+:where(html:not([data-motion='off'])) .desk-cord-bead { transition: top .25s cubic-bezier(.3, 1.6, .5, 1); }
+:where(html:not([data-motion='off'])) .desk-cord-glow { transition: opacity .7s ease; }
 .desk-cord--dragging .desk-cord-string, .desk-cord--dragging .desk-cord-bead { transition: none; }
 .desk-cord-label { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font: 11px var(--font-fell-sc); color: var(--brass-muted); }
 .desk-cord:focus-visible { outline: 2px solid var(--brass); outline-offset: -4px; border-radius: 10px; }
@@ -130,7 +125,7 @@ html[data-light="evening"] .desk-cord-bead { background: radial-gradient(circle 
   background: repeating-linear-gradient(180deg, transparent 0 25px, rgba(74, 106, 154, .3) 25px 26px); }
 .desk-notebook--editing::after { display: none; }
 .desk-notebook::before { content: ''; position: absolute; left: 17px; top: 0; bottom: 0; width: 1px; background: rgba(122, 43, 34, .4); }
-@media (prefers-reduced-motion: no-preference) { .desk-notebook { transition: transform .25s ease; } }
+:where(html:not([data-motion='off'])) .desk-notebook { transition: transform .25s ease; }
 .desk-notebook--editing { transform: rotate(0deg) translateY(-6px); }
 .desk-goal-label { display: block; font: 12.5px var(--font-fell-sc); letter-spacing: .04em; color: var(--ink-soft); }
 .desk-goal-count { font: 700 34px/1 var(--font-hand); margin: 2px 0; color: var(--ink); }
@@ -228,7 +223,7 @@ html[data-light="evening"] .desk-cord-bead { background: radial-gradient(circle 
 .desk-book-half--left .desk-page-shade { --page-x: 296px; }
 .desk-book-half--right .desk-page-shade { --page-x: 504px; }
 html[data-light="evening"] .desk-page-shade { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) { .desk-page-shade { transition: opacity .7s ease; } }
+:where(html:not([data-motion='off'])) .desk-page-shade { transition: opacity .7s ease; }
 
 /* first visit: the welcome on the left page */
 .desk-welcome { padding-top: 6px; }
@@ -273,7 +268,7 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 .today-welcome--lifted .today-welcome-row { flex-direction: column-reverse; }
 .today-welcome--lifted .desk-film, .today-welcome--lifted .desk-film-frame { width: 100%; }
 .today-welcome--lifted .today-welcome-row .desk-film-meta { flex-direction: row; justify-content: space-between; width: 100%; }
-@media (prefers-reduced-motion: no-preference) { .today-welcome-row .desk-film-frame { transition: width .45s ease; } }
+:where(html:not([data-motion='off'])) .today-welcome-row .desk-film-frame { transition: width .45s ease; }
 
 /* ── Close the book ── */
 .desk-book-half--left { transform-style: preserve-3d; transform-origin: right center; z-index: 1; }
@@ -289,17 +284,14 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 .desk-cover-ornament::after { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%) rotate(45deg);
   border: 1.5px solid rgba(201, 162, 74, .75); }
 .desk-book-cover { position: absolute; left: 50%; top: 0; width: 50%; height: 100%; z-index: 1; opacity: 0; pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .desk-book { transition: transform .7s ease; }
-  .desk-book-half--left { transition: transform .95s cubic-bezier(.55, .05, .35, 1); }
-  .desk-book--closed { transform: translateX(-104px); }
-  .desk-book--closed .desk-book-half--left { transform: rotateY(180deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .desk-book-half--left, .desk-book-cover { transition: opacity .3s ease; }
-  .desk-book--closed .desk-book-half--left { opacity: 0; }
-  .desk-book--closed .desk-book-cover { opacity: 1; }
-}
+:where(html:not([data-motion='off'])) .desk-book { transition: transform .7s ease; }
+:where(html:not([data-motion='off'])) .desk-book-half--left { transition: transform .95s cubic-bezier(.55, .05, .35, 1); }
+:where(html:not([data-motion='off'])) .desk-book--closed { transform: translateX(-104px); }
+:where(html:not([data-motion='off'])) .desk-book--closed .desk-book-half--left { transform: rotateY(180deg); }
+/* Motion Off: the cover fades in over the right half instead. */
+:where([data-motion='off']) .desk-book-half--left, :where([data-motion='off']) .desk-book-cover { transition: opacity .3s ease; }
+:where([data-motion='off']) .desk-book--closed .desk-book-half--left { opacity: 0; }
+:where([data-motion='off']) .desk-book--closed .desk-book-cover { opacity: 1; }
 .desk-book--closed .desk-book-tag, .desk-book--closed .desk-clasp, .desk-book--closed .desk-clasp-tip { opacity: 0; pointer-events: none; }
 
 /* the clasp on the fore-edge: press and hold */
@@ -314,7 +306,7 @@ html[data-light="evening"] .desk-page-shade { opacity: 1; }
 .desk-clasp:focus-visible { outline: 2px solid var(--brass-soft); outline-offset: 2px; border-radius: 8px; }
 .desk-clasp-tip { position: absolute; right: -14px; top: -32px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none; opacity: 0;
   background: rgba(15, 9, 4, .7); border: 1px solid var(--brass-line); font: 13px var(--font-fell-sc); color: #e8d3a0; }
-@media (prefers-reduced-motion: no-preference) { .desk-clasp-tip { transition: opacity .2s; } }
+:where(html:not([data-motion='off'])) .desk-clasp-tip { transition: opacity .2s; }
 .desk-clasp:hover ~ .desk-clasp-tip, .desk-clasp:focus-visible ~ .desk-clasp-tip { opacity: 1; }
 
 /* the puff of dust */

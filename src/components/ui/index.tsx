@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useId, useRef } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 
 // Shared building blocks for the redesign. Styling lives in src/styles/ui.css.
 const cx = (...names: Array<string | false | null | undefined>) => names.filter(Boolean).join(' ');
@@ -46,11 +47,14 @@ export function Badge({ count, label }: { count: number; label: string }) {
 }
 
 // A radio group drawn as joined pills. Arrow keys move between options, as for native radios.
-export function Segmented<T extends string>({ label, options, value, onChange }: {
+export function Segmented<T extends string>({ label, options, value, onChange, disabled, describedBy }: {
   label: string;
   options: Array<{ value: T; label: ReactNode; id?: string }>;
   value: T;
   onChange: (value: T) => void;
+  /** Shown but not changeable: aria-disabled, so it stays focusable and the reason in the element `describedBy` names is announced. */
+  disabled?: boolean;
+  describedBy?: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onKeyDown = (event: KeyboardEvent, index: number) => {
@@ -62,7 +66,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
     refs.current[next]?.focus();
   };
   return (
-    <div className="ui-seg" role="radiogroup" aria-label={label}>
+    <div className={disabled ? 'ui-seg ui-seg--disabled' : 'ui-seg'} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
       {options.map((option, index) => {
         const checked = option.value === value;
         return (
@@ -74,8 +78,9 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
-            onClick={() => onChange(option.value)}
-            onKeyDown={(event) => onKeyDown(event, index)}
+            aria-disabled={disabled || undefined}
+            onClick={() => { if (!disabled) onChange(option.value); }}
+            onKeyDown={(event) => { if (!disabled) onKeyDown(event, index); }}
           >
             {option.label}
           </button>
@@ -96,6 +101,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // when the opener is known: Safari does not focus a button when it is clicked, so "whatever had focus" is not it.
 // variant "side" docks to the right edge on wide screens (still a bottom sheet on phones). Pass labelledBy to
 // use a heading inside children as the dialog's name instead of the built-in title, or ariaLabel to name it without one.
+// Closing slides it back out (ui.css) with what it showed; focus goes back at once. While it leaves it is no longer a
+// dialog, and inert: keyboard shortcuts work again straight away, and nothing in it can be reached.
 export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, children, id, scrimId, className, returnFocusTo, backCloses, variant = 'center' }: {
   open: boolean;
   onClose: () => void;
@@ -120,6 +127,11 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
   returnFocusRef.current = returnFocusTo;
   const backClosesRef = useRef(backCloses);
   backClosesRef.current = backCloses;
+  // The scrim carries data-state: its exit (the sheet sliding out, its dark layer fading) ends the closing state. A sheet
+  // covers the page, so it counts in the overlay store while on screen or leaving.
+  const scrim = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open, exitMs(DUR.sheet), { ref: scrim, covers: true });
+  const shown = useLastOpen(children, open);
 
   useEffect(() => {
     if (!open) return;
@@ -157,15 +169,16 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!presence) return null;
+  const closing = presence === 'closing';
   return (
-    <div id={scrimId} className={cx('ui-scrim', variant === 'side' && 'ui-scrim--side')}
+    <div ref={scrim} id={scrimId} className={cx('ui-scrim', variant === 'side' && 'ui-scrim--side', 'motion-fade')} data-state={presence} inert={closing}
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div
         ref={panel}
         id={id}
-        role="dialog"
-        aria-modal="true"
+        role={closing ? undefined : 'dialog'}
+        aria-modal={closing ? undefined : true}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : labelledBy ?? titleId}
         tabIndex={-1}
@@ -173,7 +186,7 @@ export function Sheet({ open, onClose, title, hideTitle, labelledBy, ariaLabel, 
       >
         <div className="ui-sheet-grab" aria-hidden="true" />
         {!labelledBy && !ariaLabel && <h2 id={titleId} className={hideTitle ? 'ui-visually-hidden' : 'ui-sheet-title'}>{title}</h2>}
-        {children}
+        {shown}
       </div>
     </div>
   );

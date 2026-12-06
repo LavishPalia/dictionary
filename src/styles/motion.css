@@ -1,4 +1,14 @@
-/* Shared animations. Durations stay short: readers look up many words in a row and should never wait. */
+/* Shared animations. Durations stay short: readers look up many words in a row and should never wait.
+
+   The switches on <html> (src/lib/motion-level.ts), one selector each, so no file repeats a media query:
+     :where([data-motion='off']) …                         Motion Off: the reader's choice, or the device's "reduce
+                                                           motion" setting (which always forces it). Was
+                                                           @media (prefers-reduced-motion: reduce).
+     :where(html:not([data-motion='off'])) …              Motion on (Full or Calm). Was …: no-preference.
+     :where([data-motion='calm'], [data-motion='off']) …  Calm, and Off: decoration stops (shakes, pulsing loops, sheen).
+     :where([data-motion-tier='lite']) …                  The lite tier: paint-heavy extras go (cast shadows, grain).
+   :where() adds no specificity, so each rule wins or loses exactly as it would without the switch. (html.motion-off
+   mirrors data-motion="off" for the one global cut below; other rules use the attribute.) */
 
 /* Used by older components (Bookmarks modal, margin notes, riffle banner); these were referenced but never defined. */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -14,14 +24,14 @@
   background-position: 0 100%, 0 0;
   background-size: 100% 2px, 100% 100%;
   border-radius: 1px;
-  animation: pencil-draw 0.45s cubic-bezier(.3, .7, .4, 1) 0.15s both;
+  animation: pencil-draw 0.45s var(--ease-ink) 0.15s both;
 }
 @keyframes pencil-draw {
   from { background-size: 0 2px, 100% 100%; }
 }
 
 /* Saving a word: the star is stamped in ink. */
-.motion-stamp svg { fill: currentColor; animation: ink-stamp 0.35s cubic-bezier(.3, 1.6, .5, 1); }
+.motion-stamp svg { fill: currentColor; animation: ink-stamp 0.35s var(--ease-stamp); }
 @keyframes ink-stamp {
   0% { transform: scale(1.6) rotate(-12deg); opacity: 0.4; }
   100% { transform: none; opacity: 1; }
@@ -33,28 +43,81 @@
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
+/* The Saved count (N3): only the digits that change roll, the old one sliding up and out and the new one in from below;
+   the Saved star fills with ink from the bottom; a first count stamps in. Calm keeps all three (they explain a change);
+   under Off the number and the star simply change (the global rule cuts these to 0.01 ms). */
+.odo-col { animation: odo-roll calc(var(--dur-base)) var(--ease-out) forwards; }
+@keyframes odo-roll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.saved-star[data-fill='in'] .saved-star-fill { animation: saved-fill calc(250ms * var(--motion-scale, 1)) var(--ease-out); }
+@keyframes saved-fill { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+.app-count[data-new] { animation: count-stamp var(--dur-base) var(--ease-stamp); }
+@keyframes count-stamp { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Press feedback: every control answers a tap. It shrinks a little and darkens; a filled primary button sinks into its
+   raised edge instead, like the Duel's buttons. In at --dur-press, back out at --dur-quick. Disabled controls stay
+   still, and Android's grey tap flash is turned off. (:where keeps these rules easy for a component to override.) */
+:where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter) {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-quick) var(--ease-out), filter var(--dur-quick) var(--ease-out),
+    background-color var(--dur-quick) var(--ease-out), border-color var(--dur-quick) var(--ease-out),
+    opacity var(--dur-quick) var(--ease-out);
+}
+:where(.ui-btn--primary) { transition-property: transform, filter, background-color, border-color, opacity, box-shadow; }
+:where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter):active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(.97); filter: brightness(.9); transition-duration: var(--dur-press);
+}
+:where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) {
+  transform: translateY(2px); box-shadow: 0 1px 0 var(--binding-deep); filter: brightness(.92);
+}
+/* Motion Off: only the darker fill, nothing shrinks or sinks. */
+:where([data-motion='off']) :where(.ui-btn, .ui-iconbtn, .ui-chip, .review-option, .menu-link, .app-bottomnav button, .app-bottomnav a, .goto-letter):active:not(:disabled, [aria-disabled='true']) { transform: none; }
+:where([data-motion='off']) :where(.ui-btn--primary):active:not(:disabled, [aria-disabled='true']) { box-shadow: 0 3px 0 var(--binding-deep); }
+
 /* Shared-element move from the page into the word sheet (View Transitions; browsers without it just open the sheet). */
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
-::view-transition-group(word-headword) { animation-duration: 0.32s; animation-timing-function: cubic-bezier(.3, .7, .3, 1); }
+::view-transition-group(word-headword) { animation-duration: 0.32s; animation-timing-function: var(--ease-ink); }
 ::view-transition-old(word-headword),
 ::view-transition-new(word-headword) { height: 100%; object-fit: contain; }
 
 /* The Day/Evening fade (html.light-fading) lives in globals.css, next to the theme tokens it animates. */
 
-@media (prefers-reduced-motion: reduce) {
-  .pencil-underlined { animation: none; }
-  .motion-stamp svg { animation: none; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+/* Coming and going (C3, C4). Sheets with their scrims, the search panel, the offer dock, the undo toast and tips each
+   have an entrance, and an exit that plays while usePresence (src/lib/motion.ts) keeps them on screen with
+   data-state="closing". When motion is Off, each one (.motion-fade) fades in and out over 120 ms as a whole instead of
+   moving, never a hard cut: its parts' own slides stop. This is the one place that says so.
+   A level picked while something is open (the Motion row sits in the open ⋯ menu) must not replay its entrance. A CSS
+   animation restarts only when its name changes, so names stay put across levels: every .motion-fade carries the fade's
+   name at every level (at 0 s when motion is on, unless it has an entrance of its own), and its parts keep their own
+   names while open (the global cut below makes them instant under Off); only a closing one's parts lose theirs. */
+@keyframes motion-fade-in { from { opacity: 0; } }
+@keyframes motion-fade-out { to { opacity: 0; } }
+:where(.motion-fade) { animation: motion-fade-in 0s; }
+:where([data-motion='off']) .motion-fade { animation: motion-fade-in var(--dur-fade) var(--ease-out) !important; }
+:where([data-motion='off']) .motion-fade[data-state='closing'] { animation: motion-fade-out var(--dur-fade) var(--ease-in) forwards !important; }
+:where([data-motion='off']) .motion-fade[data-state='closing']::before,
+:where([data-motion='off']) .motion-fade[data-state='closing'] > * { animation: none !important; }
+
+:where([data-motion='off']) .pencil-underlined { animation: none; }
+:where([data-motion='off']) .motion-stamp svg { animation: none; }
+/* Motion Off: everything else is cut to an instant, except the fades above. This one rule reaches every element, so it
+   is keyed to the class html.motion-off, which <html> has only under Off (set with data-motion="off"): at Full and Calm
+   the browser's ancestor filter rules it out at once, and style recalcs pay nothing for it. */
+.motion-off, .motion-off :where(:not(.motion-fade)),
+.motion-off::before, .motion-off :where(*)::before,
+.motion-off::after, .motion-off :where(*)::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
 }
 
 .word-title { view-transition-name: word-headword; }
+/* A card on its way out is not where the next headword glides to (two of the same name would cancel the glide). */
+.ui-scrim[data-state='closing'] .word-title { view-transition-name: none; }
 
 /* Ink lines while a page loads (src/components/book/InkLines.tsx): a fresh sheet covers the page and faint lines write
    themselves left to right, again and again, until the page arrives. The veil fades in, so a quick load shows little. */
 .ink-lines {
   position: absolute; inset: 0; z-index: 60; display: flex; pointer-events: none;
-  background: var(--parch-2); animation: fadeIn 0.2s ease-out both;
+  background: var(--parch-2); animation: fadeIn var(--dur-base) var(--ease-out) both;
 }
 .ink-lines-page { flex: 1; display: flex; gap: 28px; padding: 70px 38px 40px; overflow: hidden; }
 .ink-lines--1 .ink-lines-page { padding: 64px 24px 40px; }
@@ -75,6 +138,4 @@
   40%, 82% { transform: scaleX(1); opacity: 1; }
   100% { transform: scaleX(1); opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ink-lines, .ink-lines i { animation: none; }
-}
+:where([data-motion='off']) .ink-lines, :where([data-motion='off']) .ink-lines i { animation: none; }

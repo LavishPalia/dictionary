@@ -27,11 +27,11 @@ import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/bac
 import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
 import { flushSync } from 'react-dom';
-import { useReducedMotion, visibleElement } from '@/lib/motion';
+import { applyMotionChoice, MOTION_SCALE, readMotionLevel, useOsReducedMotion, useReducedMotion, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
-import { TourLayer } from '@/components/tour/TourLayer';
+import { TourLayers } from '@/components/tour/TourLayer';
 import { ToursSheet } from '@/components/tour/ToursSheet';
 import { useTours } from '@/components/tour/useTours';
 import { unseenTours } from '@/lib/tours';
@@ -87,6 +87,10 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // head script (src/lib/lighting.ts) and kept up to date by the effect further down.
   const [lighting, setLighting] = useState<Lighting>('auto');
   const [speedMode, setSpeedMode] = useState<PageTurnSpeed>('realistic');
+  // Motion: Full, Calm or Off (src/lib/motion-level.ts). Applied to <html data-motion> before first paint by the head
+  // script, and by the effect further down once settings are read; the device's "reduce motion" setting forces Off.
+  const [motionChoice, setMotionChoice] = useState<MotionLevel>('full');
+  const osReducedMotion = useOsReducedMotion();
   // Today's words: how many a day (in panna_settings, so the backup carries it).
   const [dailyGoal, setDailyGoal] = useState<number>(NEW_WORDS_PER_DAY);
   const reducedMotion = useReducedMotion();
@@ -101,6 +105,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       const saved = JSON.parse(localStorage.getItem('panna_settings') || '{}');
       setLighting(readLighting(saved)); // old { evening: true } reads as Evening
       if (['slow', 'realistic', 'brisk', 'instant'].includes(saved.speed)) setSpeedMode(saved.speed);
+      setMotionChoice(readMotionLevel(saved));
       if (typeof saved.sounds === 'boolean') { setIsMuted(!saved.sounds); soundEngine.setMuted(!saved.sounds); }
       setDailyGoal(readGoal(saved));
     } catch {}
@@ -111,18 +116,28 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     try {
       // Nothing to remember until the reader changes something: a browser that has never been set up must not
       // look as if it chose the defaults (a restored backup's settings would otherwise lose to them).
-      const untouched = lighting === 'auto' && speedMode === 'realistic' && !isMuted && dailyGoal === NEW_WORDS_PER_DAY;
+      const untouched = lighting === 'auto' && speedMode === 'realistic' && !isMuted && dailyGoal === NEW_WORDS_PER_DAY && motionChoice === 'full';
       if (untouched && localStorage.getItem('panna_settings') === null) return;
       // Keys this effect doesn't own (the Usage counts choice) are kept as they are.
-      // dailyGoal is ours: it's left out at the default, so an old value must not survive from `others`.
+      // dailyGoal and motion are ours: each is left out at its default, so an old value must not survive from `others`.
       const stored = JSON.parse(localStorage.getItem('panna_settings') || '{}');
       const others = stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
       delete others.dailyGoal;
+      delete others.motion;
       const ours = storedSettings(lighting, {
-        speed: speedMode, sounds: !isMuted, ...(dailyGoal === NEW_WORDS_PER_DAY ? {} : { dailyGoal }) });
+        speed: speedMode, sounds: !isMuted, ...(dailyGoal === NEW_WORDS_PER_DAY ? {} : { dailyGoal }),
+        ...(motionChoice === 'full' ? {} : { motion: motionChoice }) });
       localStorage.setItem('panna_settings', JSON.stringify({ ...ours, ...others, ...ours })); // ours first, and ours win
     } catch {}
-  }, [settingsLoaded, lighting, speedMode, isMuted, dailyGoal]);
+  }, [settingsLoaded, lighting, speedMode, isMuted, dailyGoal, motionChoice]);
+  // Every --dur-* motion token (globals.css) keeps pace with the Page-turn speed. The head script set both of these
+  // before first paint; they follow the menu from the moment settings are read (never the defaults before that).
+  useEffect(() => {
+    if (settingsLoaded) document.documentElement.style.setProperty('--motion-scale', String(MOTION_SCALE[speedMode]));
+  }, [settingsLoaded, speedMode]);
+  useEffect(() => {
+    if (settingsLoaded) applyMotionChoice(motionChoice);
+  }, [settingsLoaded, motionChoice]);
 
   // Usage counts (src/lib/analytics.ts): started here, before the launch effect below gives the address back, so the
   // launch kind is still readable. The switch shows off, and can't be turned on, while the browser asks not to be tracked.
@@ -1435,6 +1450,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // About 0.5 s at Realistic, and in proportion at Slow and Brisk.
   const mobileTurnMs = Math.round((500 * flipDuration) / 1050);
   const [phoneTurning, setPhoneTurning] = useState(false);
+  // C5: each desktop flip, riffle and phone turn is timed; one that runs slow puts the session on the lite tier.
+  const turning = isFlipping || phoneTurning;
+  useEffect(() => (turning ? watchTurn() : undefined), [turning]);
   const isPageBookmarked = useCallback((n: number) => bookmarkedPages.includes(spreadLeftOf(n)), [bookmarkedPages]);
 
   const canPrevMobile = currentPage > 1;
@@ -1538,6 +1556,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           />
         }
         savedCount={savedCount}
+        savedReady={savedLoaded && markAnchors !== null}
         onOpenSaved={() => goTo(section === 'saved' ? homeSection : 'saved')}
         onOpenReview={() => goTo(section === 'review' ? homeSection : 'review')}
         onOpenBook={openBook}
@@ -1830,6 +1849,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         speed={speedMode}
         reducedMotion={reducedMotion}
         onSpeedChange={setSpeedMode}
+        motion={motionChoice}
+        motionForced={osReducedMotion}
+        onMotionChange={setMotionChoice}
         soundsOn={!isMuted}
         onSoundsChange={(on) => { setIsMuted(!on); soundEngine.setMuted(!on); }}
         busy={isFlipping}
@@ -1894,13 +1916,14 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         onTipsOff={tours.tipsOff}
         onOpenGuide={() => goTo('learn')}
       />
-      {tours.layer && <TourLayer key={tours.layer.kind} {...tours.layer} />}
+      <TourLayers layer={tours.layer} />
 
       <BackupManager ref={backupRef} dataVersion={meta.data_version} totalPages={meta.total_pages} onBackedUp={setLastBackupAt} />
 
       <BottomNav
         active={section}
         savedCount={savedCount}
+        savedReady={savedLoaded && markAnchors !== null}
         dueCount={dueCount}
         onBook={openBook}
         onSaved={() => goTo('saved')}

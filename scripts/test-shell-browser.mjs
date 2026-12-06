@@ -9,8 +9,8 @@ const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9315;
-const BASE = 'http://localhost:3000';
+const PORT = 9315 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-shell-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -158,6 +158,10 @@ async function main() {
       return { scroll: m.scrollHeight - m.clientHeight, creditsBottom: c.bottom, h: innerHeight, lightingBeside: l.top < t.bottom, shared: tiles[0].top === tiles[1].top, small: Math.min(c.height, ...tiles.map((r) => r.height)) }; })()`);
     check('phone: the whole menu fits on a 390×844 screen, Sources & credits included', fit && fit.scroll <= 0 && fit.creditsBottom <= fit.h, fit);
     check('phone: Desk lighting fits on one line; the book actions share a row; every target is 44px+', fit?.lightingBeside && fit.shared && fit.small >= 44, fit);
+    // Its 95% is of the screen the browser's bars leave (dvh), with 95vh first for browsers without dvh.
+    const menuMax = await evaluate(`(() => { const out = []; const walk = (list) => { for (const r of list) { if (r.cssRules) walk(r.cssRules); if (r.selectorText === '#reading-menu') out.push(r.style.maxHeight); } };
+      for (const s of document.styleSheets) { try { walk(s.cssRules); } catch {} } return { rules: out, now: getComputedStyle(document.querySelector('#reading-menu')).maxHeight, h: innerHeight }; })()`);
+    check('phone: the menu may rise to 95dvh (95% of the visible screen)', menuMax.rules.includes('95dvh') && Math.abs(parseFloat(menuMax.now) - 0.95 * menuMax.h) < 1, menuMax);
     await evaluate(`document.querySelector('#open-credits-btn').click(); true`);
     await sleep(300);
     check('phone: Sources & credits opens from the menu', await evaluate(`Boolean(document.querySelector('[aria-labelledby="credits-title"]')) && !document.querySelector('#reading-menu')`));

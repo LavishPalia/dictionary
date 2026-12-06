@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9295;
-const BASE = 'http://localhost:3000';
+const PORT = 9295 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-phase5-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -33,7 +33,7 @@ async function main() {
       await sleep(250);
       try {
         const tabs = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-        endpoint = tabs.find((tab) => tab.type === 'page' && tab.url.includes('localhost:3000'))?.webSocketDebuggerUrl;
+        endpoint = tabs.find((tab) => tab.type === 'page' && tab.url.startsWith(BASE))?.webSocketDebuggerUrl;
       } catch {}
     }
     if (!endpoint) throw new Error('Could not connect to isolated Edge DevTools session');

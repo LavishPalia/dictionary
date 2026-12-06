@@ -8,6 +8,7 @@ import { NoEntryCard } from './NoEntryCard';
 import { VoiceSearch } from './VoiceSearch';
 import { SearchIcon } from '@/components/ui/icons';
 import { Chip } from '@/components/ui';
+import { exitMs, useLastOpen, usePresence } from '@/lib/motion';
 
 /** Text for the box. `show` opens the list for it too ('closest': only the 3 closest matches, as for a heard sentence).
  *  Without it, the list opens only for a word just heard by voice. */
@@ -61,6 +62,12 @@ function snippet(text: string, query: string): string {
   const end = Math.min(text.length, at + query.length + 40);
   return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
 }
+
+// The results panel fades in over 140 ms (S1, search.css) and out in 70% of that.
+const PANEL_IN_MS = 140;
+// How long the last results stay clickable while the next ones load: past this (a slow connection) they stay on show,
+// dimmed, but can't be chosen (the panel itself holds still, rather than fading out and back in on every keystroke).
+const HOLD_MS = 300;
 
 export const LookupBar: React.FC<LookupBarProps> = ({
   onSelectWord, onSelectRecent, recent, onOpenHistory, onBrowseLetter, totalEntries, online, onVoiceWord, voiceReady, onVoiceReadyDone, fill, onQueryChange,
@@ -134,14 +141,14 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
-        if (res.ok) {
-          const data = await res.json();
-          setResults(data.results || []);
-          setOffline(data.offline ? (data.complete ? 'saved' : 'partial') : null);
-          setResultsFor(q);
-          setIsOpen(true);
-          setSelectedIndex(0);
-        }
+        // A server error answers no better than no connection: the same card, not the last query's rows left standing.
+        if (!res.ok) throw new Error(`search ${res.status}`);
+        const data = await res.json();
+        setResults(data.results || []);
+        setOffline(data.offline ? (data.complete ? 'saved' : 'partial') : null);
+        setResultsFor(q);
+        setIsOpen(true);
+        setSelectedIndex(0);
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         setResults([]);
@@ -205,6 +212,22 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   }, [showRecent, recent, shownResults]);
 
   const panelOpen = isOpen && (showRecent || fresh);
+  // Between a keystroke and its results the panel stays put, still showing the old results, so it doesn't fade out and back in.
+  // Only a real close (query cleared, Escape, blur, a choice) plays the exit. Held past HOLD_MS, the old rows go stale.
+  const shownRef = useRef(false);
+  const holding = !panelOpen && isOpen && trimmed !== '' && shownRef.current;
+  const panelHeld = panelOpen || holding;
+  useEffect(() => { shownRef.current = panelHeld; }, [panelHeld]);
+  const [holdOver, setHoldOver] = useState(false);
+  useEffect(() => {
+    setHoldOver(false);
+    if (!holding) return;
+    const t = window.setTimeout(() => setHoldOver(true), HOLD_MS);
+    return () => window.clearTimeout(t);
+  }, [holding]);
+  const stale = holding && holdOver;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelPresence = usePresence(panelHeld, exitMs(PANEL_IN_MS), { ref: panelRef });
   const active = panelOpen && options[selectedIndex] ? selectedIndex : -1;
 
   useEffect(() => {
@@ -245,7 +268,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       e.preventDefault();
       if (panelOpen && options[selectedIndex]) choose(options[selectedIndex]);
     } else if (e.key === 'Escape') {
-      if (panelOpen) setIsOpen(false);
+      if (panelHeld) setIsOpen(false);
       else if (query) setQuery('');
     }
   };
@@ -324,6 +347,70 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   else if (panelOpen && noEntry) statusText = shownResults.length ? `No entry for ${trimmed}. ${shownResults.length} suggestion${shownResults.length === 1 ? '' : 's'}.` : `No entry for ${trimmed}.`;
   else if (panelOpen) statusText = `${options.length} result${options.length === 1 ? '' : 's'}`;
 
+  // The panel's content. It fades out (S1) still showing what it showed, though the query has already moved on.
+  const panelBody = useLastOpen(panelOpen ? (
+    showRecent ? (
+      <>
+        <div className="lookup-group lookup-group--row">
+          <span id={`${listboxId}-recent`}>Recent</span>
+          <button type="button" className="lookup-link" id="lookup-history-link" onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setIsOpen(false); onOpenHistory(); }}>History <span aria-hidden="true">›</span></button>
+        </div>
+        <div id={listboxId} role="listbox" aria-labelledby={`${listboxId}-recent`}>
+          {recent.map((r, i) => (
+            <div key={r.headword} id={optionId(i)} role="option" tabIndex={-1} aria-selected={i === active} className="lookup-option lookup-option--recent"
+              onMouseDown={(e) => e.preventDefault()} onClick={() => handleSelectRecent(r)} onMouseEnter={() => setSelectedIndex(i)}>
+              <span className="lookup-recent-word">{r.headword}</span>
+              <span className="lookup-page" aria-hidden="true">⟲</span>
+            </div>
+          ))}
+        </div>
+      </>
+    ) : noEntry && offline ? (
+      <div className="noentry" id="lookup-offline">
+        <div className="noentry-title">You’re offline</div>
+        <p className="noentry-sub" lang="hi">आप ऑफ़लाइन हैं</p>
+        <div className="noentry-sub">
+          {offline === 'saved'
+            ? <>No entry for “{trimmed}” in the book saved on this device.</>
+            : <>Search needs a connection for pages you haven’t opened. To search the whole book offline, use ⋯ → <b>Save the book for offline</b>.</>}
+        </div>
+        {/^[a-z]/i.test(trimmed) && (
+          <div className="noentry-ways">
+            <Chip onMouseDown={(e) => e.preventDefault()} onClick={() => { setIsOpen(false); onBrowseLetter(trimmed[0].toUpperCase()); }}>Browse {trimmed[0].toUpperCase()} ›</Chip>
+          </div>
+        )}
+      </div>
+    ) : noEntry ? (
+      <NoEntryCard
+        query={trimmed}
+        listboxId={listboxId}
+        totalEntries={totalEntries}
+        onBrowseLetter={/^[a-z]/i.test(trimmed) ? () => { setIsOpen(false); onBrowseLetter(trimmed[0].toUpperCase()); } : undefined}
+      >
+        {shownResults.map((item, i) => renderResult(item, i))}
+      </NoEntryCard>
+    ) : fromVoice ? (
+      <div id={listboxId} role="listbox" aria-label="Closest matches">
+        {offline === 'partial' && <div className="lookup-group" id="lookup-offline-note">Offline · only pages you’ve opened</div>}
+        {shownResults.map((item, i) => renderResult(item, i))}
+      </div>
+    ) : (
+      <div id={listboxId} role="listbox" aria-label="Search results">
+        {offline === 'partial' && <div className="lookup-group" id="lookup-offline-note">Offline · only pages you’ve opened</div>}
+        {(() => {
+          let index = 0;
+          return groups.map((g) => (
+            <div key={g.id} role="group" aria-labelledby={`${listboxId}-${g.id}`}>
+              <div className="lookup-group" id={`${listboxId}-${g.id}`}>{g.label}</div>
+              {g.items.map((item) => renderResult(item, index++))}
+            </div>
+          ));
+        })()}
+      </div>
+    )
+  ) : null, panelOpen);
+
   return (
     <div ref={containerRef} className="app-lookup" style={{ zIndex: 50 }}>
       <SearchIcon />
@@ -358,68 +445,10 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       <VoiceSearch online={online} ready={voiceReady} onReadyDone={onVoiceReadyDone} onHeardText={heardText} onHeardWord={heardWord} />
       <div className="ui-visually-hidden" role="status" aria-live="polite">{statusText}</div>
 
-      {panelOpen && (
-        <div className="lookup-panel" id="lookup-panel">
-          {showRecent ? (
-            <>
-              <div className="lookup-group lookup-group--row">
-                <span id={`${listboxId}-recent`}>Recent</span>
-                <button type="button" className="lookup-link" id="lookup-history-link" onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => { setIsOpen(false); onOpenHistory(); }}>History <span aria-hidden="true">›</span></button>
-              </div>
-              <div id={listboxId} role="listbox" aria-labelledby={`${listboxId}-recent`}>
-                {recent.map((r, i) => (
-                  <div key={r.headword} id={optionId(i)} role="option" tabIndex={-1} aria-selected={i === active} className="lookup-option lookup-option--recent"
-                    onMouseDown={(e) => e.preventDefault()} onClick={() => handleSelectRecent(r)} onMouseEnter={() => setSelectedIndex(i)}>
-                    <span className="lookup-recent-word">{r.headword}</span>
-                    <span className="lookup-page" aria-hidden="true">⟲</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : noEntry && offline ? (
-            <div className="noentry" id="lookup-offline">
-              <div className="noentry-title">You’re offline</div>
-              <p className="noentry-sub" lang="hi">आप ऑफ़लाइन हैं</p>
-              <div className="noentry-sub">
-                {offline === 'saved'
-                  ? <>No entry for “{trimmed}” in the book saved on this device.</>
-                  : <>Search needs a connection for pages you haven’t opened. To search the whole book offline, use ⋯ → <b>Save the book for offline</b>.</>}
-              </div>
-              {/^[a-z]/i.test(trimmed) && (
-                <div className="noentry-ways">
-                  <Chip onMouseDown={(e) => e.preventDefault()} onClick={() => { setIsOpen(false); onBrowseLetter(trimmed[0].toUpperCase()); }}>Browse {trimmed[0].toUpperCase()} ›</Chip>
-                </div>
-              )}
-            </div>
-          ) : noEntry ? (
-            <NoEntryCard
-              query={trimmed}
-              listboxId={listboxId}
-              totalEntries={totalEntries}
-              onBrowseLetter={/^[a-z]/i.test(trimmed) ? () => { setIsOpen(false); onBrowseLetter(trimmed[0].toUpperCase()); } : undefined}
-            >
-              {shownResults.map((item, i) => renderResult(item, i))}
-            </NoEntryCard>
-          ) : fromVoice ? (
-            <div id={listboxId} role="listbox" aria-label="Closest matches">
-              {offline === 'partial' && <div className="lookup-group" id="lookup-offline-note">Offline · only pages you’ve opened</div>}
-              {shownResults.map((item, i) => renderResult(item, i))}
-            </div>
-          ) : (
-            <div id={listboxId} role="listbox" aria-label="Search results">
-              {offline === 'partial' && <div className="lookup-group" id="lookup-offline-note">Offline · only pages you’ve opened</div>}
-              {(() => {
-                let index = 0;
-                return groups.map((g) => (
-                  <div key={g.id} role="group" aria-labelledby={`${listboxId}-${g.id}`}>
-                    <div className="lookup-group" id={`${listboxId}-${g.id}`}>{g.label}</div>
-                    {g.items.map((item) => renderResult(item, index++))}
-                  </div>
-                ));
-              })()}
-            </div>
-          )}
+      {panelPresence && (
+        <div ref={panelRef} className="lookup-panel motion-fade" id="lookup-panel" data-state={panelPresence} inert={panelPresence === 'closing'}
+          data-stale={stale || undefined} onMouseDown={stale ? (e) => e.preventDefault() : undefined}>
+          {panelBody}
         </div>
       )}
     </div>

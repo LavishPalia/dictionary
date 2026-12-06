@@ -1,16 +1,22 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Button, Card } from '@/components/ui';
 import type { Offer } from '@/lib/offers';
+import { DUR, exitMs, useLastOpen, usePresence } from '@/lib/motion';
 
 // The offer dock: one small card over whatever screen is showing (src/lib/offers.ts picks which), bottom right on
 // desktop, above the bottom bar on phones. It never covers the word card, a sheet or a tour: the app hides it then.
+// It slides away with the card it showed (offers.css).
 export function OfferDock({ offer, hidden, children }: { offer: Offer | null; hidden: boolean; children: ReactNode }) {
-  if (hidden || offer === null) return null;
+  const open = !hidden && offer !== null;
+  const dock = useRef<HTMLDivElement>(null);
+  const presence = usePresence(open, exitMs(DUR.base), { ref: dock });
+  const shown = useLastOpen(children, open);
+  if (!presence) return null;
   return (
-    <div className="offer-dock" id="offer-dock" role="region" aria-label="Suggestion">
-      {children}
+    <div ref={dock} className="offer-dock motion-fade" id="offer-dock" role="region" aria-label="Suggestion" data-state={presence} inert={presence === 'closing'}>
+      {shown}
     </div>
   );
 }

@@ -9,8 +9,8 @@ const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9317;
-const BASE = 'http://localhost:3000';
+const PORT = 9317 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-search-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -72,7 +72,7 @@ async function main() {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       for (let i = 0; i < 20; i++) {
         await sleep(150);
-        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel'); return Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
+        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel[data-state="open"]'); return Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
         if (ready) break;
       }
       await sleep(150);
@@ -108,7 +108,7 @@ async function main() {
       check(`${sizeName}: Hinglish "chhod" finds Leave and Quit and highlights छोड़ना`,
         ['leave', 'Quit'].every((w) => p?.options.includes(w)) && p.marks.includes('छोड़ना'), p);
       await type('kitab');
-      await evaluate(`(() => { document.querySelector('#lookup-panel [role="option"]').click(); return true; })()`);
+      await evaluate(`(() => { document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); return true; })()`);
       await sleep(1500);
       check(`${sizeName}: choosing a Hinglish result opens the word`, await evaluate(`location.pathname === '/word/Book'`), await evaluate('location.pathname'));
 
@@ -147,7 +147,7 @@ async function main() {
       check(`${sizeName}: typo shows "No entry" with Ceremony suggested and its Hindi meaning`,
         p?.text.includes('No entry for “ceremonis”') && p.options[0] === 'Ceremony' && p.text.includes('समारोह'), p?.text);
       check(`${sizeName}: suggestion says which form it matched`, p?.text.includes('from ceremonies'), p?.text);
-      await evaluate(`[...document.querySelectorAll('#lookup-panel button')].find((b) => b.textContent.startsWith('Browse C')).click(); true`);
+      await evaluate(`[...document.querySelectorAll('#lookup-panel[data-state="open"] button')].find((b) => b.textContent.startsWith('Browse C')).click(); true`);
       await sleep(2000);
       const browsed = await evaluate(`(async () => { const meta = await (await fetch('/api/meta')).json(); return { path: location.pathname, expected: '/page/' + meta.thumb_index.C }; })()`);
       check(`${sizeName}: "Browse C" turns to the first page of C`, browsed.path === browsed.expected, browsed);
@@ -155,6 +155,55 @@ async function main() {
       await type('zzzzqx');
       p = await panel();
       check(`${sizeName}: unknown word explains coverage and offers another way`, p?.text.includes('Try another spelling') && p.text.includes('common words') && p.options.length === 0, p?.text);
+
+      // A slow connection: the next results take 1.5 s. The old rows hold still (no fade out and back in), but only for
+      // 300 ms are they there to be chosen; then they dim and a press on one does nothing (nor reaches the book below).
+      await type('cam');
+      await evaluate(`(() => { const f = window.__realFetch = window.__realFetch || window.fetch;
+        window.__answered = 0;
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, ...a)).then((res) => { window.__answered++; return res; }) : f(u, ...a); return true; })()`);
+      const slow = await evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms)), input = document.querySelector('#lookup-input');
+        window.__look = () => { const p = document.querySelector('#lookup-panel'), o = p?.querySelector('.lookup-option');
+          return { state: p?.dataset.state ?? null, stale: p?.hasAttribute('data-stale') ?? false, events: o ? getComputedStyle(o).pointerEvents : null,
+            opacity: o ? +getComputedStyle(o.closest('#lookup-panel > *')).opacity : null }; };
+        window.__from = location.pathname;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'came'); input.dispatchEvent(new Event('input', { bubbles: true }));
+        const t0 = performance.now();
+        await wait(200); const early = window.__look();
+        while (!document.querySelector('#lookup-panel[data-stale]') && performance.now() - t0 < 1200) await wait(20);
+        const staleAt = Math.round(performance.now() - t0);
+        // The dimming is a 150 ms fade: waited for by frames (Evening's lamp makes headless frames slow on desktop).
+        for (let i = 0; i < 60 && window.__look().opacity === 1; i++) await new Promise((r) => requestAnimationFrame(r));
+        const late = { ...window.__look(), staleAt };
+        const o = document.querySelector('#lookup-panel .lookup-option').getBoundingClientRect();
+        return { early, late, x: o.left + o.width / 2, y: o.top + o.height / 2 };
+      })()`);
+      // A real press on the first (dimmed) row.
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: slow.x, y: slow.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: slow.x, y: slow.y, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: slow.x, y: slow.y, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(300);
+      Object.assign(slow, await evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const pressed = { path: location.pathname === window.__from, card: Boolean(document.querySelector('#word-sheet')), focus: document.activeElement?.id === 'lookup-input' };
+        for (let i = 0; i < 40 && document.querySelector('#lookup-panel[data-stale]'); i++) await wait(100);
+        await wait(200);
+        return { pressed, after: window.__look(), answered: window.__answered };
+      })()`));
+      check(`${sizeName}: slow results: for the first 300 ms the old rows hold still and can be chosen`, slow.early.state === 'open' && !slow.early.stale && slow.early.events === 'auto' && slow.early.opacity === 1, slow);
+      check(`${sizeName}: slow results: after 300 ms the panel still holds still, its rows dimmed and out of reach`,
+        slow.late.state === 'open' && slow.late.stale && slow.late.staleAt >= 280 && slow.late.staleAt < 700 && slow.late.events === 'none' && slow.late.opacity < 1, slow);
+      check(`${sizeName}: slow results: a press on a dimmed row does nothing (no word opens, the page stays) and the box keeps focus`,
+        slow.pressed.path && !slow.pressed.card && slow.pressed.focus, slow.pressed);
+      check(`${sizeName}: slow results: when they arrive, the rows are live again`, slow.after.state === 'open' && !slow.after.stale && slow.after.events === 'auto' && slow.after.opacity === 1 && slow.answered === 1, slow);
+      // A server error is answered like no connection, instead of leaving the last query's rows standing.
+      await evaluate(`(() => { const f = window.__realFetch;
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? Promise.resolve(new Response('oops', { status: 500 })) : f(u, ...a); return true; })()`);
+      await type('cameo');
+      p = await panel();
+      check(`${sizeName}: a search the server fails shows the "can't reach" card, not the old rows`, Boolean(await evaluate(`Boolean(document.querySelector('#lookup-panel #lookup-offline'))`)) && p?.options.length === 0, p?.text);
+      await evaluate(`window.fetch = window.__realFetch; true`);
     }
   } finally {
     if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }

@@ -1,10 +1,11 @@
-// Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, and the
-// reduce-motion setting, at desktop and phone sizes.
+// Motion pass: page-to-sheet glide, drawn underline, save stamp, Instant speed, saved settings, the reduce-motion
+// setting, and the Motion levels (Full, Calm, Off) with their ticks, at desktop and phone sizes.
 // Usage: node scripts/test-motion-browser.mjs   (needs the app running on localhost:3000)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import { buildSync } from 'esbuild'; // already installed with tsx: bundles the usePresence probe below
 // The page Camel is on: tests open it to tap a known entry (page numbers change when the book grows).
 const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
@@ -14,10 +15,40 @@ const NEXT_SPREAD = SPREAD + 2;
 const guideOf = (page) => new Database('data/dictionary.db', { readonly: true })
   .prepare('SELECT headword FROM entries WHERE page_number = ? ORDER BY col_idx, position_in_col LIMIT 1').get(page).headword;
 const [GUIDE, NEXT_GUIDE] = [guideOf(SPREAD), guideOf(NEXT_SPREAD)];
+// The motion tokens (globals.css), and the TypeScript mirror of them (src/lib/motion.ts), read through tsx.
+const DUR = { press: 90, quick: 150, base: 220, sheet: 260, calm: 700 };
+const EASE = { out: [0.2, 0.8, 0.2, 1], in: [0.4, 0, 1, 1], ink: [0.3, 0.7, 0.3, 1], stamp: [0.3, 1.6, 0.5, 1] };
+const MIRROR = JSON.parse(spawnSync(process.execPath, ['node_modules/tsx/dist/cli.mjs', '-e',
+  `import('./src/lib/motion.ts').then((m) => console.log(JSON.stringify({ DUR: m.DUR, EASE: m.EASE, sheetExit: m.exitMs(260), scale: m.MOTION_SCALE,
+    slow: [[Array(40).fill(17).map((d, i) => (i % 5 ? d : 40)), 16.7], [Array(40).fill(20), 20], [Array(40).fill(33), 33.3], [Array(40).fill(33), 16.7],
+      [Array(40).fill(70), 16.7], [Array(40).fill(17).map((d, i) => (i === 3 ? 60 : d)), 16.7], [Array(5).fill(90), 16.7], [Array(6).fill(90), 16.7], [Array(40).fill(70), 0]]
+      .map(([d, screen]) => m.turnRanSlow(d, screen)) })))`],
+  { encoding: 'utf8' }).stdout);
+
+// usePresence on its own: a bundle of React and src/lib/motion.ts that renders one element through the hook, for a blank
+// page. `render(props)` renders synchronously; `log` holds every presence the hook returned.
+const PRESENCE_PROBE = buildSync({
+  stdin: { resolveDir: process.cwd(), loader: 'tsx', sourcefile: 'presence-probe.tsx', contents: `
+    import { createElement as h, useRef } from 'react';
+    import { flushSync } from 'react-dom';
+    import { createRoot } from 'react-dom/client';
+    import { overlaysShown, usePresence, whenOverlaysGone } from './src/lib/motion';
+    const log = [];
+    function Thing({ open, exitTime, withRef, covers, cls }) {
+      const ref = useRef(null);
+      const presence = usePresence(open, exitTime, { ref: withRef ? ref : undefined, covers });
+      log.push(presence);
+      return presence ? h('div', { ref, id: 'thing', className: cls ?? 'thing', 'data-state': presence }, h('i')) : null;
+    }
+    const root = createRoot(document.getElementById('probe-root'));
+    window.__presence = { log, overlaysShown, whenOverlaysGone, render: (props) => flushSync(() => root.render(h(Thing, props))) };` },
+  bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2020', logLevel: 'silent',
+  define: { 'process.env.NODE_ENV': '"production"' },
+}).outputFiles[0].text;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9323;
-const BASE = 'http://localhost:3000';
+const PORT = 9323 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-motion-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -75,9 +106,96 @@ async function main() {
     await send('Page.enable');
     await send('Runtime.enable');
 
+    // ── usePresence on a blank page (C3, C4): when an exit ends, an exit time of 0, reopening, the overlay store ──
+    await send('Page.navigate', { url: 'about:blank' });
+    await sleep(300);
+    await evaluate(`document.body.innerHTML = '<div id="probe-root"></div>'; const st = document.createElement('style');
+      st.textContent = '.thing, .plain { width: 20px; height: 20px; } .thing[data-state="closing"] { animation: probe-out 100ms forwards; } @keyframes probe-out { to { opacity: 0; } }'
+        + ' .thing > i { display: block; width: 5px; height: 5px; transition: transform 400ms linear; } .thing[data-state="closing"] > i { transform: translateX(10px); }';
+      document.head.appendChild(st); true`);
+    await evaluate(`${PRESENCE_PROBE}; true`);
+    // Renders it open, then closed: its state right after closing, the presences returned since, and how long until it went.
+    const exitTook = (props) => evaluate(`(async () => {
+      const p = window.__presence, props = ${JSON.stringify(props)};
+      p.render({ ...props, open: true });
+      await new Promise((r) => setTimeout(r, 50));
+      p.log.length = 0;
+      const t0 = performance.now(); p.render({ ...props, open: false });
+      const state = document.querySelector('#thing')?.dataset.state ?? null;
+      while (document.querySelector('#thing') && performance.now() - t0 < 2000) await new Promise((r) => requestAnimationFrame(r));
+      return { state, ms: Math.round(performance.now() - t0), log: [...p.log] };
+    })()`);
+    const zero = await exitTook({ exitTime: 0 });
+    check('C3: usePresence with an exit time of 0 unmounts at once, with no closing render', zero.state === null && !zero.log.includes('closing') && zero.ms < 50, zero);
+    const timed = await exitTook({ exitTime: 300 });
+    check('C3: without a ref, the exit ends on its timer (300 ms plus two frames\' slack)', timed.state === 'closing' && timed.ms >= 300 && timed.ms < 700, timed);
+    const ended = await exitTook({ exitTime: 300, withRef: true });
+    check('C3: with a ref, the exit ends when its animation does (100 ms here), well before the 300 ms cap (a 400 ms transition inside does not hold it)',
+      ended.state === 'closing' && ended.ms >= 90 && ended.ms < 250, ended);
+    const capped = await exitTook({ exitTime: 300, withRef: true, cls: 'plain' });
+    check('C3: with a ref but no exit animation to end, the timer is the cap', capped.state === 'closing' && capped.ms >= 300 && capped.ms < 700, capped);
+    const reopened = await evaluate(`(async () => { const p = window.__presence;
+      p.render({ open: true, exitTime: 300, withRef: true }); await new Promise((r) => setTimeout(r, 50));
+      p.render({ open: false, exitTime: 300, withRef: true }); await new Promise((r) => setTimeout(r, 40));
+      const during = document.querySelector('#thing')?.dataset.state;
+      p.render({ open: true, exitTime: 300, withRef: true }); const back = document.querySelector('#thing')?.dataset.state;
+      await new Promise((r) => setTimeout(r, 500));
+      const later = document.querySelector('#thing')?.dataset.state ?? null;
+      p.render({ open: false, exitTime: 0 }); return { during, back, later }; })()`);
+    check('C3: reopened during its exit, it is open again at once and stays', reopened.during === 'closing' && reopened.back === 'open' && reopened.later === 'open', reopened);
+    const store = await evaluate(`(async () => { const p = window.__presence, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const props = { exitTime: 300, withRef: true, covers: true };
+      const before = p.overlaysShown();
+      p.render({ ...props, open: true }); await wait(50);
+      const open = p.overlaysShown();
+      const t0 = performance.now(); let doneAt = null;
+      p.render({ ...props, open: false }); await wait(0);
+      p.whenOverlaysGone(() => { doneAt = performance.now() - t0; });
+      const closing = p.overlaysShown();
+      while (document.querySelector('#thing') && performance.now() - t0 < 2000) await new Promise((r) => requestAnimationFrame(r));
+      const goneAt = performance.now() - t0;
+      await wait(50);
+      const t1 = performance.now(); const capAt = await new Promise((r) => p.whenOverlaysGone(() => r(performance.now() - t1)));
+      return { before, open, closing, after: p.overlaysShown(), doneAt: doneAt && Math.round(doneAt), goneAt: Math.round(goneAt), capAt: Math.round(capAt) }; })()`);
+    check('C3: a covering presence counts in the overlay store while open and while leaving, and whenOverlaysGone fires as it goes',
+      store.before === 0 && store.open === 1 && store.closing === 1 && store.after === 0 && store.doneAt !== null && store.doneAt >= 90 && store.doneAt <= store.goneAt + 40, store);
+    check('C3: with no overlay counted, whenOverlaysGone falls back to its 1 s cap', store.capAt >= 990 && store.capAt < 1300, store);
+
     const desktop = { width: 1440, height: 900, mobile: false };
     const phone = { width: 390, height: 844, mobile: true };
     const reduce = (on) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] });
+    // The motion tokens as the page resolves them: each --dur-* in ms (after --motion-scale) and each --ease-* curve.
+    const tokens = () => evaluate(`(() => {
+      const probe = document.createElement('div'); document.body.appendChild(probe);
+      const out = { scale: getComputedStyle(document.documentElement).getPropertyValue('--motion-scale').trim(), dur: {}, ease: {} };
+      for (const k of ${JSON.stringify(Object.keys(DUR))}) { probe.style.transitionDuration = 'var(--dur-' + k + ')'; out.dur[k] = Math.round(parseFloat(getComputedStyle(probe).transitionDuration) * 10000) / 10; }
+      for (const k of ${JSON.stringify(Object.keys(EASE))}) { probe.style.transitionTimingFunction = 'var(--ease-' + k + ')'; out.ease[k] = getComputedStyle(probe).transitionTimingFunction.match(/-?[\\d.]+/g).map(Number); }
+      probe.remove();
+      return out;
+    })()`);
+    // Holds the mouse down on an element for `ms`, reads how it looks pressed, then lets go away from it (nothing is clicked).
+    const press = async (selector, ms = 200) => {
+      const c = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const look = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); const s = getComputedStyle(e);
+        return { active: e.matches(':active'), transform: s.transform, filter: s.filter, shadow: s.boxShadow, duration: s.transitionDuration, flash: s.webkitTapHighlightColor }; })()`;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c[0], y: c[1] });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: c[0], y: c[1], button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(ms);
+      const down = await evaluate(look);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2, button: 'left', buttons: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(300);
+      return { down, up: await evaluate(look) };
+    };
+    // Buttons with no actions, to press: one of each kind the shared press rules cover.
+    const addPressButtons = () => evaluate(`(() => { document.querySelector('#t-press')?.remove();
+      document.body.insertAdjacentHTML('beforeend', '<div id="t-press" style="position:fixed;top:120px;left:20px;z-index:99999;display:flex;gap:12px">'
+        + '<button class="ui-btn" id="t-paper">Paper</button><button class="ui-btn ui-btn--primary" id="t-primary">Primary</button>'
+        + '<button class="ui-btn" id="t-off" disabled>Off</button></div>'); return true; })()`);
+    const scaled = (t) => t === 'matrix(0.97, 0, 0, 0.97, 0, 0)';
+    // A part's own animation under Off: cut to an instant (0.01 ms) while open, none while closing.
+    const cut = (anim) => anim.startsWith('none') || / 1e-05s /.test(anim);
+    const sunk = (t) => t === 'matrix(1, 0, 0, 1, 0, 2)';
     const clickEntry = (headword) => evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => e.textContent.startsWith(${JSON.stringify(headword)}) && e.style.cursor === 'pointer'); if (!p) return false; p.click(); return true; })()`);
     // Counts View Transitions started from now on.
     const watchTransitions = () => evaluate(`(() => { window.__vt = 0; const orig = document.startViewTransition?.bind(document); if (orig) document.startViewTransition = (cb) => { window.__vt++; return orig(cb); }; return Boolean(orig); })()`);
@@ -91,11 +209,101 @@ async function main() {
       return { ms, path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
     })()`);
 
+    // The word card and its scrim as the page resolves them: how far into its animation, how solid, where, which animation,
+    // the scrim's dark layer (its ::before) and the scrim itself, its closing state, and what has focus.
+    const sheetLook = `(() => { const d = document.querySelector('#word-sheet'), s = document.querySelector('#word-drawer-backdrop');
+      if (!d || !s) return null;
+      const cs = getComputedStyle(d), ss = getComputedStyle(s), sb = getComputedStyle(s, '::before'), m = new DOMMatrix(cs.transform), f = document.activeElement;
+      return { at: Math.round(s.getAnimations({ subtree: true })[0]?.currentTime ?? -1), opacity: cs.opacity, x: Math.round(m.m41), y: Math.round(m.m42),
+        anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), dark: +sb.opacity,
+        darkAnim: [sb.animationName, sb.animationDuration, sb.animationTimingFunction].join(' '), whole: +ss.opacity, wholeAnim: [ss.animationName, ss.animationDuration].join(' '),
+        state: s.dataset.state, inert: s.inert, role: d.getAttribute('role'), focus: f?.closest('.entry-open') ? f.textContent : f?.id || f?.tagName };
+    })()`;
+    // Opens Camel's card from its headword (which has focus, so it is the opener) and reads the card `ms` into its entrance.
+    const openCamelAt = (ms) => evaluate(`(async () => {
+      const b = [...document.querySelectorAll('.entry-open')].find((e) => e.textContent === 'Camel' && e.getBoundingClientRect().width > 0);
+      b.focus(); b.click();
+      for (let i = 0; i < 90; i++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const a = document.querySelector('#word-drawer-backdrop')?.getAnimations({ subtree: true })[0];
+        if (a && a.currentTime >= ${ms}) break;
+      }
+      return ${sheetLook};
+    })()`);
+    // The card once it has started closing (the closers below are asynchronous: Back goes through popstate).
+    const closingLook = () => evaluate(`(async () => {
+      const t0 = performance.now();
+      while (document.querySelector('#word-drawer-backdrop')?.dataset.state !== 'closing' && performance.now() - t0 < 1000) await new Promise((r) => setTimeout(r, 10));
+      return ${sheetLook};
+    })()`);
+    // Waits (up to 3 s) until the card's headword glide (a View Transition, slow on a busy machine) is over and a press
+    // beside the card reaches its scrim again.
+    const cardSettled = () => evaluate(`(async () => {
+      const t0 = performance.now();
+      while (document.elementFromPoint(200, 450)?.id !== 'word-drawer-backdrop' && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+      return document.elementFromPoint(200, 450)?.id === 'word-drawer-backdrop';
+    })()`);
+    // True once nothing matches `selector` (an exit has played and the element is unmounted), within a second.
+    const goneSoon = (selector) => evaluate(`(async () => {
+      const t0 = performance.now();
+      while (document.querySelector(${JSON.stringify(selector)}) && performance.now() - t0 < 1000) await new Promise((r) => setTimeout(r, 20));
+      return !document.querySelector(${JSON.stringify(selector)});
+    })()`);
+    // The search panel the moment it is put on the page (before a frame has passed), and once it has settled.
+    const searchFor = (text) => evaluate(`(async () => {
+      const look = (p) => { const cs = getComputedStyle(p); return { opacity: +cs.opacity, y: new DOMMatrix(cs.transform).m42, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; };
+      const input = document.querySelector('#lookup-input');
+      const first = new Promise((resolve) => {
+        const mo = new MutationObserver(() => { const p = document.querySelector('#lookup-panel'); if (p) { mo.disconnect(); resolve(look(p)); } });
+        mo.observe(document.body, { childList: true, subtree: true });
+      });
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const appeared = await first;
+      for (let i = 0; i < 40 && !document.querySelector('#lookup-panel[data-state="open"] .lookup-option ~ .lookup-option'); i++) await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 300));
+      return { appeared, settled: look(document.querySelector('#lookup-panel')) };
+    })()`);
+    const panelLook = () => evaluate(`(() => { const p = document.querySelector('#lookup-panel'); if (!p) return null; const cs = getComputedStyle(p);
+      return { state: p.dataset.state, inert: p.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' '), expanded: document.querySelector('#lookup-input').getAttribute('aria-expanded') }; })()`);
+
     // ── Desktop, normal motion ──────────────────────────────
     await reduce(false);
     check('desktop: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
-    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.removeItem('panna_settings'); true`);
-    check('desktop: page 16 reloads with no saved state', await open(`/page/${CAMEL_PAGE}`, desktop));
+    // Day lighting, pinned: Auto follows the clock, and after 7 pm Evening's spotlight (light B) is so slow to draw in headless
+    // Edge that the timing checks below can't be met.
+    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    check('desktop: page 16 reloads with no saved state (only Day lighting)', await open(`/page/${CAMEL_PAGE}`, desktop));
+
+    // ── Motion tokens and press feedback ──
+    const normal = await tokens();
+    check('tokens: five durations and four curves on :root, with their exact values (scale 1 at Normal)',
+      normal.scale === '1' && JSON.stringify(normal.dur) === JSON.stringify(DUR) && JSON.stringify(normal.ease) === JSON.stringify(EASE), normal);
+    const mirrored = MIRROR && Object.fromEntries(Object.entries(MIRROR.EASE).map(([k, v]) => [k, v.match(/-?[\d.]+/g).map(Number)]));
+    check('tokens: the TypeScript mirror has the same values, an exit takes 70% (a sheet: 182 ms) and the speed scales are 1.3, 1, 0.7, 1',
+      JSON.stringify(MIRROR?.DUR) === JSON.stringify(DUR) && JSON.stringify(mirrored) === JSON.stringify(EASE) && MIRROR.sheetExit === 182
+        && JSON.stringify(MIRROR.scale) === JSON.stringify({ slow: 1.3, realistic: 1, brisk: 0.7, instant: 1 }), MIRROR);
+    check('C5: a turn is slow past 8% of frames clearly over the screen\'s own frame interval (60 Hz hitches yes; steady 50 Hz on a 50 Hz screen and 33 ms on a 30 Hz screen no; a steady 33 ms turn on a 60 Hz screen yes; a crawl yes; one hitch no; 5 frames too few, 6 enough; screen not measured: not judged)',
+      JSON.stringify(MIRROR?.slow) === '[true,false,false,true,true,false,false,true,false]', MIRROR?.slow);
+    await addPressButtons();
+    const paper = await press('#t-paper');
+    check('press: a .ui-btn shrinks to .97 and darkens while held (in over 90 ms), with no tap flash',
+      paper.down.active && scaled(paper.down.transform) && paper.down.filter === 'brightness(0.9)' && paper.down.duration === '0.09s' && paper.down.flash === 'rgba(0, 0, 0, 0)', paper.down);
+    check('press: let go, it comes back over 150 ms', paper.up.transform === 'none' && paper.up.filter === 'none' && paper.up.duration.startsWith('0.15s'), paper.up);
+    const primary = await press('#t-primary');
+    check('press: a primary button sinks 2 px into its edge instead (shadow 3 px → 1 px), like the Duel\'s',
+      sunk(primary.down.transform) && /0px 1px 0px/.test(primary.down.shadow) && /0px 3px 0px/.test(primary.up.shadow) && primary.up.transform === 'none', primary);
+    const off = await press('#t-off');
+    check('press: a disabled button does not react', off.down.transform === 'none' && off.down.filter === 'none', off.down);
+    const iconbtn = await press('#menu-btn');
+    check('press: the ⋯ icon button answers too', scaled(iconbtn.down.transform), iconbtn.down);
+    // iOS Safari applies :active on touch only when the page listens for touchstart: the head script adds one, passive.
+    const touchListeners = (await send('DOMDebugger.getEventListeners', { objectId: (await send('Runtime.evaluate', { expression: 'document' })).result.objectId }))
+      .listeners.filter((l) => l.type === 'touchstart');
+    check('press: a passive touchstart listener on the document, so iOS shows presses', touchListeners.some((l) => l.passive), touchListeners);
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
+
     const hasVT = await watchTransitions();
     check('desktop: tapping an entry opens its sheet', await clickEntry('Camel'));
     await sleep(80);
@@ -106,16 +314,250 @@ async function main() {
       !hasVT || await evaluate('window.__vt === 1'), { hasVT, calls: await evaluate('window.__vt') });
     check('desktop: sheet title carries the shared transition name',
       await evaluate(`getComputedStyle(document.querySelector('#word-sheet-title')).viewTransitionName === 'word-headword'`));
+    // ── The Saved count (W3, W4, N3) ──
+    // Header: every child's box, so a save can be shown not to move any of them.
+    const headerBoxes = `[...document.querySelectorAll('.app-header > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10); })`;
+    const savedLook = `(() => { const b = document.querySelector('#open-bookmarks-btn'); const c = b.querySelector('.app-count');
+      return { count: c ? c.textContent : null, countHidden: c?.getAttribute('aria-hidden'), name: (() => { const k = b.cloneNode(true); k.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove()); return k.textContent.replace(/ +/g, ' ').trim(); })(),
+        filled: b.querySelector('.saved-star').hasAttribute('data-filled'),
+        fill: [...b.querySelector('.saved-star-fill').getAnimations()].map((a) => a.animationName + ' ' + a.effect.getTiming().duration + ' ' + getComputedStyle(b.querySelector('.saved-star-fill')).animationTimingFunction),
+        cols: [...b.querySelectorAll('.odo-col')].map((e) => e.textContent + ' ' + getComputedStyle(e).animationDuration + ' ' + getComputedStyle(e).animationTimingFunction) }; })()`;
+    // After Escape: how long until the Saved button shows a count, and what it shows then.
+    const countArrives = () => evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      return { after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) };
+    })()`);
+    const hdrBefore = await evaluate(headerBoxes);
+    const savedBefore = await evaluate(savedLook);
+    check('N3: with nothing saved the Saved button has no count and an empty star', savedBefore.count === null && !savedBefore.filled && savedBefore.name === 'Saved', savedBefore);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await sleep(100);
-    const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName) })`);
-    check('desktop: saving stamps the star and sends one flying to Saved', stamp.star && stamp.anims.includes('ink-stamp'), stamp);
-    await sleep(900);
-    check('desktop: the flying star cleans itself up', await evaluate(`!document.querySelector('.motion-flying-star')`));
+    const stamp = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName), count: document.querySelector('#open-bookmarks-btn .app-count')?.textContent ?? null })`);
+    check('W3: saving stamps the star, but none flies to Saved (it is under the panel), and the count has not ticked yet',
+      !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
+    // Something else on its way out elsewhere (not a sheet: a toast, a row folding) must not hold the count back.
+    await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="t-stray" data-state="closing"></div>'); true`);
+    await key('Escape');
+    const arrived = await countArrives();
+    await evaluate(`document.querySelector('#t-stray')?.remove(); true`);
+    check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1; something else closing elsewhere does not hold it',
+      arrived.after >= 120 && arrived.after < 600 && arrived.look.count === '1', arrived);
+    check('N3: the first count stamps in, 220 ms, and the Saved star fills with ink over 250 ms, ease-out',
+      arrived.stamp?.includes('count-stamp') && arrived.look.fill.some((f) => f.startsWith('saved-fill 250 ') && /cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)/.test(f)) && arrived.look.filled, arrived);
+    check('N3: screen readers hear only the final number: the digits are hidden, the name reads "Saved 1 item"',
+      arrived.look.countHidden === 'true' && arrived.look.name === 'Saved 1 item', arrived.look);
+    await sleep(500);
+    const hdrAfter = await evaluate(headerBoxes);
+    check('W4: saving the first word moves nothing in the header (every box identical)',
+      JSON.stringify(hdrBefore) === JSON.stringify(hdrAfter), { hdrBefore, hdrAfter });
+    // A second word: the 1 rolls up to a 2 (only that digit moves).
+    const second = await evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => !e.textContent.startsWith('Camel') && e.style.cursor === 'pointer'); if (!p) return false; p.click(); return true; })()`);
+    await sleep(700);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     await key('Escape');
+    const rolled = await evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#open-bookmarks-btn .odo-col') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      return ${savedLook};
+    })()`);
+    check('N3: the second save rolls the digit 1 → 2 over 220 ms, ease-out, and the star does not fill again',
+      second && rolled.cols.length === 1 && rolled.cols[0] === '12 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)' && rolled.fill.length === 0 && rolled.name === 'Saved 2 items', { second, rolled });
+    await sleep(500);
+    const settled = await evaluate(savedLook);
+    check('N3: once rolled, the count is the plain digit 2', settled.count === '2' && settled.cols.length === 0, settled);
+    check('W4: nor does the second save move the header', JSON.stringify(await evaluate(headerBoxes)) === JSON.stringify(hdrBefore));
+    // Put both back: unsave each (a drop is shown at once).
+    for (const w of [second && 'second', 'camel']) {
+      if (w === 'camel') { await clickEntry('Camel'); await sleep(700); } else { await evaluate(`(() => { const p = [...document.querySelectorAll('.entry-text')].find((e) => !e.textContent.startsWith('Camel') && e.style.cursor === 'pointer'); p?.click(); return true; })()`); await sleep(700); }
+      await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+      await key('Escape');
+      await sleep(400);
+    }
+    const emptied = await evaluate(savedLook);
+    check('N3: back to nothing saved, the count goes and the star empties', emptied.count === null && !emptied.filled, emptied);
     await sleep(300);
 
+    // A reload with words saved before: the count is simply there, nothing rolls, stamps or fills (only changes the
+    // reader makes now animate). Every CSS animation that starts from the first moment of the load is recorded.
+    const countAnims = ['odo-roll', 'count-stamp', 'saved-fill'];
+    const animWatch = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__anims = [];
+      document.addEventListener('animationstart', (e) => window.__anims.push(e.animationName), true);` })).identifier;
+    await evaluate(`localStorage.setItem('panna_saved_words', JSON.stringify(Array.from({ length: 12 }, (_, i) => ({ normalized: 'w' + i, headword: 'W' + i, saved_at: Date.now() })))); true`);
+    for (const [name, size, btn] of [['desktop', desktop, '#open-bookmarks-btn'], ['phone', phone, '#nav-saved-btn']]) {
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await sleep(800);
+      const reloaded = await evaluate(`(() => { const b = document.querySelector('${btn}'), c = b.querySelector('.app-count');
+        return { count: c?.textContent ?? null, filled: b.querySelector('.saved-star').hasAttribute('data-filled'), stamped: c?.hasAttribute('data-new') ?? false,
+          cols: b.querySelectorAll('.odo-col').length, anims: window.__anims.filter((a) => ${JSON.stringify(countAnims)}.includes(a)) }; })()`);
+      check(`N3 ${name}: reloaded with 12 words saved, the count reads 12 and the star is filled, with no roll, stamp or fill`,
+        reloaded.count === '12' && reloaded.filled && !reloaded.stamped && reloaded.cols === 0 && reloaded.anims.length === 0, reloaded);
+    }
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: animWatch });
+    await evaluate(`localStorage.removeItem('panna_saved_words'); true`);
+
+    // The flight (N3). At 1920 × 1080 the header's Saved button is clear of the 460 px word panel, so this is the normal
+    // desktop path: at Full a star flies there and the count ticks once it has landed; at Calm no star, the count ticks at once.
+    const wide = { width: 1920, height: 1080, mobile: false };
+    const saveAndWatch = () => evaluate(`(async () => {
+      const b = document.querySelector('#open-bookmarks-btn').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      const clear = Boolean(hit && (hit.closest('#open-bookmarks-btn') || hit.classList.contains('ui-scrim')));
+      const t0 = performance.now(); document.querySelector('#save-word-btn').click();
+      let starAt = null, starGone = null, countAt = null;
+      while (performance.now() - t0 < 2500) {
+        const now = Math.round(performance.now() - t0), star = document.querySelector('.motion-flying-star');
+        if (star && starAt === null) starAt = now;
+        if (!star && starAt !== null && starGone === null) starGone = now;
+        if (countAt === null && document.querySelector('#open-bookmarks-btn .app-count')) countAt = now;
+        if (countAt !== null && (starAt === null ? now > 1000 : starGone !== null)) break;
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { clear, starAt, starGone, countAt, count: document.querySelector('#open-bookmarks-btn .app-count')?.textContent ?? null };
+    })()`);
+    for (const level of ['full', 'calm']) {
+      await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day'${level === 'calm' ? ", motion: 'calm'" : ''} })); true`);
+      await open(`/page/${CAMEL_PAGE}`, wide);
+      await clickEntry('Camel');
+      await sleep(700);
+      const flight = await saveAndWatch();
+      if (level === 'full') {
+        check('N3 1920: Full: a star flies from Save to the Saved button (which the panel leaves clear), and the count ticks only once it has landed',
+          flight.clear && flight.starAt !== null && flight.starAt < 150 && flight.starGone >= 500 && flight.countAt >= flight.starGone && flight.count === '1', flight);
+      } else {
+        check('N3 1920: Calm: no star flies, and the count ticks at once',
+          flight.clear && flight.starAt === null && flight.countAt !== null && flight.countAt < 200 && flight.count === '1', flight);
+      }
+      await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+      await key('Escape');
+      await sleep(400);
+    }
+    await evaluate(`localStorage.removeItem('panna_saved_words'); localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+
+    // ── Coming and going: the word card slides in solid and back out (W1, W2, C3) ──
+    const opening = await openCamelAt(60);
+    check('W1: 60 ms into opening, the desktop word card is solid (opacity 1) and still sliding in from the right edge',
+      opening?.at >= 60 && opening.at < 150 && opening.opacity === '1' && opening.x > 0 && opening.x < 460 && opening.y === 0, opening);
+    check('W1: it slides in over 260 ms, ease-out; only the scrim behind it fades in, over 200 ms (and is still fading)',
+      opening?.anim === 'ui-sheet-side 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)' && opening.darkAnim === 'motion-fade-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)'
+        && opening.dark > 0 && opening.dark < 1 && opening.whole === 1, opening);
+    await cardSettled();
+    await key('Escape');
+    const closing = await evaluate(sheetLook);
+    check('W2: right after Escape the card is still there, closing (inert, no longer a dialog), sliding out over 182 ms, ease-in, as its scrim fades',
+      closing?.state === 'closing' && closing.inert && closing.role === null && closing.anim === 'ui-sheet-side-out 0.182s cubic-bezier(0.4, 0, 1, 1)'
+        && closing.darkAnim === 'motion-fade-out 0.182s cubic-bezier(0.4, 0, 1, 1)', closing);
+    check('W2: focus is already back on the headword that opened it', closing?.focus === 'Camel', closing?.focus);
+    // 90 ms into the exit, by its own clock (sought, so a busy machine's slow frames cannot skip past it).
+    const midway = await evaluate(`(() => { const a = document.querySelector('#word-sheet')?.getAnimations()[0]; if (!a) return null;
+      a.pause(); a.currentTime = 90; const look = ${sheetLook}; a.play(); return look; })()`);
+    check('W2: on its way out it stays solid and moves right', midway?.state === 'closing' && midway.opacity === '1' && midway.x > 0 && midway.x < 460, midway);
+    check('W2: once the exit has played, the card and its scrim are gone, and focus stays on the headword',
+      await goneSoon('#word-drawer-backdrop') && await evaluate(`!document.querySelector('#word-sheet') && document.activeElement?.textContent === 'Camel'`),
+      await evaluate(sheetLook));
+    // The close button, a click on the scrim, and the browser's Back play the same exit.
+    for (const how of ['the close button', 'a click on the scrim', "the browser's Back"]) {
+      await openCamelAt(0);
+      await cardSettled();
+      if (how === 'the close button') await evaluate(`document.querySelector('#close-word-drawer').click(); true`);
+      else if (how === "the browser's Back") await evaluate(`history.back(); true`);
+      // A press on the book beside the card lands on the scrim (its dark layer is the scrim's own ::before).
+      else await evaluate(`(() => { const s = document.elementFromPoint(200, 450); if (s?.id !== 'word-drawer-backdrop') return false;
+        s.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 200, clientY: 450 })); return true; })()`);
+      const c = await closingLook();
+      check(`W2: ${how} closes it with the same exit, then it goes`,
+        c?.state === 'closing' && c.anim.startsWith('ui-sheet-side-out') && await goneSoon('#word-sheet'), c);
+    }
+    // Reopened during its exit: it comes straight back, and stays.
+    await openCamelAt(0);
+    await cardSettled();
+    await key('Escape');
+    // Still leaving when its headword is clicked again.
+    const wasClosing = await evaluate(`(() => { const state = document.querySelector('#word-drawer-backdrop')?.dataset.state;
+      [...document.querySelectorAll('.entry-open')].find((e) => e.textContent === 'Camel' && e.getBoundingClientRect().width > 0).click(); return state; })()`);
+    // Once its entrance has finished (or 3 s have passed).
+    const back = await evaluate(`(async () => {
+      const t0 = performance.now();
+      while ((document.querySelector('#word-drawer-backdrop')?.getAnimations({ subtree: true }).length ?? 1) > 0 && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      return ${sheetLook};
+    })()`);
+    check('C3: reopening the card during its exit brings it back open, and it stays',
+      wasClosing === 'closing' && back?.state === 'open' && back.role === 'dialog' && !back.inert && back.x === 0, { wasClosing, back });
+    await key('Escape');
+    await sleep(400);
+    // A centred dialog (the ⋯ menu on desktop) must not show text through text either: it rises solid from below.
+    const menuIn = await evaluate(`(async () => {
+      document.querySelector('#menu-btn').click();
+      for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); const a = document.querySelector('#reading-menu')?.getAnimations()[0]; if (a && a.currentTime >= 60) break; }
+      const cs = getComputedStyle(document.querySelector('#reading-menu'));
+      return { opacity: cs.opacity, y: Math.round(new DOMMatrix(cs.transform).m42), anim: cs.animationName };
+    })()`);
+    check('W1: a centred dialog (the ⋯ menu) rises from below the screen, solid all the way', menuIn.opacity === '1' && menuIn.y > 0 && menuIn.anim === 'ui-sheet-rise', menuIn);
+    await sleep(400);
+    await key('Escape');
+    const menuOut = await evaluate(`(() => { const d = document.querySelector('#reading-menu'); return d && { anim: getComputedStyle(d).animationName, focus: document.activeElement?.id }; })()`);
+    check('W2: …and drops back out, focus back on ⋯', menuOut?.anim === 'ui-sheet-drop' && menuOut.focus === 'menu-btn', menuOut);
+    await sleep(300);
+
+    // ── S1: search results fade in with a 4 px drop, the highlight glides, and the panel fades out ──
+    await evaluate(`localStorage.setItem('panna_history', '[]'); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const search = await searchFor('cam');
+    check('S1: the results panel starts transparent and 4 px up, and fades down into place over 140 ms, ease-out',
+      search.appeared.opacity === 0 && search.appeared.y === -4 && search.appeared.anim === 'lookup-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1)'
+        && search.settled.opacity === 1 && search.settled.y === 0, search);
+    await key('ArrowDown');
+    const glide = await evaluate(`[...document.querySelectorAll('#lookup-panel .lookup-option')].slice(0, 2).map((o) => ({ on: o.getAttribute('aria-selected'),
+      gliding: o.getAnimations().some((a) => a.transitionProperty === 'background-color'), how: getComputedStyle(o).transitionDuration + ' ' + getComputedStyle(o).transitionTimingFunction }))`);
+    check('S1: arrowing down, the highlight leaves one row and reaches the next over 80 ms (not a jump)',
+      glide.length === 2 && glide[0].on === 'false' && glide[1].on === 'true' && glide.every((g) => g.gliding && g.how === '0.08s linear'), glide);
+    await key('Escape');
+    const fadingOut = await panelLook();
+    check('S1: Escape fades the panel out (98 ms, ease-in): it stays a moment, closed and inert', fadingOut?.state === 'closing' && fadingOut.inert
+      && fadingOut.expanded === 'false' && fadingOut.anim === 'lookup-out 0.098s cubic-bezier(0.4, 0, 1, 1)', fadingOut);
+    check('S1: …then it is gone', await goneSoon('#lookup-panel'));
+    // Typing on: the panel holds still between keystrokes (no exit, no restarted fade-in), and a real close still exits.
+    await searchFor('came');
+    const typing = await evaluate(`(async () => {
+      const input = document.querySelector('#lookup-input');
+      const panel = document.querySelector('#lookup-panel');
+      const fadeIn = () => panel.getAnimations().find((a) => a.animationName === 'lookup-in');
+      const first = fadeIn(); let sawClosing = false, replaced = false, removed = false, maxLeft = 0;
+      const tick = () => { const p = document.querySelector('#lookup-panel'); if (p !== panel) removed = true; if (p && p.dataset.state === 'closing') sawClosing = true;
+        if (p) { const a = fadeIn(); if (a && a !== first) replaced = true; maxLeft = Math.max(maxLeft, 1 - +getComputedStyle(p).opacity); } };
+      const mo = new MutationObserver(tick); mo.observe(document.body, { childList: true, subtree: true, attributes: true });
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const text of ['camel', 'camels', 'camelsx']) {
+        set.call(input, text); input.dispatchEvent(new Event('input', { bubbles: true }));
+        const t0 = performance.now(); while (performance.now() - t0 < 220) { tick(); await new Promise((r) => requestAnimationFrame(r)); }
+      }
+      mo.disconnect();
+      return { sawClosing, replaced, removed, maxLeft, state: document.querySelector('#lookup-panel')?.dataset.state };
+    })()`);
+    check('S1: typing on, the panel stays open between keystrokes: no exit, no restarted fade-in, never see-through',
+      typing.state === 'open' && !typing.sawClosing && !typing.replaced && !typing.removed && typing.maxLeft === 0, typing);
+    await key('Escape');
+    const typedClose = await panelLook();
+    check('S1: …and a real close (Escape) still plays the exit', typedClose?.state === 'closing' && typedClose.anim.startsWith('lookup-out'), typedClose);
+    await goneSoon('#lookup-panel');
+    await evaluate(`document.activeElement.blur(); true`);
+
+    // Every duration keeps pace with the Page-turn speed.
+    await evaluate(`document.querySelector('#menu-btn').click(); true`);
+    await sleep(200);
+    const atSpeed = {};
+    for (const label of ['Slow', 'Fast', 'Instant', 'Normal']) {
+      await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === ${JSON.stringify(label)}).click(); true`);
+      await sleep(100);
+      const t = await tokens();
+      atSpeed[label] = { scale: t.scale, press: t.dur.press, sheet: t.dur.sheet };
+    }
+    check('tokens: --motion-scale follows the Page-turn speed (Slow 1.3, Fast 0.7, Instant and Normal 1), and the durations with it',
+      JSON.stringify(atSpeed) === JSON.stringify({ Slow: { scale: '1.3', press: 117, sheet: 338 }, Fast: { scale: '0.7', press: 63, sheet: 182 },
+        Instant: { scale: '1', press: 90, sheet: 260 }, Normal: { scale: '1', press: 90, sheet: 260 } }), atSpeed);
+    await key('Escape');
+    await sleep(200);
 
     await evaluate(`document.querySelector('#menu-btn').click(); true`);
     await sleep(200);
@@ -145,9 +587,68 @@ async function main() {
     check('desktop: "Normal" speed still plays the 3D page turn', flipping.path === `/page/${NEXT_SPREAD}` && flipping.guide === GUIDE, flipping);
     await sleep(1500);
 
+    // ── Page 1's ‹ arrow, and the ribbon ──
+    await open('/page/1', desktop);
+    const arrows = await evaluate(`[...document.querySelectorAll('.spread-arrow')].map((b) => { const s = getComputedStyle(b), r = b.getBoundingClientRect();
+      return { label: b.getAttribute('aria-label'), bg: s.backgroundColor, shadow: s.boxShadow, border: s.borderTopStyle, w: r.width, h: r.height, transition: s.transitionProperty }; })`);
+    const [first, last] = [arrows.find((a) => a.label === 'Previous spread'), arrows.find((a) => a.label === 'Next spread')];
+    check('page 1: the disabled ‹ is a faint outline (no fill, no shadow) in the same 40 × 64 box as ›',
+      first?.bg === 'rgba(0, 0, 0, 0)' && first.shadow === 'none' && first.border === 'solid' && first.w === last?.w && first.h === last.h && last.w === 40 && last.h === 64
+        && last.shadow !== 'none', arrows);
+    check('the spread arrows transition named properties, not all', arrows.every((a) => a.transition === 'background-color, opacity'), arrows.map((a) => a.transition));
+    const ribbon = await evaluate(`(async () => {
+      const btn = document.querySelector('#silk-ribbon'), [silk, edges] = btn.children, star = btn.lastElementChild;
+      const look = () => ({ box: btn.getBoundingClientRect().height, silk: Math.round(silk.getBoundingClientRect().height),
+        gap: Math.round(silk.getBoundingClientRect().bottom - star.getBoundingClientRect().bottom), star: getComputedStyle(star).visibility,
+        edge: Math.round(silk.getBoundingClientRect().bottom - edges.getBoundingClientRect().bottom) });
+      const before = look();
+      btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const mid = { ...look(), moving: silk.getAnimations().map((a) => a.transitionProperty), btnMoving: btn.getAnimations().map((a) => a.transitionProperty) };
+      await new Promise((r) => setTimeout(r, 700));
+      const after = look();
+      btn.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const lifting = look();
+      await new Promise((r) => setTimeout(r, 700));
+      return { before, mid, after, lifting, back: look() };
+    })()`);
+    check('the gold edge lines stay 16 px short of the tip all through the drop and the lift',
+      [ribbon.before, ribbon.mid, ribbon.after, ribbon.lifting, ribbon.back].every((k) => k.edge === 16) && ribbon.lifting.silk > 96 && ribbon.lifting.silk < 360, ribbon);
+    check('the ribbon lengthens by transform (no height animation), with the same 0.45 s drop',
+      ribbon.before.silk === 96 && ribbon.mid.box === 360 && ribbon.mid.silk > 96 && ribbon.mid.silk < 360 && ribbon.mid.moving.join() === 'transform'
+        && ribbon.mid.btnMoving.length === 0 && ribbon.after.silk === 360 && ribbon.back.silk === 96 && ribbon.back.box === 96, ribbon);
+    check('the ribbon\'s star rides down with its tip, and shows only while it marks the pages',
+      ribbon.mid.gap === 42 && ribbon.after.gap === 42 && ribbon.mid.star === 'visible' && ribbon.back.star === 'hidden', ribbon);
+
     // ── Desktop, reduce motion ──────────────────────────────
     await reduce(true);
     check('reduce motion: app hydrates', await open(`/page/${CAMEL_PAGE}`, desktop));
+    await addPressButtons();
+    const [stillPaper, stillPrimary] = [await press('#t-paper'), await press('#t-primary')];
+    check('reduce motion: a pressed button only darkens (no shrink, no sink)',
+      stillPaper.down.active && stillPaper.down.transform === 'none' && stillPaper.down.filter === 'brightness(0.9)'
+        && stillPrimary.down.transform === 'none' && /0px 3px 0px/.test(stillPrimary.down.shadow) && stillPrimary.down.filter === 'brightness(0.92)', { stillPaper, stillPrimary });
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
+    // C4: the card and its scrim fade in and out together over 120 ms, nothing slides; never a hard cut.
+    const fadeIn = await openCamelAt(40);
+    check('reduce motion: the word card and its scrim fade in together over 120 ms, in place (no slide, no hard cut)',
+      fadeIn?.wholeAnim === 'motion-fade-in 0.12s' && fadeIn.whole > 0 && fadeIn.whole < 1 && cut(fadeIn.anim) && fadeIn.x === 0
+        && cut(fadeIn.darkAnim) && fadeIn.dark === 1, fadeIn);
+    await sleep(300);
+    await key('Escape');
+    const fadeOut = await evaluate(`(() => { const a = document.querySelector('#word-drawer-backdrop')?.getAnimations()[0]; if (!a) return null;
+      a.pause(); a.currentTime = 50; const look = ${sheetLook}; a.play(); return look; })()`);
+    check('reduce motion: Escape fades them out together over 120 ms, in place, focus back on the headword',
+      fadeOut?.state === 'closing' && fadeOut.wholeAnim === 'motion-fade-out 0.12s' && fadeOut.whole > 0 && fadeOut.whole < 1 && fadeOut.x === 0 && fadeOut.focus === 'Camel', fadeOut);
+    check('reduce motion: …then the card is gone', await goneSoon('#word-sheet'));
+    const stillSearch = await searchFor('cam');
+    check('reduce motion: the search panel fades in over 120 ms, without the drop', stillSearch.appeared.anim.startsWith('motion-fade-in 0.12s')
+      && stillSearch.appeared.y === 0 && stillSearch.appeared.opacity === 0 && stillSearch.settled.opacity === 1, stillSearch);
+    await key('Escape');
+    check('reduce motion: …and fades out over 120 ms', (await panelLook())?.anim.startsWith('motion-fade-out 0.12s'), await panelLook());
+    await goneSoon('#lookup-panel');
+    await evaluate(`document.activeElement.blur(); true`);
     await watchTransitions();
     const reduced = await evaluate(`(async () => {
       document.querySelector('button[aria-label="Next spread"]').click();
@@ -181,21 +682,230 @@ async function main() {
     check('reduce motion: the cover opens without the swing',
       await evaluate(`Boolean(document.querySelector('#book-spread-container')) && !document.querySelector('#cover-cinematic-container')`));
 
+    // ── Motion levels (C4, C7): Full · Calm · Off in the menu; the device's setting always forces Off ──
+    // The head script sets data-motion (and --motion-scale) before first paint: here is what <html> says as <body> arrives.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, mo) => { if (!document.body) return; mo.disconnect();
+      const h = document.documentElement; window.__atBody = { motion: h.getAttribute('data-motion'), off: h.classList.contains('motion-off'), scale: h.style.getPropertyValue('--motion-scale') }; })
+      .observe(document, { childList: true, subtree: true });` });
+    const openMenu = async () => { await evaluate(`document.querySelector('#menu-btn').click(); true`); await sleep(250); };
+    const motionRow = () => evaluate(`(() => { const g = document.querySelector('#reading-menu [role="radiogroup"][aria-label="Motion"]'); if (!g) return null;
+      return { attr: document.documentElement.dataset.motion, off: document.documentElement.classList.contains('motion-off'), checked: g.querySelector('[aria-checked="true"]')?.textContent,
+        options: [...g.querySelectorAll('[role="radio"]')].map((b) => b.textContent), disabled: [...g.querySelectorAll('[role="radio"]')].map((b) => b.getAttribute('aria-disabled') === 'true'),
+        sub: document.querySelector('#motion-sub')?.textContent, describedBy: g.getAttribute('aria-describedby'),
+        speedSub: document.querySelector('#reading-menu [aria-label="Page-turn speed"]').closest('.menu-row').querySelector('.menu-sub').textContent }; })()`);
+    // Picks a Motion level in the open ⋯ menu, then watches the menu for 300 ms: every CSS animation that runs in it (its
+    // scrim, the scrim's dark layer, the sheet), the lowest opacity of the scrim and the sheet, and where the sheet is.
+    const pickLevel = (id) => evaluate(`(async () => {
+      const menu = document.querySelector('#reading-menu'), scrim = menu.closest('.ui-scrim');
+      document.querySelector('#${id}').click();
+      const ran = new Set(); let minOpacity = 1; const t0 = performance.now();
+      while (performance.now() - t0 < 300) {
+        for (const a of scrim.getAnimations({ subtree: true })) if (a.animationName && a.playState === 'running') ran.add(a.animationName);
+        minOpacity = Math.min(minOpacity, +getComputedStyle(scrim).opacity, +getComputedStyle(menu).opacity);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { ran: [...ran], minOpacity, y: Math.round(new DOMMatrix(getComputedStyle(menu).transform).m42), level: document.documentElement.dataset.motion };
+    })()`);
+    // Every vibration the page asks for (C7).
+    const stubVibrate = () => evaluate(`window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true`);
+    // Decoration, as the page styles it: Review's wrong-answer shake, the tour ring and the voice ring.
+    const decoration = () => evaluate(`(() => { document.body.insertAdjacentHTML('beforeend', '<div id="t-deco"><button class="review-option review-option--wrong">x</button>'
+        + '<div class="tour-ring"></div><div class="voice-orb voice-orb--listening"><span class="voice-ring"></span></div></div>');
+      const d = document.querySelector('#t-deco'), name = (s) => getComputedStyle(d.querySelector(s)).animationName;
+      const out = { shake: name('.review-option--wrong'), ring: name('.tour-ring'), voice: name('.voice-ring') }; d.remove(); return out; })()`);
+    // A jump to A (from C) riffles: the most ghost leaves and turning leaves seen, and whether the page changed.
+    const riffle = () => evaluate(`(async () => { const from = location.pathname;
+      document.querySelector('[aria-label^="Letter A,"]').click();
+      let ghosts = 0, leaves = 0;
+      for (let i = 0; i < 24; i++) { await new Promise((r) => setTimeout(r, 25)); ghosts = Math.max(ghosts, document.querySelectorAll('.page-inset--back').length);
+        leaves = Math.max(leaves, document.querySelectorAll('#book-spread-container [style*="rotateY"]').length); }
+      for (let i = 0; i < 160 && document.querySelector('#book-spread-container [style*="rotateY"]'); i++) await new Promise((r) => setTimeout(r, 25));
+      return { ghosts, leaves, moved: location.pathname !== from }; })()`);
+
+    // Still under the device's reduce-motion setting: a stored Calm shows as Off, and can't be changed.
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', motion: 'calm' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyForced = await evaluate('window.__atBody');
+    await openMenu();
+    const forced = await motionRow();
+    check('C4: the device\'s reduce-motion setting forces Off before first paint, over a stored Calm (with the motion-off class the global cut keys to)',
+      atBodyForced?.motion === 'off' && atBodyForced.off && forced?.attr === 'off' && forced.off, { atBodyForced, forced });
+    check('C4: …the Motion row (Full, Calm, Off) shows Off, its choices disabled, and says why',
+      forced?.checked === 'Off' && JSON.stringify(forced.options) === '["Full","Calm","Off"]' && forced.disabled.every(Boolean)
+        && forced.sub === 'Off: your device asks for less motion' && forced.describedBy === 'motion-sub'
+        && forced.speedSub === 'Your device asks for less motion, so pages turn instantly', forced);
+    await key('Escape');
+    await sleep(200);
+    await reduce(false);
+    await sleep(200);
+    check('C4: when the device stops asking, the reader\'s Calm applies at once (no reload), and the motion-off class goes',
+      await evaluate(`document.documentElement.dataset.motion === 'calm' && !document.documentElement.classList.contains('motion-off')`));
+
+    // Full (no Motion stored): everything moves.
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day' })); true`);
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyFresh = await evaluate('window.__atBody');
+    await openMenu();
+    const full = await motionRow();
+    check('C4: with no Motion stored, motion is Full from before first paint; the row offers all three',
+      atBodyFresh?.motion === 'full' && !atBodyFresh.off && atBodyFresh.scale === '1' && full?.attr === 'full' && !full.off && full.checked === 'Full' && full.disabled.every((d) => !d)
+        && full.sub === 'Calm skips the flourishes' && full.speedSub === 'How long one page takes to turn', { atBodyFresh, full });
+    await key('Escape');
+    await sleep(200);
+    const fullDeco = await decoration();
+    check('Full: the wrong-answer shake, the tour ring and the voice ring all move',
+      JSON.stringify(fullDeco) === JSON.stringify({ shake: 'review-shake', ring: 'tour-ring', voice: 'voice-pulse' }), fullDeco);
+    const fullRiffle = await riffle();
+    check('Full: a long jump riffles with ghost leaves', fullRiffle.ghosts > 0 && fullRiffle.moved, fullRiffle);
+
+    // Choosing Calm: on <html>, saved, and back before first paint after a reload (with a Slow reader's scale).
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    await openMenu();
+    await evaluate(`document.querySelector('#motion-calm').click(); [...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Slow').click(); true`);
+    await sleep(150);
+    const chose = await evaluate(`({ attr: document.documentElement.dataset.motion, stored: JSON.parse(localStorage.getItem('panna_settings')) })`);
+    check('C4: choosing Calm sets <html data-motion="calm"> and saves it in panna_settings', chose.attr === 'calm' && chose.stored?.motion === 'calm', chose);
+    await key('Escape');
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    const atBodyCalm = await evaluate('window.__atBody');
+    await openMenu();
+    const calmRow = await motionRow();
+    check('C4: Calm survives a reload, set before first paint, with a Slow reader\'s --motion-scale (1.3) from the start',
+      atBodyCalm?.motion === 'calm' && atBodyCalm.scale === '1.3' && calmRow?.attr === 'calm' && calmRow.checked === 'Calm', { atBodyCalm, calmRow });
+    await evaluate(`[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent === 'Normal').click(); true`);
+    await key('Escape');
+    await sleep(200);
+
+    // Calm: the save stamp, without the flying star; decoration stops; a riffle turns one leaf.
+    await stubVibrate();
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(100);
+    const calmSave = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), anims: document.querySelector('#save-word-btn svg').getAnimations().map((a) => a.animationName), buzz: window.__buzz })`);
+    check('Calm: saving stamps the star in ink, but none flies to Saved', !calmSave.star && calmSave.anims.includes('ink-stamp'), calmSave);
+    check('C7: Save gives one 10 ms tick', JSON.stringify(calmSave.buzz) === '[10]', calmSave);
+    await evaluate(`document.querySelector('#save-word-btn').click(); window.__buzz = []; localStorage.setItem('panna_duel_settings', JSON.stringify({ sound: true, vibration: false })); true`);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(50);
+    check('C7: with the Duel\'s Vibration switch off, Save gives no tick', JSON.stringify(await evaluate('window.__buzz')) === '[]', await evaluate('window.__buzz'));
+    await evaluate(`document.querySelector('#save-word-btn').click(); localStorage.removeItem('panna_duel_settings'); true`);
+    await key('Escape');
+    await sleep(300);
+    const calmDeco = await decoration();
+    check('Calm: the wrong-answer shake, the tour ring\'s pulse and the voice ring\'s pulse stop',
+      JSON.stringify(calmDeco) === JSON.stringify({ shake: 'none', ring: 'none', voice: 'none' }), calmDeco);
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    const calmCount = await countArrives();
+    check('N3 Calm: the count still stamps in and the star still fills with ink', calmCount.look.count === '1' && calmCount.stamp?.includes('count-stamp') && calmCount.look.fill.some((f) => f.startsWith('saved-fill')), calmCount);
+    await sleep(400);
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await sleep(500);
+    const calmRiffle = await riffle();
+    check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
+
+    // Off, chosen by the reader (the device doesn't ask): the reduce-motion behaviour, and no ticks.
+    await open(`/page/${CAMEL_PAGE}`, desktop);
+    await openMenu();
+    await sleep(300);
+    // Picking a level inside the open menu changes how things move from then on; the menu itself stays put: no entrance
+    // plays again, and it never turns see-through.
+    const toOff = await pickLevel('motion-off');
+    check('C4: picking Off in the open menu: the menu does not blink (no fade replayed, never see-through)',
+      toOff.ran.length === 0 && toOff.minOpacity === 1 && toOff.y === 0, toOff);
+    const toFull = await pickLevel('motion-full');
+    check('C4: picking Full again in the open menu: it does not rise in again, nor its scrim fade in again',
+      toFull.ran.length === 0 && toFull.minOpacity === 1 && toFull.y === 0, toFull);
+    await pickLevel('motion-calm');
+    await evaluate(`document.querySelector('#motion-off').click(); true`);
+    await sleep(150);
+    const offRow = await motionRow();
+    check('C4: choosing Off: <html data-motion="off">, the row stays changeable, and Page-turn speed says pages turn instantly',
+      offRow?.attr === 'off' && offRow.off && offRow.checked === 'Off' && offRow.disabled.every((d) => !d) && offRow.speedSub === 'Motion is off, so pages turn instantly', offRow);
+    await key('Escape');
+    await sleep(200);
+    await addPressButtons();
+    const offPress = await press('#t-paper');
+    check('Off: a pressed button only darkens, as under the device setting', offPress.down.active && offPress.down.transform === 'none' && offPress.down.filter === 'brightness(0.9)', offPress.down);
+    await evaluate(`document.querySelector('#t-press').remove(); true`);
+    await watchTransitions();
+    const offFade = await openCamelAt(40);
+    check('Off: the word card fades in over 120 ms in place, with no glide', offFade?.wholeAnim === 'motion-fade-in 0.12s' && cut(offFade.anim) && offFade.x === 0
+      && await evaluate('window.__vt === 0'), offFade);
+    await sleep(300);
+    await stubVibrate();
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await sleep(60);
+    const offSave = await evaluate(`({ star: Boolean(document.querySelector('.motion-flying-star')), buzz: window.__buzz })`);
+    check('Off: Save neither sends a star nor ticks', !offSave.star && JSON.stringify(offSave.buzz) === '[]', offSave);
+    const offCount = await evaluate(savedLook);
+    check('N3 Off: the count and the filled star are there at once, even under the panel, with no roll or fill running',
+      offCount.count === '1' && offCount.filled && offCount.fill.length === 0 && offCount.cols.length === 0 && offCount.name === 'Saved 1 item', offCount);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await goneSoon('#word-sheet');
+    await evaluate(`document.activeElement.blur(); true`);
+    const offTurn = await evaluate(`(async () => {
+      document.querySelector('button[aria-label="Next spread"]').click();
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 25)); if (location.pathname !== '/page/${CAMEL_PAGE}') break; }
+      await new Promise((r) => setTimeout(r, 150));
+      return { path: location.pathname, guide: document.querySelector('.guide-word')?.textContent };
+    })()`);
+    check('Off: page turns land at once', offTurn.path === `/page/${NEXT_SPREAD}` && offTurn.guide === NEXT_GUIDE, offTurn);
+    // Back to the settings this section began with (Full, Day, Normal speed).
+    await evaluate(`localStorage.setItem('panna_settings', JSON.stringify({ lighting: 'day', evening: false, speed: 'realistic', sounds: true })); true`);
+
     // ── Phone ───────────────────────────────────────────────
     await reduce(false);
     check('phone: app hydrates', await open(`/page/${CAMEL_PAGE}`, phone));
-    await clickEntry('Camel');
+    const tab = await press('#nav-saved-btn');
+    check('phone: a bottom-bar tab answers a press, with no tap flash', scaled(tab.down.transform) && tab.down.flash === 'rgba(0, 0, 0, 0)', tab.down);
+    const rising = await openCamelAt(60);
+    check('W1 phone: 60 ms in, the bottom sheet is solid and still rising from below (260 ms, ease-out)',
+      rising?.opacity === '1' && rising.y > 0 && rising.x === 0 && rising.anim === 'ui-sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)', rising);
     await sleep(500);
+    const navBoxes = `[...document.querySelectorAll('.app-bottomnav > *')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10); })`;
+    const navBefore = await evaluate(navBoxes);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
-    const landing = await evaluate(`(async () => {
-      const tab = document.querySelector('#nav-saved-btn').getBoundingClientRect();
-      let last = null;
-      for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 50)); const s = document.querySelector('.motion-flying-star'); if (s) { const r = s.getBoundingClientRect(); last = [r.left + r.width / 2, r.top + r.height / 2]; } }
-      return { tab: [tab.left + tab.width / 2, tab.top + tab.height / 2], last };
+    // The sheet sits over the bottom bar too, so nothing flies there either; the tab's count ticks once the sheet is on its way out.
+    const noFlight = await evaluate(`(async () => {
+      let star = false;
+      for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r, 50)); if (document.querySelector('.motion-flying-star')) star = true; }
+      return { star, count: document.querySelector('#nav-saved-btn .app-count')?.textContent ?? null };
     })()`);
-    check('phone: the saved star lands on the Saved tab',
-      landing.last && Math.abs(landing.last[0] - landing.tab[0]) < 30 && Math.abs(landing.last[1] - landing.tab[1]) < 30, landing);
-    await evaluate(`document.querySelector('#save-word-btn').click(); localStorage.removeItem('panna_settings'); true`);
+    check('phone: the bottom sheet covers the Saved tab, so no star flies and the count waits', !noFlight.star && noFlight.count === null, noFlight);
+    await evaluate(`localStorage.removeItem('panna_settings'); true`);
+    await key('Escape');
+    const sinking = await evaluate(sheetLook);
+    check('W2 phone: Escape drops the sheet back down (182 ms, ease-in), then it goes',
+      sinking?.state === 'closing' && sinking.anim === 'ui-sheet-down 0.182s cubic-bezier(0.4, 0, 1, 1)' && await goneSoon('#word-sheet'), sinking);
+    const navCount = await evaluate(`(async () => {
+      const t0 = performance.now();
+      while (!document.querySelector('#nav-saved-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
+      const b = document.querySelector('#nav-saved-btn'), c = b.querySelector('.app-count');
+      const k = b.cloneNode(true); k.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove());
+      return { after: Math.round(performance.now() - t0), count: c?.textContent, hidden: c?.getAttribute('aria-hidden'), name: k.textContent.replace(/ +/g, ' ').trim(),
+        filled: b.querySelector('.saved-star').hasAttribute('data-filled'), fill: b.querySelector('.saved-star-fill').getAnimations().map((a) => a.animationName + ' ' + a.effect.getTiming().duration) };
+    })()`);
+    check('N3 phone: the tab count ticks to 1 (the star fills over 250 ms), read as "Saved 1 item" with the digits hidden',
+      navCount.count === '1' && navCount.hidden === 'true' && navCount.name === 'Saved 1 item' && navCount.filled && navCount.fill.includes('saved-fill 250'), navCount);
+    await sleep(400);
+    const navAfter = await evaluate(navBoxes);
+    check('W4 phone: the first save moves nothing in the bottom bar (every item box identical)',
+      JSON.stringify(navBefore) === JSON.stringify(navAfter), { navBefore, navAfter });
+    await clickEntry('Camel');
+    await sleep(700);
+    await evaluate(`document.querySelector('#save-word-btn').click(); true`);
+    await key('Escape');
+    await sleep(500);
+    check('N3 phone: unsaved again, the count goes and the star empties',
+      await evaluate(`!document.querySelector('#nav-saved-btn .app-count') && !document.querySelector('#nav-saved-btn .saved-star').hasAttribute('data-filled')`));
 
     // ── Ink lines while a page loads (a slow connection) ──
     // Page requests are held back 2.5 s from the very start, so even the pages fetched ahead are still on their way.

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookPage } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
+import { haptic } from '@/lib/motion';
 import { PhonePageBody, type TurnControl } from './PhonePageBody';
 import { PhoneLeafTurn } from './PhoneLeafTurn';
 import type { Light } from '@/lib/lighting';
@@ -418,8 +419,8 @@ export const MobilePage: React.FC<MobilePageProps> = ({
       const go = far && !t.blocked && (t.dir > 0 ? dx < 0 : dx > 0);
       const to = go ? t.end : t.start;
       t.phase = 'run';
-      // Committed: its sound plays as the leaf crosses its midpoint, or now if the finger took it past already.
-      if (go) { t.committed = true; if ((t.start > -90) !== (angleRef.current > -90)) sound(t); }
+      // Committed: a light tick now, and its sound as the leaf crosses its midpoint (or now if the finger took it past already).
+      if (go) { t.committed = true; haptic(10); if ((t.start > -90) !== (angleRef.current > -90)) sound(t); }
       run(to, (turnMs * Math.abs(to - angleRef.current)) / 180, go ? land : finish);
       return;
     }
@@ -428,6 +429,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
       return;
     }
     setOffset(0);
+    haptic(10);
     if (mode === 'fade' && page) startFade(page);
     if (next) onNextPage(); else onPrevPage();
   };

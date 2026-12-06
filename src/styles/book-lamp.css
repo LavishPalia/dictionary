@@ -36,11 +36,10 @@ html[data-light="evening"] .book-light { opacity: 1; visibility: visible; }
 /* The spread's base layer lies under the resting pages (opaque, so its light isn't seen) and stays lit: its filter is then
    already painted when a flip or riffle starts, instead of on the flip's first frame. */
 
-/* Fades: 0.7 s, then hidden (so the filter costs nothing in Day); none under reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .book-light, .book-desk-dark, html[data-light="evening"] .book-desk-day { transition: opacity .7s ease, visibility 0s linear .7s; }
-  html[data-light="evening"] .book-light, html[data-light="evening"] .book-desk-dark, .book-desk-day { transition: opacity .7s ease, visibility 0s; }
-}
+/* Fades: 0.7 s, then hidden (so the filter costs nothing in Day); none when motion is Off. */
+:where(html:not([data-motion='off'])) .book-light, :where(html:not([data-motion='off'])) .book-desk-dark, html[data-light="evening"]:where(:not([data-motion='off'])) .book-desk-day { transition: opacity .7s ease, visibility 0s linear .7s; }
+html[data-light="evening"]:where(:not([data-motion='off'])) .book-light, html[data-light="evening"]:where(:not([data-motion='off'])) .book-desk-dark,
+:where(html:not([data-motion='off'])) .book-desk-day { transition: opacity .7s ease, visibility 0s; }
 
 /* The filter's own <svg>: present for the renderer, nothing on screen. */
 .book-light-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
@@ -74,14 +73,10 @@ html[data-light="evening"] .book-light { opacity: 1; visibility: visible; }
 .book-switch[data-sunk="true"] .book-switch-cap { transform: scale(.85); }
 .book-switch-glow { opacity: 0; visibility: hidden; }
 .book-switch-art[data-on="true"] .book-switch-glow { opacity: 1; visibility: visible; }
-@media (prefers-reduced-motion: no-preference) {
-  .book-switch-cap { transition: transform .12s ease-out; }
-  .book-switch-glow { transition: opacity .7s ease, visibility 0s linear .7s; }
-  .book-switch-art[data-on="true"] .book-switch-glow { transition: opacity .7s ease, visibility 0s; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .book-switch[data-sunk="true"] .book-switch-cap { transform: none; }
-}
+:where(html:not([data-motion='off'])) .book-switch-cap { transition: transform .12s ease-out; }
+:where(html:not([data-motion='off'])) .book-switch-glow { transition: opacity .7s ease, visibility 0s linear .7s; }
+:where(html:not([data-motion='off'])) .book-switch-art[data-on="true"] .book-switch-glow { transition: opacity .7s ease, visibility 0s; }
+:where([data-motion='off']) .book-switch[data-sunk="true"] .book-switch-cap { transform: none; }
 
 /* ── The phone page turn (spec §5b): still copies on a stage over the live page, which is inert and unpainted (visibility: hidden) meanwhile ── */
 /* The turning area is exactly the page at rest; while a leaf turns, MobilePage gives it the taller page's height. */
@@ -96,6 +91,8 @@ html[data-light="evening"] .book-light { opacity: 1; visibility: visible; }
   position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; border-radius: 4px;
   transform-origin: 0 50%; background: linear-gradient(90deg, rgba(20, 10, 2, 0) 0%, rgba(20, 10, 2, .1) 60%, rgba(20, 10, 2, .38) 100%);
 }
+/* The lite tier (a slow device): no cast shadow. */
+:where([data-motion-tier='lite']) .phone-turn-cast { display: none; }
 /* The leaf turns from the spine, its left edge. Only its transform changes per frame. */
 .phone-turn-leaf { z-index: 2; transform-origin: 0 50%; transform-style: preserve-3d; will-change: transform; }
 .phone-turn-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 4px; overflow: hidden; }

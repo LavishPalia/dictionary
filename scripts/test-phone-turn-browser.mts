@@ -1,4 +1,5 @@
-// The phone page turn (spec §5b): a single leaf turning from the spine, for the arrows and swipes.
+// The phone page turn (spec §5b): a single leaf turning from the spine, for the arrows and swipes; its tick, Motion Off,
+// and the lite tier.
 // Usage: npx tsx scripts/test-phone-turn-browser.mts   (needs the app on :3000)
 //        TURN_SHOT=path.png npx tsx scripts/test-phone-turn-browser.mts   (also saves a mid-turn frame)
 import fs from 'fs';
@@ -8,7 +9,7 @@ const FIXTURE = 'scripts/fixtures/book-page-baseline.json';
 // The owner's two phone pages (spec §4.3), of different heights at 412 px: 2440 is the taller.
 const SHORT = 2439, TALL = 2440;
 const QUIET_TOURS = { seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true };
-const settings = (lighting: string, speed = 'realistic') => ({ speed, sounds: true, lighting });
+const settings = (lighting: string, speed = 'realistic', motion = 'full') => ({ speed, sounds: true, lighting, ...(motion === 'full' ? {} : { motion }) });
 const P412 = { width: 412, height: 915, mobile: true };
 const P360 = { width: 360, height: 780, mobile: true };
 const LAST = (await (await fetch(`${BASE}/api/meta`)).json()).total_pages as number;
@@ -39,14 +40,14 @@ const LEAF_JS = `const leafAngle = () => { const l = document.querySelector('.ph
   const h1 = () => document.querySelector('#book-title')?.textContent;`;
 
 await run('Phone page turn', async (t: any) => {
-  const { check, evaluate, waitFor, open, setSize, reduceMotion, send } = t;
+  const { check, evaluate, waitFor, open, go, setSize, reduceMotion, send } = t;
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PROBES });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 
   /** Opens a phone page at a size, lighting and speed, and waits for its text, fonts and the neighbours' prefetch. */
-  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', slow = false } = {}) => {
+  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', motion = 'full', slow = false } = {}) => {
     await setSize(size);
-    await open(`/page/${page}`, { panna_tours: QUIET_TOURS, panna_settings: settings(lighting, speed), panna_desk: { noted: true } },
+    await open(`/page/${page}`, { panna_tours: QUIET_TOURS, panna_settings: settings(lighting, speed, motion), panna_desk: { noted: true } },
       slow ? { 'test-slow-pages': '1' } : {});
     await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#mobile-page .entry-text').length > 0`, 20000);
     await evaluate(`document.fonts.ready.then(() => true)`);
@@ -112,6 +113,22 @@ await run('Phone page turn', async (t: any) => {
   await stageGone();
   check('after the turn #mobile-page is no longer inert', await evaluate(`!document.querySelector('#mobile-page').hasAttribute('inert')`));
 
+  // ── The page pill keeps its spaces on the turning copies ("p. 2,441 ▾", never "p.2,441▾") ──
+  // Widths are layout widths, so the leaf's rotation doesn't change them.
+  const pill = await evaluate(`(async () => {
+    const width = (el) => parseFloat(getComputedStyle(el).width);
+    const live = {}; live[document.querySelector('#page-number-btn').textContent] = width(document.querySelector('#page-number-btn'));
+    document.querySelector('button[aria-label="Next page"]').click();
+    await new Promise((r) => setTimeout(r, 150));
+    const copies = [...document.querySelectorAll('.phone-turn-stage .page-number-copy')].map((c) => ({ page: c.textContent, w: width(c),
+      text: getComputedStyle(c, '::before').content + c.textContent + getComputedStyle(c, '::after').content }));
+    for (let i = 0; i < 60 && document.querySelector('.phone-turn-stage'); i++) await new Promise((r) => setTimeout(r, 25));
+    live[document.querySelector('#page-number-btn').textContent] = width(document.querySelector('#page-number-btn'));
+    return { live, copies };
+  })()`);
+  check('mid-turn, both copies of the page pill read "p. N ▾" and are as wide as the live pill for their page',
+    pill.copies.length === 2 && pill.copies.every((c: any) => c.text === `"p.\u00a0"${c.page}"\u00a0▾"` && Math.abs(c.w - pill.live[c.page]) < 0.5), pill);
+
   // ── A turn onto a shorter page: the old page doesn't show under the copy (spec §5b, pages of different heights) ──
   // 2440 is 656 px tall at 412 px and 2441 is 592: the copy underneath is shorter than the live page it lies over.
   await load(TALL);
@@ -139,6 +156,7 @@ await run('Phone page turn', async (t: any) => {
   const follow = await angle();
   const want = (-80 / w) * 180;
   check(`a swipe follows the finger: 80 px left is ≈ ${want.toFixed(1)}°`, follow !== null && Math.abs(follow - want) <= 5, { follow, want });
+  await evaluate(`window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true`);
   await touch('touchEnd');
   await stageGone();
   await sleep(100);
@@ -162,6 +180,7 @@ await run('Phone page turn', async (t: any) => {
   await stageGone();
   check('a flick turns the page', (await title()) === `Page ${SHORT + 1}`, await title());
   check('the sound plays once per completed swipe', (await sounds()) === 1, await sounds());
+  check('C7: only the committed swipe ticks, once, for 10 ms (the ones that fell back don\'t)', JSON.stringify(await evaluate('window.__buzz')) === '[10]', await evaluate('window.__buzz'));
   await evaluate(`window.__turnSounds = 0; true`);
   await swipe(100, 400, 200, 0, { steps: 10, stepMs: 25 });
   await stageGone();
@@ -217,6 +236,16 @@ await run('Phone page turn', async (t: any) => {
   check('reduced motion: one sound', (await sounds()) === 1, await sounds());
   await reduceMotion(false);
 
+  // ── Motion Off, chosen by the reader (C4): the same cross-fade, with no device setting ──
+  await load(SHORT, { motion: 'off' });
+  const off = await evaluate(`(async () => { let leaf = false, fade = false;
+    const mo = new MutationObserver(() => { if (document.querySelector('.phone-turn-leaf')) leaf = true; if (document.querySelector('.phone-turn-fade')) fade = true; });
+    mo.observe(document.body, { childList: true, subtree: true });
+    document.querySelector('button[aria-label="Next page"]').click();
+    await new Promise((r) => setTimeout(r, 300));
+    mo.disconnect(); return { leaf, fade, attr: document.documentElement.dataset.motion, h1: document.querySelector('#book-title').textContent }; })()`);
+  check('Motion Off: no leaf, the reduced cross-fade instead, and the page changes', off.attr === 'off' && !off.leaf && off.fade && off.h1 === `Page ${SHORT + 1}`, off);
+
   // ── Jumps don't turn: Go to page, the A–Z rail and a search result ──
   await load(SHORT);
   await evaluate(`window.__staged = false; window.__mo = new MutationObserver(() => { if (document.querySelector('.phone-turn-stage, .phone-turn-fade')) window.__staged = true; });
@@ -233,8 +262,8 @@ await run('Phone page turn', async (t: any) => {
   await sleep(300);
   await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'seem');
     input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await waitFor(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`, 8000);
-  await evaluate(`document.querySelector('#lookup-panel [role="option"]').click(); true`);
+  await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 8000);
+  await evaluate(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); true`);
   const searched = await waitFor(`document.querySelector('#book-title').textContent === 'Page ${SHORT}'`, 8000);
   await sleep(400);
   check('jumps don\'t turn: Go to page, the A–Z rail and a search result never mount a stage',
@@ -460,4 +489,79 @@ await run('Phone page turn', async (t: any) => {
   check('page unchanged at rest: the baseline rects (within 0.5 px) and the .entry-text styles match', diffs.length === 0, diffs.slice(0, 10));
   check('page unchanged at rest: .phone-turn wraps #mobile-page at its own size', await evaluate(`(() => { const w = document.querySelector('.phone-turn')?.getBoundingClientRect(), p = document.querySelector('#mobile-page').getBoundingClientRect();
     return Boolean(w) && document.querySelector('#mobile-page').parentElement.classList.contains('phone-turn') && Math.abs(w.height - p.height) < 0.5 && Math.abs(w.width - p.width) < 0.5 && w.top === p.top; })()`));
+
+  // ── The lite tier (C5): a slow turn drops the extras for the rest of the session ──
+  // (Each load above starts a fresh session: the harness empties session storage.)
+  const tier = () => evaluate(`({ attr: document.documentElement.dataset.motionTier ?? null, stored: sessionStorage.getItem('panna_motion_lite') })`);
+  await setSize({ width: 1440, height: 900, mobile: false });
+  await open(`/page/${TALL}`, { panna_tours: QUIET_TOURS, panna_settings: settings('day'), panna_desk: { noted: true } });
+  await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#book-spread-container .entry-text').length > 0`, 20000);
+  await sleep(1000);
+  const LEAF = `document.querySelector('#book-spread-container [style*="rotateY"]')`;
+  // A desktop flip whose frames each take about 33 ms (a loop burns 30 ms of each frame while the leaf turns): steady, like
+  // a weak phone on a 60 Hz screen, and slow against the screen's own interval, measured while nothing turned.
+  const slowFlip = async () => {
+    await evaluate(`(() => { const t0 = performance.now();
+      const spin = () => { if (performance.now() - t0 > 8000) return; if (${LEAF}) { const t = performance.now(); while (performance.now() - t < 30); } requestAnimationFrame(spin); };
+      requestAnimationFrame(spin); document.querySelector('button[aria-label="Next spread"]').click(); return true; })()`);
+    await waitFor(`Boolean(${LEAF})`, 10000);
+    await waitFor(`!${LEAF}`, 20000);
+    await sleep(500);
+  };
+  // One slow turn is only counted: it takes two to set the tier.
+  await slowFlip();
+  const once = await tier();
+  check('lite: one slow turn only counts; the session is not on the lite tier yet', once.attr === null && once.stored === null, once);
+  await slowFlip();
+  const slowed = await tier();
+  check('lite: a second desktop flip with slow frames puts the session on the lite tier', slowed.attr === 'lite' && slowed.stored === '1', slowed);
+  // A client render (after a failed hydration) builds <html> again without what the head script set: the next time the
+  // motion level is applied, the tier comes back from the session's flag.
+  const restored = await evaluate(`(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    document.documentElement.removeAttribute('data-motion-tier');
+    document.querySelector('#menu-btn').click(); await wait(400);
+    document.querySelector('#motion-calm').click(); await wait(100);
+    const tier = document.documentElement.dataset.motionTier ?? null;
+    document.querySelector('#motion-full').click(); await wait(100);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(400);
+    return { tier, menu: Boolean(document.querySelector('#reading-menu')) }; })()`);
+  check('lite: a tier lost from <html> comes back from the session flag when the motion level is next applied', restored.tier === 'lite' && !restored.menu, restored);
+  // On the lite tier a phone turn has no cast shadow, and Evening's light is A (no grain): also after a reload (head script)
+  // in the same session, at phone size.
+  await setSize(P412);
+  await evaluate(`localStorage.setItem('panna_settings', ${JSON.stringify(JSON.stringify(settings('evening')))}); true`);
+  // Every light B the page mounts, from the first moment of the load (hydration included).
+  const watchB = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__lightB = 0; new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.matches('.book-light--b, #book-spot-filter') || n.querySelector('.book-light--b, #book-spot-filter'))) window.__lightB++; })
+    .observe(document, { childList: true, subtree: true });` })).identifier;
+  await go(`/page/${SHORT}`);
+  await waitFor(`document.readyState === 'complete' && document.querySelectorAll('#mobile-page .entry-text').length > 0`, 20000);
+  await sleep(1500);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: watchB });
+  check('lite: reloaded, the lamp never mounts light B, not even for a moment while the page hydrates', (await evaluate('window.__lightB')) === 0, await evaluate('window.__lightB'));
+  const lite = await evaluate(`(async () => { document.querySelector('button[aria-label="Next page"]').click();
+    await new Promise((r) => setTimeout(r, 150));
+    const cast = document.querySelector('.phone-turn-cast');
+    const out = { tier: document.documentElement.dataset.motionTier, cast: Boolean(cast), display: cast && getComputedStyle(cast).display,
+      a: document.querySelectorAll('.book-light--a').length, b: document.querySelectorAll('.book-light--b, #book-spot-filter').length };
+    for (let i = 0; i < 100 && document.querySelector('.phone-turn-stage'); i++) await new Promise((r) => setTimeout(r, 20));
+    return out; })()`);
+  check('lite: after a reload the tier holds; the phone turn draws no cast shadow', lite.tier === 'lite' && lite.cast && lite.display === 'none', lite);
+  check('lite: the lamp drops its grain (light A, no spotlight filter)', lite.a > 0 && lite.b === 0, lite);
+  // Two phone turns whose frames run slow (a steady 33 ms each, on a 60 Hz screen) set it too.
+  await load(SHORT);
+  check('lite: a new session starts without it', (await tier()).attr === null, await tier());
+  const busyTurn = `(async () => { const t0 = performance.now();
+    const spin = () => { if (performance.now() - t0 > 4000) return; if (document.querySelector('.phone-turn-stage')) { const t = performance.now(); while (performance.now() - t < 30); }
+      requestAnimationFrame(spin); };
+    requestAnimationFrame(spin);
+    document.querySelector('button[aria-label="Next page"]').click();
+    await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 200 && document.querySelector('.phone-turn-stage'); i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 400));
+    return { tier: document.documentElement.dataset.motionTier ?? null, h1: document.querySelector('#book-title').textContent }; })()`;
+  const busy1 = await evaluate(busyTurn);
+  check('lite: one slow phone turn only counts', busy1.tier === null, busy1);
+  const busy = await evaluate(busyTurn);
+  check('lite: a phone turn whose frames run slow sets it too', busy.tier === 'lite' && busy.h1 === `Page ${SHORT + 2}`, busy);
 });

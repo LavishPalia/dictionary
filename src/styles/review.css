@@ -9,7 +9,7 @@
 
 .review-card { padding: 22px 18px 18px; }
 /* Each new word is dealt face up: the card turns over from its edge, like a flash card. */
-.review-card--turn { transform-origin: 50% 50%; animation: review-turn 0.34s cubic-bezier(.3, .7, .3, 1) both; backface-visibility: hidden; }
+.review-card--turn { transform-origin: 50% 50%; animation: review-turn 0.34s var(--ease-ink) both; backface-visibility: hidden; }
 @keyframes review-turn {
   from { transform: perspective(1100px) rotateY(-88deg); opacity: 0.4; }
   to { transform: none; opacity: 1; }
@@ -26,7 +26,7 @@
 .review-option {
   display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 14px; text-align: left;
   border: 1px solid var(--rule); border-radius: var(--radius-md); background: color-mix(in srgb, var(--wash) 30%, transparent); color: var(--ink);
-  font: 18px/1.3 var(--font-fell); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  font: 18px/1.3 var(--font-fell); cursor: pointer; /* transitions and press feedback: motion.css */
 }
 .review-option[lang='hi'] { font-family: var(--font-deva); }
 .review-option:not(:disabled):hover { background: color-mix(in srgb, var(--wash) 55%, transparent); border-color: var(--sepia); }
@@ -53,7 +53,7 @@
 @keyframes review-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
 /* The answer folds down from under the options, like the back of the card turned towards you. */
-.review-feedback { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-md); transform-origin: 50% 0; animation: review-unfold 0.3s cubic-bezier(.3, .7, .3, 1) both; }
+.review-feedback { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-md); transform-origin: 50% 0; animation: review-unfold 0.3s var(--ease-ink) both; }
 @keyframes review-unfold {
   from { transform: perspective(700px) rotateX(-70deg); opacity: 0; }
   to { transform: none; opacity: 1; }
@@ -84,7 +84,7 @@
 .review-blank { letter-spacing: 0.04em; }
 .review-sentence-hi { margin: 8px 0 0; font-size: 16px; line-height: 1.5; color: var(--ink-soft, var(--ink)); }
 
-@media (prefers-reduced-motion: reduce) {
-  /* No turning or folding, and the tick is simply there (the shared rule shortens durations but not delays). */
-  .review-card--turn, .review-feedback, .review-tick path { animation: none; }
-}
+/* Motion Off: no turning or folding, and the tick is simply there (the shared rule shortens durations but not delays). */
+:where([data-motion='off']) .review-card--turn, :where([data-motion='off']) .review-feedback, :where([data-motion='off']) .review-tick path { animation: none; }
+/* Calm: a wrong answer turns red without the shake. */
+:where([data-motion='calm'], [data-motion='off']) .review-option--wrong { animation: none; }

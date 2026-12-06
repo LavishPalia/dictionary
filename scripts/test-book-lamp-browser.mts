@@ -808,15 +808,18 @@ await run('Book lamp', async (t: any) => {
   check('a page turn doesn\'t move the pool (same aim, 0 #book-spot changes)', near(after.x, before.x, 0.2) && near(after.y, before.y, 0.2) && flipN.n === 0 && turned.n === 0, { before, after, flip: flipN.n, all: turned.n });
   check('during the flip the base-layer light is visible and no light sits on a turning leaf', turnLayers.base === 2 && turnLayers.shown && turnLayers.onLeaf === 0, turnLayers);
 
-  // A search jump that turns pages moves the pool after the turn.
+  // A search jump that turns pages (five on: a riffle) moves the pool after the turn. A riffle can run slow in headless
+  // Edge's software drawing; the session's count of slow turns is cleared first, so this one turn can't reach the lite
+  // tier (it takes two) and the lamp stays light B.
   await load(D1440, 400, 'evening', LAMP_B);
+  await evaluate(`sessionStorage.removeItem('panna_motion_slow'); sessionStorage.removeItem('panna_motion_lite'); document.documentElement.removeAttribute('data-motion-tier'); true`);
   const jumpHw: string = await evaluate(`fetch('/api/page/405').then((r) => r.json()).then((p) => (p.column1[2] ?? p.column1[0]).headword)`);
   const restJ = await spot();
   await watchSpot();
   await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     set.call(input, ${JSON.stringify(jumpHw)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-  await waitFor(`Boolean(document.querySelector('#lookup-panel [role="option"]'))`, 5000);
-  await evaluate(`document.querySelector('#lookup-panel [role="option"]').click(); true`);
+  await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 5000);
+  await evaluate(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); true`);
   await waitFor(`Boolean(document.querySelector('[data-book-base][data-flipping]'))`, 5000);
   await sleep(200);
   const midFlip = await series();

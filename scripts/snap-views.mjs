@@ -6,8 +6,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9305;
-const BASE = 'http://localhost:3000';
+const PORT = 9305 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const [outDir, compareDir] = process.argv.slice(2);
 if (!outDir) { console.error('Usage: node scripts/snap-views.mjs <outDir> [compareDir]'); process.exit(1); }
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-snap-edge-${process.pid}-${Date.now()}`);

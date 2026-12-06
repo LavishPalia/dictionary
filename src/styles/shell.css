@@ -8,8 +8,25 @@
 .app-wordmark-hi { font: 34px/1 var(--font-deva); color: var(--brass); }
 .app-wordmark-en { font: 15px var(--font-fell-sc); color: var(--desk-label); white-space: nowrap; }
 .app-search { flex: 1; min-width: 0; display: flex; justify-content: center; }
-.app-count { font: 13px var(--font-fell); color: var(--brass-muted); }
-.app-count::before { content: '· '; }
+/* The Saved count is a badge on the button, so saving the first word never widens it or moves the header (W4). */
+#open-bookmarks-btn, #open-review-btn { position: relative; }
+.app-count {
+  position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--crimson); color: var(--badge-ink); font: 11px/1 var(--font-fell);
+}
+/* The Review count on the header sits the same way: the first save makes a word due, and the header must still not move. */
+.app-header .ui-badge { position: absolute; top: -6px; right: -6px; margin: 0; min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px; }
+/* The Saved star is outlined; the same star, solid, rises over it from the bottom (clip-path) once something is saved. */
+.saved-star { position: relative; display: inline-grid; place-items: center; }
+.saved-star > .ui-icon, .saved-star-fill > .ui-icon { grid-area: 1 / 1; }
+.saved-star-fill { grid-area: 1 / 1; display: grid; clip-path: inset(100% 0 0 0); }
+.saved-star-fill .ui-icon { fill: currentColor; }
+.saved-star[data-filled] .saved-star-fill { clip-path: inset(0 0 0 0); }
+/* The count's digits: a roll is two digits in a column, sliding up by one. */
+.odo { display: inline-block; height: 1.2em; overflow: hidden; vertical-align: bottom; line-height: 1.2; }
+.odo-col { display: flex; flex-direction: column; }
+.odo-col > span { display: block; height: 1.2em; }
 #open-book-btn[aria-pressed='true'], #open-today-btn[aria-pressed='true'], #open-bookmarks-btn[aria-pressed='true'], #open-review-btn[aria-pressed='true'] { background: rgba(201, 162, 74, 0.16); border-color: var(--brass); color: var(--brass-soft); }
 
 /* Search field in the header (the results list is styled by LookupBar). */
@@ -56,8 +73,7 @@
     content: ''; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--brass);
   }
   .app-bottomnav button:focus-visible, .app-bottomnav a:focus-visible { outline: 2px solid var(--brass); outline-offset: -4px; }
-  .app-bottomnav .app-count { position: absolute; top: 6px; left: calc(50% + 12px); font-size: 11px; }
-  .app-bottomnav .app-count::before { content: ''; }
+  .app-bottomnav .app-count { top: 6px; right: auto; left: calc(50% + 12px); min-width: 0; height: auto; padding: 0; background: none; color: var(--brass-muted); font-size: 11px; }
   .app-bottomnav .ui-badge { position: absolute; top: 6px; left: calc(50% + 8px); }
   /* Room for the bar under the last thing on the page. */
   .app-main { padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important; }
@@ -73,6 +89,9 @@
 }
 
 /* ⋯ menu rows */
+/* On a phone the menu may rise higher than other sheets (95% of the screen), so all of it, the Motion row included, still
+   fits on a 390 × 844 screen without scrolling. */
+@media (max-width: 767px) { #reading-menu { max-height: 95vh; max-height: 95dvh; } }
 .menu-row {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
   min-height: 56px; padding: var(--space-2) 0; border-bottom: 1px solid rgba(138, 116, 82, 0.25);

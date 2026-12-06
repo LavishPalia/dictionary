@@ -17,6 +17,7 @@
   --crimson: #7a2b22;
   --binding: #5b1f19;
   --on-binding: #f4e6c5;
+  --binding-deep: #3a120e; /* the raised edge under a primary button, which it sinks into when pressed */
   --sepia: #8a7452;
   --rule: #b9a57c;
   --rule-faint: rgba(138, 116, 82, 0.22);
@@ -50,6 +51,23 @@
   --space-5: 24px;
   --space-6: 32px;
   --tap: 44px; /* minimum touch target */
+
+  /* Motion. New motion uses these, never new numbers; src/lib/motion.ts mirrors them. Every duration follows the
+     reader's Page-turn speed through --motion-scale (DictionaryApp sets it on <html>). Exits take 70% of their entrance
+     and use --ease-in. */
+  --motion-scale: 1;
+  --dur-press: calc(90ms * var(--motion-scale, 1));   /* button press and release */
+  --dur-quick: calc(150ms * var(--motion-scale, 1));  /* hovers, highlighted rows, toggles */
+  --dur-base: calc(220ms * var(--motion-scale, 1));   /* panels, toasts, offer cards, tab pills */
+  --dur-sheet: calc(260ms * var(--motion-scale, 1));  /* sheets coming in */
+  --dur-calm: calc(700ms * var(--motion-scale, 1));   /* light and lamp changes */
+  --dur-sheet-exit: calc(var(--dur-sheet) * .7);     /* sheets going out (182 ms) */
+  --dur-base-exit: calc(var(--dur-base) * .7);       /* toasts, offer cards and tips going out (154 ms) */
+  --dur-fade: 120ms; /* reduced motion: what comes and goes fades over this instead of moving (not scaled) */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);    /* anything arriving */
+  --ease-in: cubic-bezier(.4, 0, 1, 1);       /* anything leaving */
+  --ease-ink: cubic-bezier(.3, .7, .3, 1);    /* ink, folds, the headword glide */
+  --ease-stamp: cubic-bezier(.3, 1.6, .5, 1); /* stamps and springs */
 
   /* Legacy names, still used by the current book components */
   --color-desk-center: #4a3322;
@@ -143,6 +161,7 @@ html[data-light="evening"] {
   --crimson: #5e1a13;
   --binding: #431611;
   --on-binding: #e6d6b0;
+  --binding-deep: #240a07;
   --sepia: #6c5638;
   --rule: #8f7a55;
   --brass: #b08b3c;
@@ -217,6 +236,7 @@ html[data-light="evening"] {
 @property --crimson { syntax: '<color>'; inherits: true; initial-value: #7a2b22; }
 @property --binding { syntax: '<color>'; inherits: true; initial-value: #5b1f19; }
 @property --on-binding { syntax: '<color>'; inherits: true; initial-value: #f4e6c5; }
+@property --binding-deep { syntax: '<color>'; inherits: true; initial-value: #3a120e; }
 @property --sepia { syntax: '<color>'; inherits: true; initial-value: #8a7452; }
 @property --rule { syntax: '<color>'; inherits: true; initial-value: #b9a57c; }
 @property --brass { syntax: '<color>'; inherits: true; initial-value: #c9a24a; }
@@ -268,29 +288,30 @@ html[data-light="evening"] {
 @property --cover-cta { syntax: '<color>'; inherits: true; initial-value: #f1e4c4; }
 @property --green-desk { syntax: '<color>'; inherits: true; initial-value: #3d5a2a; }
 @property --switch-knob { syntax: '<color>'; inherits: true; initial-value: #f4e6c5; }
-@media (prefers-reduced-motion: no-preference) {
-  html.light-fading {
-    transition:
-      --desk-center 2s, --desk-edge 2s, --desk-glow-y 2s, --desk-reach 2s,
-      --parch 2s, --parch-2 2s, --parch-3 2s, --parch-hi 2s,
-      --ink 2s, --ink-soft 2s, --crimson 2s, --binding 2s,
-      --on-binding 2s, --sepia 2s, --rule 2s, --brass 2s,
-      --color-ink-secondary 2s, --color-tab-bg 2s, --color-tab-border 2s, --color-tab-active-text 2s,
-      --color-tab-hover 2s, --page-gutter 2s, --page-foot 2s, --page-shade 2s,
-      --page-wash 2s, --page-muted 2s, --page-caption 2s, --page-field 2s,
-      --page-field-line 2s, --note-erase-opacity 2s, --ribbon-dark 2s, --ribbon-light 2s,
-      --ribbon-deep 2s, --ribbon-star 2s, --fold-flap-1 2s, --fold-flap-2 2s,
-      --fold-flap-3 2s, --fold-hole-1 2s, --fold-hole-2 2s, --fold-sheen 2s,
-      --cover-1 2s, --cover-2 2s, --cover-3 2s, --cover-title 2s,
-      --cover-subtitle 2s, --pencil-blue 2s, --card 2s, --brass-on-paper 2s,
-      --green 2s, --brass-soft 2s, --brass-muted 2s, --wash 2s,
-      --parch-band 2s, --tip-top 2s, --tip-bottom 2s, --tip-arrow 2s,
-      --switch-off 2s, --progress-new 2s, --badge-ink 2s, --desk-label 2s,
-      --nav-ink 2s, --cover-cta 2s, --green-desk 2s, --switch-knob 2s !important;
-  }
-  /* A switch of Today's desk lamp: the same tokens, quicker (DictionaryApp adds this class for 0.7 s). */
-  html.light-fading.light-fading--quick { transition-duration: .7s !important; }
+html.light-fading {
+  transition:
+    --desk-center 2s, --desk-edge 2s, --desk-glow-y 2s, --desk-reach 2s,
+    --parch 2s, --parch-2 2s, --parch-3 2s, --parch-hi 2s,
+    --ink 2s, --ink-soft 2s, --crimson 2s, --binding 2s,
+    --on-binding 2s, --sepia 2s, --rule 2s, --brass 2s,
+    --color-ink-secondary 2s, --color-tab-bg 2s, --color-tab-border 2s, --color-tab-active-text 2s,
+    --color-tab-hover 2s, --page-gutter 2s, --page-foot 2s, --page-shade 2s,
+    --page-wash 2s, --page-muted 2s, --page-caption 2s, --page-field 2s,
+    --page-field-line 2s, --note-erase-opacity 2s, --ribbon-dark 2s, --ribbon-light 2s,
+    --ribbon-deep 2s, --ribbon-star 2s, --fold-flap-1 2s, --fold-flap-2 2s,
+    --fold-flap-3 2s, --fold-hole-1 2s, --fold-hole-2 2s, --fold-sheen 2s,
+    --cover-1 2s, --cover-2 2s, --cover-3 2s, --cover-title 2s,
+    --cover-subtitle 2s, --pencil-blue 2s, --card 2s, --brass-on-paper 2s,
+    --green 2s, --brass-soft 2s, --brass-muted 2s, --wash 2s,
+    --parch-band 2s, --tip-top 2s, --tip-bottom 2s, --tip-arrow 2s,
+    --switch-off 2s, --progress-new 2s, --badge-ink 2s, --desk-label 2s,
+    --nav-ink 2s, --cover-cta 2s, --green-desk 2s, --switch-knob 2s,
+    --binding-deep 2s !important;
 }
+/* A switch of Today's desk lamp: the same tokens, quicker (DictionaryApp adds this class for 0.7 s). */
+html.light-fading.light-fading--quick { transition-duration: .7s !important; }
+/* Motion Off: no fade (DictionaryApp doesn't start one then either; src/styles/motion.css lists the switches). */
+html.light-fading:where([data-motion='off']) { transition: none !important; }
 
 * {
   box-sizing: border-box;
