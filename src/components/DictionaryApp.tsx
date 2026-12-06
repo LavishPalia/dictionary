@@ -26,7 +26,7 @@ import { BackupManager, lastBackupLabel, type BackupHandle } from '@/components/
 import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/backup';
 import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
-import { applyMotionChoice, LONG_JUMP_PAGES, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionRunning, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, type MotionLevel } from '@/lib/motion';
+import { applyMotionChoice, LONG_JUMP_PAGES, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionRunning, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, isLite, type MotionLevel } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
 import { applyLight, readLighting, resolveLight, storedSettings, type Light, type Lighting } from '@/lib/lighting';
 import type { PageTurnSpeed } from '@/components/shell/ReadingMenu';
@@ -194,11 +194,13 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const sectionRef = useRef(section);
   sectionRef.current = section;
   const pendingSectionRef = useRef<Section | null>(null);
+  const scrollTopOnPopRef = useRef<number | null>(null); // Back from Saved or Review: where the list was scrolled
   const moveTo = (next: Section, update: () => void, instant = false) => {
     const from = pendingSectionRef.current ?? sectionRef.current;
     const level = motionLevel();
     if (instant || next === from || level === 'off' || overlaysShown() > 0 || document.getElementById('tour-layer')) { update(); return; }
-    const step = level === 'full' ? navStep(from, next) : 0;
+    // No slide at Calm, nor on the lite tier (a slow device): a cross-fade only.
+    const step = level === 'full' && !isLite() ? navStep(from, next) : 0;
     pendingSectionRef.current = next;
     runTransition('place', () => { pendingSectionRef.current = null; update(); },
       { marks: step ? { 'data-vt-slide': step > 0 ? 'right' : 'left' } : {} });
@@ -721,11 +723,18 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       const next: Section = isSection ? shown : path === '/' ? 'today' : path === '/learn' ? 'learn' : 'book';
       // A Back the browser animated itself (a swipe) has already moved: no second transition.
       const animated = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true;
+      const scrolled = scrollTopOnPopRef.current;
+      scrollTopOnPopRef.current = null;
+      // A /word/ target opens the card over the page once it is fetched: no place transition under it.
       moveTo(next, () => {
+        if (scrolled !== null) window.scrollTo(0, 0);
         setSection(next);
         if (next === 'learn') setLearnFrom(null);
         if (next === 'book' || next === 'today') setHomeSection(next);
-      }, animated);
+      }, animated || path.startsWith('/word/'));
+      // The browser has put the entry's own scroll back by the first frame, which would show the old screen at its top:
+      // hold the list where it was until the switch is made (the update takes it to the top).
+      if (scrolled !== null && pendingSectionRef.current) requestAnimationFrame(() => { if (pendingSectionRef.current) window.scrollTo(0, scrolled); });
       if (path.startsWith('/page/')) {
         const pNum = parseInt(path.replace('/page/', ''), 10);
         setShowWordDrawer(false);
@@ -806,8 +815,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // W6: the card's headword glides in from the word the reader tapped (a View Transition, 320 ms; motion.css): on the
   // page, Today's word, a Saved word or a History row. The name goes on that one element only while the glide starts.
   // Not under Off; elsewhere, or when another card's title still has the name, the card just opens.
-  const glideFrom = (selector: string, headword: string, test: (el: HTMLElement) => boolean = () => true) =>
+  const glideFrom = (selector: string, headword: string, test: (el: HTMLElement) => boolean = () => true, tapped?: HTMLElement | null) =>
     motionLevel() === 'off' || !viewTransitionsWork() ? null
+      : tapped?.isConnected && tapped.textContent?.trim() === headword && tapped.getClientRects().length > 0 ? tapped // exactly the tapped row
       : visibleElement(selector, (el) => el.textContent?.trim() === headword && test(el));
   // `also`: more state that changes with it (inside the glide, so the source is pictured where it was tapped).
   const openCard = (entry: DictionaryEntry, source: HTMLElement | null, also?: () => void) => {
@@ -960,7 +970,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       setSection(target);
     }, instant);
     // Back to the screen this one opened over: the popstate handler shows it.
-    const back = () => { window.scrollTo(0, 0); window.history.back(); };
+    // (The list goes back to the top when the popstate's update runs, so the fade's old picture still shows it scrolled.)
+    const back = () => { scrollTopOnPopRef.current = window.scrollY; window.history.back(); };
     // The guide opened at its own address (/learn): leaving it takes the address of the screen shown, and spends no
     // Back step on the guide. Saved and Review open over Today, with their own entry, as from the front page.
     if (from === 'learn' && window.location.pathname === '/learn') {
@@ -1367,22 +1378,22 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const heardShown = heard && activeWordEntry && heard.at === activeWordEntry.normalized ? heard : null;
 
   // Not a lookup: browsing Saved (or History) must not inflate counts.
-  const openWordCard = async (headword: string, fallback: DictionaryEntry | null) => {
+  const openWordCard = async (headword: string, fallback: DictionaryEntry | null, tapped?: HTMLElement | null) => {
     const found = await fetchWord(headword); // the stored copy may be from an older build of the book
     const entry = found ? found.entry : fallback;
     if (!entry) return;
     notALookup(entry);
-    openCard(entry, glideFrom('#saved-screen .saved-hw:not(.history-hw)', headword)); // the row as shown
+    openCard(entry, glideFrom('#saved-screen .saved-hw:not(.history-hw)', headword, undefined, tapped)); // the row as shown
   };
-  const handleOpenSavedWord = (word: SavedWord) => openWordCard(word.headword, word);
+  const handleOpenSavedWord = (word: SavedWord, tapped?: HTMLElement | null) => openWordCard(word.headword, word, tapped);
   // A row in History: not a lookup, but once its card opens the row moves to the top. Resolves false when the word
   // could not be loaded (offline, and its page isn't saved): the list is left as it was.
-  const openFromHistory = async (word: HistoryWord) => {
+  const openFromHistory = async (word: HistoryWord, tapped?: HTMLElement | null) => {
     const found = await fetchWord(word.headword);
     if (!found) return false;
     notALookup(found.entry);
     // The row moves to the top with the card's opening, so the glide starts where it was tapped.
-    openCard(found.entry, glideFrom('#saved-screen .history-hw', word.headword),
+    openCard(found.entry, glideFrom('#saved-screen .history-hw', word.headword, undefined, tapped),
       () => setHistory(saveHistory(touchWord(loadHistory(), word.normalized, Date.now()))));
     return true;
   };

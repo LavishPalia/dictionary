@@ -22,7 +22,8 @@ interface SavedScreenProps {
   dogEaredPages: number[];
   notes: MarginNote[];
   loadPage: (page: number) => Promise<BookPage | null>;
-  onOpenWord: (word: SavedWord) => void;
+  /** `source`: the headword element of the tapped row (the card's title glides from it). */
+  onOpenWord: (word: SavedWord, source?: HTMLElement | null) => void;
   onGoToPage: (page: number) => void;
   onRemoveWord: (word: SavedWord) => void;
   onRestoreWord: (word: SavedWord) => void;
@@ -45,7 +46,7 @@ interface SavedScreenProps {
   history: HistoryWord[];
   isSaved: (normalized: string) => boolean;
   /** Opens the word card (not a lookup; the row moves to the top). */
-  onOpenHistoryWord: (word: HistoryWord) => Promise<boolean>;
+  onOpenHistoryWord: (word: HistoryWord, source?: HTMLElement | null) => Promise<boolean>;
   /** Saves or unsaves the word, as the card's Save button does. */
   onToggleSaveHistory: (word: HistoryWord) => Promise<boolean>;
   onRemoveHistory: (normalized: string) => void;
@@ -181,8 +182,8 @@ export function SavedScreen(props: SavedScreenProps) {
       setPending(new Set(pendingRef.current));
     }
   };
-  const openRow = async (w: HistoryWord) => {
-    if (!(await props.onOpenHistoryWord(w))) removed(`Connect to the internet to open ${w.headword}`);
+  const openRow = async (w: HistoryWord, source?: HTMLElement | null) => {
+    if (!(await props.onOpenHistoryWord(w, source))) removed(`Connect to the internet to open ${w.headword}`);
   };
 
   const pages = [
@@ -230,7 +231,7 @@ export function SavedScreen(props: SavedScreenProps) {
         rowEls.current.set(w.normalized, el);
         if (unfold.current === w.normalized) { unfold.current = null; void foldRow(el, true); }
       }}>
-        <button type="button" className="saved-open" onClick={() => props.onOpenWord(w)}>
+        <button type="button" className="saved-open" onClick={(e) => props.onOpenWord(w, e.currentTarget.querySelector<HTMLElement>('.saved-hw'))}>
           <span className="saved-hw"><Marked text={w.headword} mark={mark} field="headword" /></span>
           <span className="saved-hi" lang="hi"><Marked text={w.meaning_hi} mark={mark} field="hindi" /></span>
         </button>
@@ -475,7 +476,7 @@ export function SavedScreen(props: SavedScreenProps) {
                     const time = lookupTime(w.last_at, now);
                     return (
                       <div key={w.normalized} className="ui-list-item saved-item history-row">
-                        <button type="button" className="saved-open history-open" onClick={() => openRow(w)}>
+                        <button type="button" className="saved-open history-open" onClick={(e) => openRow(w, e.currentTarget.querySelector<HTMLElement>('.saved-hw'))}>
                           <span className="history-line">
                             <span className="saved-hw history-hw">{w.headword}</span>
                             {w.count >= 3 && <span className="history-count">{w.count}×<span className="ui-visually-hidden"> looked up</span></span>}
