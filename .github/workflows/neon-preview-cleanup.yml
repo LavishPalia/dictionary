@@ -1,0 +1,80 @@
+name: Neon preview cleanup
+
+# Each Vercel preview gets its own Neon database branch, named preview/<git branch>. Neon's free plan allows 10
+# branches per project and the Vercel integration doesn't delete them when a PR closes, so new previews start failing
+# with "Resource provisioning failed". This deletes a PR's database branch when the PR is merged or closed.
+# Run it by hand (Actions → Neon preview cleanup → Run workflow) to delete every preview branch that has no open PR.
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: neon-preview-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete preview database branches
+    # Skipped until the NEON_PROJECT_ID variable is set. Fork PRs get no secrets, so they're skipped too.
+    if: >-
+      vars.NEON_PROJECT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      GH_TOKEN: ${{ github.token }}
+      # Passed through env, never pasted into the script, so a branch name can't inject shell.
+      HEAD_REF: ${{ github.head_ref }}
+    steps:
+      - name: Delete the branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$NEON_API_KEY" ]; then echo "::error::Add the NEON_API_KEY repository secret."; exit 1; fi
+          api="https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches"
+          auth=(-H "Authorization: Bearer $NEON_API_KEY" -H "Accept: application/json")
+          resp="$RUNNER_TEMP/neon-response.json"
+
+          all=$(curl -fsS "${auth[@]}" "$api")
+          # Only preview/ branches, and never the default (production) or a protected one.
+          deletable='.branches[] | select(.name | startswith("preview/"))
+            | select(.default != true and (.protected // false) != true)'
+
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            wanted=("preview/$HEAD_REF")
+          else
+            open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 500 --json headRefName \
+              --jq '.[].headRefName | "preview/" + .')
+            names=$(jq -r "$deletable | .name" <<<"$all")
+            wanted=()
+            while IFS= read -r name; do
+              [ -n "$name" ] || continue
+              if grep -qxF -- "$name" <<<"$open"; then echo "Keeping $name (its PR is open)"; else wanted+=("$name"); fi
+            done <<<"$names"
+          fi
+
+          failed=0
+          for name in "${wanted[@]}"; do
+            id=$(jq -r --arg n "$name" "$deletable | select(.name == \$n) | .id" <<<"$all" | head -n 1)
+            if [ -z "$id" ]; then echo "No database branch named $name"; continue; fi
+            for attempt in 1 2 3 4 5 6; do
+              code=$(curl -sS -o "$resp" -w '%{http_code}' -X DELETE "${auth[@]}" "$api/$id")
+              case "$code" in
+                200|202|204) echo "Deleted $name"; break ;;
+                404) echo "Already gone: $name"; break ;;
+                # 423: Neon is still running an operation on the branch; wait and try again.
+                423) echo "Busy, retrying: $name"; sleep 10 ;;
+                *) echo "::error::Deleting $name failed (HTTP $code)"; cat "$resp"; echo; failed=1; break ;;
+              esac
+              if [ "$attempt" = 6 ]; then echo "::error::$name stayed busy"; failed=1; fi
+            done
+          done
+          exit "$failed"
