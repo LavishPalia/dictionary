@@ -38,10 +38,10 @@ const fontVariables = [fell, fellSc, deva, hand].map((font) => font.variable).jo
 export const metadata: Metadata = {
   // Relative canonical and Open Graph URLs resolve against the site's own address (src/lib/site-url.ts).
   metadataBase: new URL(SITE_URL),
+  // No path: each page names its own canonical (the front page's is in src/app/page.tsx).
   ...pageMetadata({
     title: 'पन्ना (Panna) — A Pocket Dictionary',
     description: 'An authentic vintage English into Hindi dictionary with the words around them.',
-    path: '/',
   }),
   keywords: ['dictionary', 'hindi', 'vintage dictionary', 'panna', '3d book', 'english hindi'],
   authors: [{ name: 'Panna' }],

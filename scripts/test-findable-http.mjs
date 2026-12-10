@@ -33,6 +33,7 @@ const canonical = html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
 const ogImage = meta(html, 'property', 'og:image');
 check(word.status === 200, `/word/angler answers 200 (${word.status})`);
 check(!!canonical && canonical.endsWith('/word/angler'), `it has a canonical URL (${canonical})`);
+check(meta(html, 'property', 'og:url') === canonical, 'its og:url is the canonical URL');
 check(!!ogImage && /\/word\/angler\/opengraph-image/.test(ogImage), `it has its own og:image (${ogImage})`);
 check(meta(html, 'property', 'og:site_name') === 'Panna' && meta(html, 'property', 'og:locale') === 'en_IN', 'og:site_name Panna, og:locale en_IN');
 check(meta(html, 'name', 'twitter:card') === 'summary_large_image', 'twitter:card summary_large_image');
@@ -49,6 +50,12 @@ for (const path of ['/', '/learn', '/play']) {
 }
 const site = await get('/opengraph-image');
 check(site.status === 200 && site.headers.get('content-type') === 'image/png', 'the site image is a PNG');
+
+// A page without its own canonical (here a missing word's 404) must not inherit the front page's.
+const missing = await get('/word/nosuchwordzz');
+const missingHtml = await missing.text();
+check(missing.status === 404 && !/<link rel="canonical"/.test(missingHtml) && !meta(missingHtml, 'property', 'og:url'),
+  `a missing word answers 404 with no canonical or og:url (${missing.status})`);
 
 const book = await (await get('/page/1')).text();
 check(/<meta name="robots" content="noindex, follow"\/>/.test(book), '/page/1 is noindex, follow');
