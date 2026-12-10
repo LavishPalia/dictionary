@@ -186,8 +186,9 @@ async function main() {
     const distinct = events().find((e) => e.properties?.distinct_id)?.properties?.distinct_id ?? '';
     check('the nickname\'s tag is the device ID\'s last 3 characters', nick?.endsWith(distinct.replace(/[^0-9a-z]/gi, '').slice(-3).toLowerCase()), { nick, distinct });
     const opening = events()[0];
-    check('the open\'s first event (a page view) carries the nickname and the profile, so the person is named from it',
-      opening?.event === '$pageview' && opening?.$set?.nickname === nick && 'saved_words' in (opening?.$set ?? {}), { event: opening?.event, $set: opening?.$set });
+    // The first event is the first page view, or page_ready when the screen was ready before the launch's page view.
+    check('the open\'s first event (a page view or page_ready) carries the nickname and the profile, so the person is named from it',
+      ['$pageview', 'page_ready'].includes(opening?.event) && opening?.$set?.nickname === nick && 'saved_words' in (opening?.$set ?? {}), { event: opening?.event, $set: opening?.$set });
     check('…and no separate "Set person properties" event is spent on the open', named('$set').length === 0, named('$set').length);
     const profile = sets.find((s) => 'saved_words' in s);
     check('the reading profile is counts only', profile && profile.installed === false && profile.saved_words === 0 && typeof profile.mastered_words === 'number'
@@ -342,6 +343,20 @@ async function main() {
     check('…and drops the hand-over key once it has them', await evaluate(`localStorage.getItem('panna_ph_boot') === null`));
     check('…and no beacon is sent while PostHog is loaded', requests.slice(count).every((r) => !eventsIn(r.body).some((e) => e.properties?.beacon && Date.parse(e.timestamp) >= loadedFrom)), requests.slice(count).flatMap((r) => eventsIn(r.body).map((e) => [e.event, e.properties?.beacon, e.timestamp, e.properties?.distinct_id])));
     await settle();
+    // A device PostHog knows (the hand-over key is gone): a beacon reads PostHog's own saved state (ph_<token>_posthog)
+    // for its device ID and session. This fails if a posthog-js update changes how it saves them.
+    await settle();
+    await setStorage({ panna_analytics_test_hold: '1' });
+    await open('/', PHONE);
+    await sleep(1500);
+    count = requests.length;
+    await evaluate(`window.dispatchEvent(new PageTransitionEvent('pagehide')); true`);
+    await waitFor(() => requests.length > count, 5000);
+    const known = requests.slice(count).flatMap((r) => eventsIn(r.body)).filter((e) => e.properties?.beacon);
+    check('a known device\'s beacon goes as PostHog\'s saved device and live session', known.length > 0 && known.every((e) => e.properties?.distinct_id === bId && e.properties?.$session_id === bSession && e.properties?.$device_id === bId),
+      known.map((e) => [e.event, e.properties?.distinct_id, e.properties?.$session_id, e.properties?.$device_id]));
+    check('…and makes no hand-over key of its own', await evaluate(`localStorage.getItem('panna_ph_boot') === null || !JSON.parse(localStorage.getItem('panna_ph_boot')).id`));
+    await setStorage({ panna_analytics_test_hold: null });
 
     // ── 5. No word, search, Hindi or page number ever leaves the device ──
     const everything = requests.map((r) => `${r.url}\n${r.body}`).join('\n');
