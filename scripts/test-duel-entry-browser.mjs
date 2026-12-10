@@ -70,17 +70,19 @@ async function main() {
     await send('Runtime.enable');
 
     // A stand-in schedule through CDP's Fetch domain: the fixture, or with route(false) an empty one (no puzzle today).
+    // A paused request can be gone by the time we answer it (the page navigated away, or route(null) turned Fetch off): not a test failure.
+    const quiet = (promise) => promise.catch((e) => { if (!/Invalid InterceptionId|Fetch domain is not enabled/.test(String(e?.message))) throw e; });
     let routing = false, puzzleBlocked = false;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = m.params;
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
-      const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
+      const ok = (body) => quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) }));
       if (request.url.includes('/duel/schedule.json')) void ok(routing ? FIXTURE : { dates: {}, files: {} });
-      else if (puzzleBlocked && request.url.includes('/duel/p/')) void send('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+      else if (puzzleBlocked && request.url.includes('/duel/p/')) void quiet(send('Fetch.failRequest', { requestId, errorReason: 'Failed' }));
       else if (routing && request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
-      else void send('Fetch.continueRequest', { requestId });
+      else void quiet(send('Fetch.continueRequest', { requestId }));
     });
     const route = (on) => { routing = on; };
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/duel/*' }] });
