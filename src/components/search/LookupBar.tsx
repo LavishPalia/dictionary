@@ -9,6 +9,7 @@ import { VoiceSearch } from './VoiceSearch';
 import { SearchIcon } from '@/components/ui/icons';
 import { Chip } from '@/components/ui';
 import { exitMs, useLastOpen, usePresence } from '@/lib/motion';
+import { track } from '@/lib/analytics';
 
 /** Text for the box. `show` opens the list for it too ('closest': only the 3 closest matches, as for a heard sentence).
  *  Without it, the list opens only for a word just heard by voice. */
@@ -103,14 +104,36 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   // Desktop: focus the box after voice (or a share) fills it, so the arrows and Enter work. Phones keep focus where it
   // was (the mic), so the keyboard doesn't cover the list. A frame later, after the overlay has handed focus back to the mic.
   const focusAfterVoice = () => {
-    if (window.matchMedia('(min-width: 1024px)').matches) requestAnimationFrame(() => inputRef.current?.focus());
+    if (window.matchMedia('(min-width: 1024px)').matches) requestAnimationFrame(() => focusQuietly());
   };
+
+  // Usage counts (never what was typed): search_opened when the reader puts focus in the box, and one search_result
+  // { found } for a typed search that ends without a word picked from it (focus left the bar, or the tab was hidden).
+  // A pick is already counted as word_looked_up (DictionaryApp), so it ends the search with nothing more sent.
+  // `settled`: whether the last typed query's results held an entry (null: nothing typed has settled yet).
+  const searchRef = useRef<{ settled: boolean | null } | null>(null);
+  // The box's text came from typing (not voice, a share, or a picked word): only that settles a search.
+  const typedRef = useRef(false);
+  // Focus the app moved into the box (after voice, or the ✕): not the reader opening the search.
+  const quietFocusRef = useRef(false);
+  const focusQuietly = () => { quietFocusRef.current = true; inputRef.current?.focus(); quietFocusRef.current = false; };
+  const endSearch = () => {
+    const search = searchRef.current;
+    searchRef.current = null;
+    if (search && search.settled !== null) track('search_result', { found: search.settled, via: 'search' });
+  };
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') endSearch(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
 
   useEffect(() => {
     if (fill === undefined) return;
     const heard = heardWordRef.current !== null && fill.text === heardWordRef.current;
     heardWordRef.current = null;
     justSelectedRef.current = null;
+    typedRef.current = false;
     setVoiceText(heard || fill.show === 'closest' ? fill.text : null);
     setQuery(fill.text);
     setSelectedIndex(0);
@@ -144,6 +167,10 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         // A server error answers no better than no connection: the same card, not the last query's rows left standing.
         if (!res.ok) throw new Error(`search ${res.status}`);
         const data = await res.json();
+        const found: SearchResult[] = data.results || [];
+        if (typedRef.current && (searchRef.current || document.activeElement === inputRef.current)) {
+          searchRef.current = { settled: found.length > 0 && !found[0]?.suggestion }; // as the panel shows it (noEntry)
+        }
         setResults(data.results || []);
         setOffline(data.offline ? (data.complete ? 'saved' : 'partial') : null);
         setResultsFor(q);
@@ -241,6 +268,8 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   };
 
   const handleSelect = (item: SearchResult) => {
+    if (searchRef.current) searchRef.current.settled = null; // counted as word_looked_up
+    typedRef.current = false;
     justSelectedRef.current = item.headword;
     setQuery(item.headword);
     setIsOpen(false);
@@ -249,6 +278,8 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   };
 
   const handleSelectRecent = (item: RecentWord) => {
+    if (searchRef.current) searchRef.current.settled = null; // counted as word_looked_up
+    typedRef.current = false;
     justSelectedRef.current = item.headword;
     setQuery(item.headword);
     setIsOpen(false);
@@ -276,6 +307,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   const heardText = (text: string) => {
     heardWordRef.current = null;
     justSelectedRef.current = null;
+    typedRef.current = false;
     setVoiceText(text);
     setQuery(text);
     setIsOpen(true);
@@ -298,7 +330,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     setQuery('');
     setIsOpen(true);
     setSelectedIndex(0);
-    inputRef.current?.focus();
+    focusQuietly();
   };
 
   // One row of the list; `index` is its place in `options`.
@@ -429,11 +461,21 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         value={query}
         onChange={(e) => {
           justSelectedRef.current = null;
+          typedRef.current = true;
           setVoiceText(null);
           setQuery(e.target.value);
           setIsOpen(true);
         }}
-        onFocus={() => { setIsOpen(true); setSelectedIndex(0); }}
+        onFocus={() => {
+          setIsOpen(true);
+          setSelectedIndex(0);
+          if (!searchRef.current) {
+            searchRef.current = { settled: null };
+            if (!quietFocusRef.current) track('search_opened');
+          }
+        }}
+        // Focus moving to the bar's own ✕ or mic keeps the search open; anywhere else ends it.
+        onBlur={(e) => { if (!containerRef.current?.contains(e.relatedTarget as Node | null)) endSearch(); }}
         onKeyDown={handleKeyDown}
         placeholder="Search English or हिंदी…"
       />
