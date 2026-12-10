@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {
   analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, NICK_COLOURS, NICK_THINGS, scrubEvent, scrubPath, scrubUrl,
-  SCREEN_PATH, TEST_TOKEN, usageCountsOn, campaignFrom, UTM_KEYS,
+  SCREEN_PATH, TEST_TOKEN, usageCountsOn, campaignFrom, UTM_KEYS, uuidv7, beaconIdentity, bootstrapFor, beaconPicks, beaconBody,
+  deviceHints, SESSION_IDLE_MS,
 } from '../src/lib/analytics-core';
 
 let checks = 0, failures = 0;
@@ -123,6 +124,45 @@ check('a null event passes through', scrubEvent(null) === null);
 // ── Screens and launches ──
 check('every screen counts under a pattern with no word or number', Object.values(SCREEN_PATH).every((p) => p === scrubPath(p) && !/\d/.test(p)));
 check('launches map to share / voice / shortcut / normal', launchedFrom('share') === 'share' && launchedFrom('voice') === 'voice' && launchedFrom('open') === 'shortcut' && launchedFrom('missing') === 'normal' && launchedFrom(undefined) === 'normal');
+
+// ── Before PostHog loads: the beacon ──
+const T0 = Date.UTC(2026, 11, 10, 6, 0, 0);
+const idA = uuidv7(T0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+check('uuidv7 is a version-7 UUID with the variant bits', /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(idA), idA);
+check('uuidv7 carries its time (as PostHog reads a bootstrap session\'s start from it)', parseInt(idA.replace(/-/g, '').slice(0, 12), 16) === T0);
+check('uuidv7s sort by time', uuidv7(T0 + 1, [0]) > uuidv7(T0, [255, 255, 255, 255, 255, 255, 255, 255, 255, 255]));
+let made = 0;
+const mint = () => `id-${++made}`;
+const fresh = beaconIdentity(null, null, T0, mint);
+check('a first visit: a device ID and a session are made, and kept for PostHog', fresh.distinctId === 'id-1' && fresh.sessionId === 'id-2' && eq(fresh.boot, { id: 'id-1', sid: 'id-2', sidAt: T0 }), fresh);
+const again = beaconIdentity(null, fresh.boot, T0 + 60_000, mint);
+check('a second beacon before PostHog loads: the same device and session', again.distinctId === 'id-1' && again.sessionId === 'id-2' && again.boot.sidAt === T0 + 60_000, again);
+const later = beaconIdentity(null, again.boot, T0 + 60_000 + SESSION_IDLE_MS, mint);
+check('after 30 idle minutes: the same device, a new session', later.distinctId === 'id-1' && later.sessionId === 'id-3', later);
+const known = { distinct_id: 'ph-device', $device_id: 'ph-device', $sesid: [T0 - 5 * 60_000, 'ph-session', T0 - 20 * 60_000] };
+const kept = beaconIdentity(known, null, T0, mint);
+check('a device PostHog knows keeps its ID and its live session, and nothing is made', kept.distinctId === 'ph-device' && kept.sessionId === 'ph-session' && !kept.boot.id && !kept.boot.sid, kept);
+const stale = { ...known, $sesid: [T0 - SESSION_IDLE_MS - 1, 'ph-session', T0 - 3_600_000] };
+const restarted = beaconIdentity(stale, null, T0, mint);
+check('PostHog\'s session gone idle: its device ID, a new session', restarted.distinctId === 'ph-device' && restarted.sessionId === 'id-4' && restarted.boot.sid === 'id-4' && !restarted.boot.id, restarted);
+check('junk in PostHog\'s state reads as nothing saved', beaconIdentity({ distinct_id: 5, $sesid: 'x' }, null, T0, mint).distinctId === 'id-5');
+
+check('bootstrap: our device ID while PostHog has none, and our live session', eq(bootstrapFor(null, fresh.boot, T0 + 1000), { distinctID: 'id-1', sessionID: 'id-2' }));
+check('bootstrap: nothing of ours once PostHog has a device ID and a newer session', eq(bootstrapFor(known, { id: 'id-1', sid: 'id-2', sidAt: T0 - 10 * 60_000 }, T0), {}));
+check('bootstrap: our newer session over PostHog\'s idle one, never our device over its device', eq(bootstrapFor(stale, restarted.boot, T0 + 1000), { sessionID: 'id-4' }));
+check('bootstrap: our session not after 30 idle minutes', eq(bootstrapFor(null, fresh.boot, T0 + SESSION_IDLE_MS), { distinctID: 'id-1' }));
+check('bootstrap: nothing without a beacon', eq(bootstrapFor(null, null, T0), {}));
+
+const q = (name: string) => ({ kind: 'event', name });
+check('the beacon takes the first page view and page_ready, nothing else', eq(beaconPicks([{ kind: 'person' }, q('word_looked_up'), q('$pageview'), q('page_ready'), q('$pageview')]), [2, 3]));
+check('…or left_before_ready when page_ready isn\'t there', eq(beaconPicks([q('left_before_ready'), q('$pageview')]), [0, 1]));
+check('…page_ready over left_before_ready if both wait', eq(beaconPicks([q('$pageview'), q('left_before_ready'), q('page_ready')]), [0, 2]));
+check('…and nothing from a queue without them', eq(beaconPicks([{ kind: 'person' }, q('search_opened')]), []));
+const wire = [{ event: '$pageview', uuid: 'u', timestamp: new Date(T0).toISOString(), properties: { token: 't', distinct_id: 'd', note: 'हिंदी' } }];
+const body = beaconBody(wire);
+check('the beacon body is posthog-js\'s own form: data=<base64 JSON>, UTF-8 kept', body.startsWith('data=') && Buffer.from(decodeURIComponent(body.slice(5)), 'base64').toString('utf8') === JSON.stringify(wire));
+check('device hints: the connection type and memory where given, nothing odd', eq(deviceHints({ connection: { effectiveType: '3g' }, deviceMemory: 4 }), { connection: '3g', device_memory: 4 })
+  && eq(deviceHints({ connection: { effectiveType: 'wifi<script>' }, deviceMemory: 'lots' }), {}) && eq(deviceHints(undefined), {}));
 
 // ── The service worker never keeps /relay ──
 // public/sw.js run in a sandbox with just enough of a worker's globals to reach cacheFor.
