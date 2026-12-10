@@ -6,7 +6,7 @@
 // What is sent: counts of actions and a scrubbed screen address, never which words (src/lib/analytics-core.ts).
 
 import {
-  analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, scrubEvent, SCREEN_PATH, usageCountsOn,
+  analyticsTarget, browserSaysNo, campaignFrom, launchedFrom, nicknameFor, scrubEvent, SCREEN_PATH, usageCountsOn,
   type AnalyticsEnv, type Screen,
 } from './analytics-core';
 import { readLaunch } from './launch';
@@ -159,6 +159,9 @@ async function load() {
     if (ph.has_opted_out_capturing()) ph.opt_in_capturing({ captureEventName: false });
     const launch = readLaunch(launchSearch);
     ph.register({ env: t.env, display_mode: displayMode(), launched_from: launchedFrom(launch?.kind) });
+    // A tagged link's visit (a reader's share): its tags ride on this visit's events only, not on later visits.
+    const campaign = campaignFrom(launchSearch);
+    if (Object.keys(campaign).length) ph.register_for_session(campaign);
     // The nickname and the reading profile ride on this open's first event as its $set: the person is named from their
     // very first event (a separate $set is batched and lands seconds later), and no extra "Set person properties"
     // events are spent. With no event waiting, they go as one $set.

@@ -3,8 +3,9 @@
 // Usage: npx tsx scripts/test-analytics.ts
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { duelShareUrl, taggedUrl, wordShareText, wordShareUrl } from '../src/lib/share';
 import {
-  analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, NICK_COLOURS, NICK_THINGS, scrubEvent, scrubPath, scrubUrl,
+  analyticsTarget, browserSaysNo, campaignFrom, launchedFrom, nicknameFor, NICK_COLOURS, NICK_THINGS, scrubEvent, scrubPath, scrubUrl,
   SCREEN_PATH, TEST_TOKEN, usageCountsOn,
 } from '../src/lib/analytics-core';
 
@@ -104,6 +105,18 @@ check('sw.js: cacheFor never caches /relay/', ['/relay/e/', '/relay/i/v0/e/?comp
 check('sw.js: /relay is recognised (so warm and fetch skip it), /relayed is not', isRelay(new URL('https://x.app/relay/e/')) && isRelay(new URL('https://x.app/relay')) && !isRelay(new URL('https://x.app/relayed')));
 check('sw.js: warm() and the fetch handler both skip /relay', /isRelay\(u\)\) return;/.test(swSource) && /url\.origin !== self\.location\.origin \|\| isRelay\(url\)\) return;/.test(swSource));
 check('sw.js: other addresses still cache as before', cacheFor(new URL('https://x.app/api/page/3?v=1')) === 'panna-book-v1' && cacheFor(new URL('https://x.app/_next/static/a.js')) === 'panna-static-v1');
+
+// Campaign tags: a shared link's utm_* tags are kept for its visit (the URL scrub drops the query itself).
+const eqJ = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+check('campaign: a shared word link\'s tags', eqJ(campaignFrom('?utm_source=share&utm_medium=reader&utm_campaign=word'), { utm_source: 'share', utm_medium: 'reader', utm_campaign: 'word' }));
+check('campaign: no tags, nothing', eqJ(campaignFrom(''), {}) && eqJ(campaignFrom('?share_text=hello'), {}));
+check('campaign: lower-cased; junk and long values left out', eqJ(campaignFrom('?utm_source=Share&utm_medium=a%20b&utm_campaign=' + 'x'.repeat(41)), { utm_source: 'share' }));
+
+// Share links (src/lib/share.ts)
+check('share: a word link is the word page, tagged', wordShareUrl('https://panna.app', 'ice cream') === 'https://panna.app/word/ice%20cream?utm_source=share&utm_medium=reader&utm_campaign=word', wordShareUrl('https://panna.app', 'ice cream'));
+check('share: the Duel link is /play, tagged', duelShareUrl('https://panna.app') === 'https://panna.app/play?utm_source=share&utm_medium=reader&utm_campaign=duel');
+check('share: a tagged link reads back as its campaign', eqJ(campaignFrom(new URL(taggedUrl('https://x.app', '/play', 'duel')).search), { utm_source: 'share', utm_medium: 'reader', utm_campaign: 'duel' }));
+check('share: the text is the word and its Hindi', wordShareText({ headword: 'camel', meaning_hi: 'ऊँट' }) === 'camel — ऊँट');
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
 process.exit(failures ? 1 : 0);

@@ -7,12 +7,16 @@ import { markDuelSeen } from '../../duel/platform/web/entry';
 import { registerServiceWorker } from '../../lib/offline';
 import { pageview, startAnalytics, track } from '../../lib/analytics';
 import { landDuelEntry } from '../../lib/duel-entry';
+import { duelShareUrl, shareLink, siteOrigin } from '../../lib/share';
 
 // The game runs only in the browser: it needs the screen size, touch and audio from the first frame.
 const DuelApp = dynamic(() => import('../../duel/ui/DuelApp'), { ssr: false });
 
 export default function PlayClient() {
-  const platform = useMemo(() => ({ ...webPlatform(), track }), []);
+  const platform = useMemo(() => ({
+    ...webPlatform(), track,
+    shareResult: (text: string) => shareLink({ title: 'Panna Duel', text, url: duelShareUrl(siteOrigin()) }, 'duel'),
+  }), []);
   // Usage counts: the Duel counts as one screen, and its finished games as events (src/lib/analytics.ts).
   useEffect(() => { startAnalytics(); pageview('play'); }, []);
   // Before launch, opening /play once is what shows Panna's way in (the Play tab, the Today card) on this device.
