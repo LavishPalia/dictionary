@@ -177,18 +177,20 @@ async function main() {
      * Serves a stand-in schedule (p0000 on 30 and 31 Oct) or fails the schedule request, through CDP's Fetch domain,
      * so dated puzzles are tested without publishing anything. route(null) goes back to the real files.
      */
+    // A paused request can be gone by the time we answer it (the page navigated away, or route(null) turned Fetch off): not a test failure.
+    const quiet = (promise) => promise.catch((e) => { if (!/Invalid InterceptionId|Fetch domain is not enabled/.test(String(e?.message))) throw e; });
     let routing = null;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused' || !routing) return;
       const { requestId, request } = m.params;
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
-      const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
+      const ok = (body) => quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) }));
       if (request.url.includes('/duel/schedule.json')) {
-        if (routing === 'fail') void send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' });
+        if (routing === 'fail') void quiet(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
         else void ok(FIXTURE_SCHEDULE);
       } else if (request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
-      else void send('Fetch.continueRequest', { requestId });
+      else void quiet(send('Fetch.continueRequest', { requestId }));
     });
     const route = async (mode) => {
       // Turning routing off disables Fetch first, so no request is paused while nothing answers it.
