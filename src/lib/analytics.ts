@@ -351,6 +351,7 @@ export function setUsageCounts(on: boolean): void {
   } catch {}
   if (!on) {
     queue = [];
+    try { localStorage.removeItem(BOOT_KEY); } catch {} // a beacon's device ID, never handed to PostHog: not kept
     // Switching counting off also unticks "Share my name": the name is taken back at once, in one last update sent
     // before PostHog stops, and it isn't sent again if counting is switched back on.
     const plate = readBookplate(readSettings());
