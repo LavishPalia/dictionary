@@ -25,3 +25,5 @@ export const DiceIcon = () => <Svg><rect x="4" y="4" width="16" height="16" rx="
 // Four letter tiles, two by two: the Duel.
 export const PlayIcon = () => <Svg><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.5" /><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.5" /><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5" /><rect x="13" y="13" width="7.5" height="7.5" rx="1.5" /></Svg>;
 export const MicIcon = () => <Svg><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5M9 20.5h6" /></Svg>;
+// An arrow leaving a tray: Share.
+export const ShareIcon = () => <Svg><path d="M12 14.5V3.5M8 7.5l4-4 4 4" /><path d="M7 10.5H5.5v9h13v-9H17" /></Svg>;
