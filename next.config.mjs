@@ -1,3 +1,5 @@
+import { oldHostRedirects } from './src/lib/host-redirects.mjs';
+
 // Everything is self-hosted and the app makes no third-party requests, so the policy can be strict.
 // 'unsafe-inline' stays for scripts and styles until nonces are added (Next's inline bootstrap scripts need it).
 const csp = [
@@ -46,7 +48,11 @@ const nextConfig = {
   // redirect below puts it back for every other address, so /learn/ still goes to /learn as before.
   skipTrailingSlashRedirect: true,
   async redirects() {
-    return [{ source: '/:path((?!relay(?:/|$)).+)/', destination: '/:path', permanent: true }];
+    return [
+      // Old Vercel addresses go to the site's own domain, only once NEXT_PUBLIC_SITE_URL is set (src/lib/host-redirects.mjs).
+      ...oldHostRedirects(process.env.NEXT_PUBLIC_SITE_URL),
+      { source: '/:path((?!relay(?:/|$)).+)/', destination: '/:path', permanent: true },
+    ];
   },
   async headers() {
     return [
