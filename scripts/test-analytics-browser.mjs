@@ -210,6 +210,19 @@ async function main() {
     check('unsaving sends word_unsaved', await waitFor(() => named('word_unsaved', mark).length === 1));
     await settle();
 
+    // ── 3a. A shared link: its visit's events carry the utm tags; Share counts word_shared, the method only ──
+    mark = events().length;
+    await open('/word/camel?utm_source=share&utm_medium=reader&utm_campaign=word', DESKTOP);
+    const tagged = (e) => e.properties?.utm_source === 'share' && e.properties?.utm_medium === 'reader' && e.properties?.utm_campaign === 'word';
+    check('a shared link\'s visit: its word page view carries the utm tags', await waitFor(() => named('$pageview', mark).some((e) => e.properties?.screen === 'word' && tagged(e))),
+      named('$pageview', mark).map((e) => e.properties));
+    await evaluate(`(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } }); return true; })()`);
+    await evaluate(`document.querySelector('#share-word-btn').click(); true`);
+    const shared = await waitFor(() => named('word_shared', mark).length === 1) ? named('word_shared', mark)[0].properties : null;
+    check('Share sends word_shared with method: copy and from: word', shared?.method === 'copy' && shared?.from === 'word', shared);
+    check('…and nothing else of ours in it', shared && Object.keys(shared).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id', 'method', 'from', 'utm_source', 'utm_medium', 'utm_campaign'].includes(k)), shared);
+    await settle();
+
     // ── 3b. Leaving a screen sends $pageleave (scrubbed); Today's buttons and tour starts are counted ──
     mark = events().length;
     await setStorage({ panna_tours: JSON.stringify({ tipsOff: true }) }); // the welcome card shows on Today
@@ -278,7 +291,7 @@ async function main() {
     check('no payload holds a headword, the search text, Hindi typed, a page address or the share text', leaks.length === 0 && pagePaths.length === 0, { leaks, pagePaths });
     check('no payload carries a page title', !/"\$?title"\s*:/.test(everything));
     check('every payload decoded', requests.every((r) => !r.body.startsWith('UNDECODABLE')), requests.filter((r) => r.body.startsWith('UNDECODABLE')).map((r) => r.body));
-    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
+    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', 'word_shared', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
 
     // ── 6. The Usage counts switch ──
     for (const [sizeName, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
