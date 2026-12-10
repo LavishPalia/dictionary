@@ -1,4 +1,4 @@
-import { oldHostRedirects } from './src/lib/host-redirects.mjs';
+import { oldHostRedirects, oldHostRewrites } from './src/lib/host-redirects.mjs';
 
 // Everything is self-hosted and the app makes no third-party requests, so the policy can be strict.
 // 'unsafe-inline' stays for scripts and styles until nonces are added (Next's inline bootstrap scripts need it).
@@ -41,11 +41,16 @@ const nextConfig = {
   // Usage counts reach PostHog's EU servers through this site's own /relay path, so the CSP keeps connect-src 'self'.
   // Order matters: the static and array paths go to the assets host. (PostHog's Next.js reverse-proxy guide.)
   async rewrites() {
-    return [
-      { source: '/relay/static/:path*', destination: 'https://eu-assets.i.posthog.com/static/:path*' },
-      { source: '/relay/array/:path*', destination: 'https://eu-assets.i.posthog.com/array/:path*' },
-      { source: '/relay/:path*', destination: 'https://eu.i.posthog.com/:path*' },
-    ];
+    return {
+      // On the old addresses, once the site has moved, /sw.js is a worker that removes itself (src/lib/host-redirects.mjs).
+      beforeFiles: oldHostRewrites(process.env.NEXT_PUBLIC_SITE_URL),
+      afterFiles: [
+        { source: '/relay/static/:path*', destination: 'https://eu-assets.i.posthog.com/static/:path*' },
+        { source: '/relay/array/:path*', destination: 'https://eu-assets.i.posthog.com/array/:path*' },
+        { source: '/relay/:path*', destination: 'https://eu.i.posthog.com/:path*' },
+      ],
+      fallback: [],
+    };
   },
   // PostHog's API paths end in a slash (/e/, /i/v0/e/); Next's redirect to the unslashed path would break them. The
   // redirect below puts it back for every other address, so /learn/ still goes to /learn as before.

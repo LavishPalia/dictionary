@@ -5,7 +5,7 @@ import { createRequire } from 'module';
 import { FALLBACK_SITE_URL, SITE_URL, siteUrlFrom, wordPath } from '../src/lib/site-url';
 import { listHeadwords } from '../src/lib/book-data';
 import { STATIC_SITEMAP_ID, sitemapIds, sitemapUrls } from '../src/lib/sitemap-groups';
-import { oldHostRedirects } from '../src/lib/host-redirects.mjs';
+import { oldHostRedirects, oldHostRewrites } from '../src/lib/host-redirects.mjs';
 
 // The path matcher Next uses for redirect sources (it ships without types).
 const { pathToRegexp } = createRequire(import.meta.url)('next/dist/compiled/path-to-regexp') as { pathToRegexp: (source: string) => RegExp };
@@ -70,10 +70,17 @@ async function redirects() {
   check(previews.every((h) => list.every((r) => !hostRe(r).test(h))), 'no other host (previews, the site itself) is redirected');
 
   const src = pathToRegexp(list[0].source);
-  const keeps = ['/', '/word/run', '/page/12', '/learn', '/sitemap.xml', '/relayer'];
-  const skips = ['/relay', '/relay/e/', '/relay/static/array.js', '/.well-known', '/.well-known/assetlinks.json'];
+  const keeps = ['/', '/word/run', '/page/12', '/learn', '/sitemap.xml', '/relayer', '/sw.json', '/sw-retire.js'];
+  const skips = ['/relay', '/relay/e/', '/relay/static/array.js', '/.well-known', '/.well-known/assetlinks.json', '/sw.js'];
   check(keeps.every((p) => src.test(p)), `the redirect covers ${keeps.join(' ')}`);
-  check(skips.every((p) => !src.test(p)), 'the analytics proxy and /.well-known stay put');
+  check(skips.every((p) => !src.test(p)), 'the analytics proxy, /.well-known and /sw.js stay put');
+
+  // An installed worker on an old host is replaced by one that removes itself (public/sw-retire.js).
+  const rewrites = oldHostRewrites(' https://panna.in/ ');
+  check(oldHostRewrites(undefined).length === 0, 'no /sw.js rewrite without NEXT_PUBLIC_SITE_URL');
+  check(rewrites.length === 2 && rewrites.every((r, i) => r.source === '/sw.js' && r.destination === '/sw-retire.js'
+    && r.has[0].value === list[i].has[0].value), 'on each old host, /sw.js is the retiring worker');
+  check(oldHostRewrites('https://panna-v0.vercel.app').length === 1, 'but not on an old host that is the site URL');
 
   check(oldHostRedirects('https://panna-v0.vercel.app').map((r) => r.has[0].value).join() === 'panna-ashen\\.vercel\\.app',
     'an old host that is the site URL is not redirected to itself');
@@ -84,8 +91,15 @@ async function redirects() {
     delete process.env.NEXT_PUBLIC_SITE_URL;
     const config = (await import('../next.config.mjs')).default;
     const without = await config.redirects!();
+    type Rewrites = { beforeFiles: { source: string }[]; afterFiles: { source: string }[] };
+    const rewritesWithout = (await config.rewrites!()) as Rewrites;
     process.env.NEXT_PUBLIC_SITE_URL = 'https://panna.in';
     const withIt = await config.redirects!();
+    const rewritesWith = (await config.rewrites!()) as Rewrites;
+    check(rewritesWithout.beforeFiles.length === 0 && rewritesWith.beforeFiles.length === 2
+      && rewritesWith.beforeFiles.every((r) => r.source === '/sw.js'), 'next.config: the /sw.js rewrites come before the files, only with the setting');
+    check(rewritesWith.afterFiles.length === 3 && rewritesWith.afterFiles.every((r) => r.source.startsWith('/relay/')),
+      'next.config: the analytics proxy rewrites are unchanged');
     check(without.length === 1 && without[0].destination === '/:path', 'next.config: only the trailing-slash redirect without the setting');
     check(withIt.length === 3 && withIt[2].destination === '/:path' && withIt[0].destination === 'https://panna.in/:path',
       'next.config: the host redirects, then the trailing-slash one, with it');
