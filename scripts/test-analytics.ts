@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {
   analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, NICK_COLOURS, NICK_THINGS, scrubEvent, scrubPath, scrubUrl,
-  SCREEN_PATH, TEST_TOKEN, usageCountsOn,
+  SCREEN_PATH, TEST_TOKEN, usageCountsOn, campaignFrom, UTM_KEYS,
 } from '../src/lib/analytics-core';
 
 let checks = 0, failures = 0;
@@ -65,12 +65,43 @@ check('/word/a%20cappella → /word/[word]', scrubPath('/word/a%20cappella') ===
 check('/page/412 → /page/[n]', scrubPath('/page/412') === '/page/[n]');
 check('/learn, / and /play unchanged', scrubPath('/learn') === '/learn' && scrubPath('/') === '/' && scrubPath('/play') === '/play');
 check('a Duel date and puzzle become patterns', scrubPath('/play/2026-11-05') === '/play/[date]' && scrubPath('/duel/p/p0067.v1.json') === '/duel/p/[puzzle].json', [scrubPath('/play/2026-11-05'), scrubPath('/duel/p/p0067.v1.json')]);
-check('a full URL keeps its origin, loses its query and hash', scrubUrl('https://panna-ashen.vercel.app/word/camel?x=1#top') === 'https://panna-ashen.vercel.app/word/[word]');
+check('a full URL keeps its origin, loses its (untagged) query and hash', scrubUrl('https://panna-ashen.vercel.app/word/camel?x=1#top') === 'https://panna-ashen.vercel.app/word/[word]');
 check('a share launch loses the shared text', scrubUrl('https://panna-ashen.vercel.app/?share_text=my%20secret%20camel') === 'https://panna-ashen.vercel.app/');
 check('a bare path with a query is scrubbed', scrubUrl('/page/9?v=abc') === '/page/[n]');
 check('an outside referrer keeps only its address, not its search', scrubUrl('https://www.google.com/search?q=camel+meaning+in+hindi') === 'https://www.google.com/search');
 check('junk becomes empty, empty stays empty', scrubUrl('not a url') === '' && scrubUrl('') === '');
 check('PostHog keeps $direct (no referrer) as it is', scrubUrl('$direct') === '$direct');
+
+// ── Campaign tags ──
+check('the five utm tags are kept, in order, whatever order they came in',
+  scrubUrl('https://x.app/?utm_term=t&utm_content=c&utm_campaign=diwali&utm_medium=social&utm_source=insta') === 'https://x.app/?utm_source=insta&utm_medium=social&utm_campaign=diwali&utm_content=c&utm_term=t',
+  scrubUrl('https://x.app/?utm_term=t&utm_content=c&utm_campaign=diwali&utm_medium=social&utm_source=insta'));
+check('a share launch keeps its utm tags and loses the shared text, title and link',
+  scrubUrl('https://x.app/?share_text=my%20secret%20camel&share_title=camel&share_url=https%3A%2F%2Fa.b%2Fcamel&utm_source=whatsapp&utm_campaign=launch') === 'https://x.app/?utm_source=whatsapp&utm_campaign=launch',
+  scrubUrl('https://x.app/?share_text=my%20secret%20camel&share_title=camel&share_url=https%3A%2F%2Fa.b%2Fcamel&utm_source=whatsapp&utm_campaign=launch'));
+check('other keys go, utm or not (gclid, fbclid, utm_id, q, voice)',
+  scrubUrl('https://x.app/word/camel?gclid=abc&fbclid=def&utm_id=9&q=camel&voice=1&utm_medium=cpc#x') === 'https://x.app/word/[word]?utm_medium=cpc');
+check('a tag value is cut to 64 characters', scrubUrl(`https://x.app/?utm_campaign=${'a'.repeat(100)}`) === `https://x.app/?utm_campaign=${'a'.repeat(64)}`);
+check('an empty tag is dropped, and a query of nothing kept leaves no "?"', scrubUrl('https://x.app/page/4?utm_source=&v=2') === 'https://x.app/page/[n]');
+check('a bare path keeps its tags too', scrubUrl('/page/9?share_text=camel&utm_source=yt#top') === '/page/[n]?utm_source=yt');
+check('a tag value with spaces or Hindi stays encoded and whole', scrubUrl('https://x.app/?utm_campaign=दिवाली%20sale') === `https://x.app/?utm_campaign=${encodeURIComponent('दिवाली').replace(/%20/g, '+')}+sale`,
+  scrubUrl('https://x.app/?utm_campaign=दिवाली%20sale'));
+check('campaignFrom reads the tags (trimmed, cut, in order) and nothing else',
+  JSON.stringify(campaignFrom('?share_text=camel&utm_medium=%20social%20&utm_source=insta&utm_campaign=')) === JSON.stringify({ utm_source: 'insta', utm_medium: 'social' }));
+check('campaignFrom of no query is empty', JSON.stringify(campaignFrom('')) === '{}' && UTM_KEYS.length === 5);
+const tagged = scrubEvent({
+  properties: {
+    $current_url: 'https://x.app/?share_text=camel&utm_source=insta', utm_source: 'insta', utm_campaign: 'diwali',
+    $session_entry_url: 'https://x.app/?share_text=camel&utm_source=insta', $session_entry_utm_source: 'insta',
+    ph_keyword: 'camel meaning in hindi', $search_engine: 'google',
+  },
+  $set_once: { $initial_utm_source: 'insta', $initial_current_url: 'https://x.app/word/camel?utm_source=insta', $initial_ph_keyword: 'camel' },
+});
+check('the scrub keeps PostHog\'s utm_*, $initial_utm_* and $session_entry_utm_* properties',
+  tagged?.properties?.utm_source === 'insta' && tagged?.properties?.utm_campaign === 'diwali' && tagged?.properties?.$session_entry_utm_source === 'insta' && tagged?.$set_once?.$initial_utm_source === 'insta', tagged);
+check('…and the tags inside its addresses, without the share text',
+  tagged?.properties?.$current_url === 'https://x.app/?utm_source=insta' && tagged?.$set_once?.$initial_current_url === 'https://x.app/word/[word]?utm_source=insta', tagged);
+check('the search-engine keyword PostHog reads from a referrer is dropped in every form', !/camel/.test(JSON.stringify(tagged)) && tagged?.properties?.$search_engine === 'google', tagged);
 
 const event = scrubEvent({
   event: '$pageview',

@@ -80,7 +80,32 @@ export function nicknameFor(id: string): string {
 
 // ── The URL scrub ──
 // Every address that leaves the device is a pattern: /word/serendipity → /word/[word], /page/412 → /page/[n], a Duel
-// date → [date], and no query string or hash (a share launch carries the shared text in its query).
+// date → [date], no hash, and of the query only the five campaign tags (a share launch carries the shared text in its
+// query: every other key is dropped, and that text with it).
+
+/** The campaign tags kept, in this order: they say which link brought the reader, never what they looked up. */
+export const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
+export type Campaign = Partial<Record<(typeof UTM_KEYS)[number], string>>;
+/** The longest tag value kept. */
+export const UTM_MAX = 64;
+
+/** The campaign tags in a query string ('?a=1&utm_source=x') or URLSearchParams, in UTM_KEYS order, each cut to
+ * UTM_MAX characters. Empty ones are left out. */
+export function campaignFrom(search: string | URLSearchParams): Campaign {
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const out: Campaign = {};
+  for (const key of UTM_KEYS) {
+    const value = params.get(key)?.trim();
+    if (value) out[key] = value.slice(0, UTM_MAX);
+  }
+  return out;
+}
+
+/** The kept tags as a query string: '' or '?utm_source=…'. */
+function campaignQuery(search: string | URLSearchParams): string {
+  const kept = new URLSearchParams(campaignFrom(search) as Record<string, string>).toString();
+  return kept ? `?${kept}` : '';
+}
 
 /** One path, as a pattern. */
 export function scrubPath(path: string): string {
@@ -89,13 +114,18 @@ export function scrubPath(path: string): string {
   return path.replace(/\d{4}-\d{2}-\d{2}/g, '[date]').replace(/\/p\d{4,}(\.v\d+)?/g, '/[puzzle]');
 }
 
-/** A full URL or a bare path, as a pattern: origin kept, path scrubbed, query and hash dropped. Junk becomes ''. */
+/** A full URL or a bare path, as a pattern: origin kept, path scrubbed, hash dropped, and of the query only the
+ * campaign tags. Junk becomes ''. */
 export function scrubUrl(value: string): string {
   if (!value || value === '$direct') return value; // PostHog's marker for no referrer
-  if (value.startsWith('/')) return scrubPath(value.split(/[?#]/)[0]);
+  if (value.startsWith('/')) {
+    const noHash = value.split('#')[0];
+    const q = noHash.indexOf('?');
+    return q < 0 ? scrubPath(noHash) : scrubPath(noHash.slice(0, q)) + campaignQuery(noHash.slice(q + 1));
+  }
   try {
     const u = new URL(value);
-    return `${u.origin}${scrubPath(u.pathname)}`;
+    return `${u.origin}${scrubPath(u.pathname)}${campaignQuery(u.searchParams)}`;
   } catch {
     return '';
   }
@@ -104,13 +134,15 @@ export function scrubUrl(value: string): string {
 /** Property names that hold an address: PostHog's own ($current_url, $pathname, $referrer, $initial_referrer,
  * $session_entry_url, $prev_pageview_pathname…) and any of ours. $referring_domain is a bare host and is kept. */
 const ADDRESS_KEY = /(url|pathname|referrer|href)$/i;
-/** Properties dropped outright: the page title can name the word on screen. */
+/** Properties dropped outright: the page title can name the word on screen, and PostHog's search keyword (ph_keyword,
+ * $initial_ph_keyword, $session_entry_ph_keyword: read from a search engine's referrer) is what the reader typed there. */
 const DROPPED = new Set(['title', '$title']);
+const DROPPED_SUFFIX = /ph_keyword$/;
 
 function scrubProps(props: Record<string, unknown> | undefined): void {
   if (!props) return;
   for (const key of Object.keys(props)) {
-    if (DROPPED.has(key)) { delete props[key]; continue; }
+    if (DROPPED.has(key) || DROPPED_SUFFIX.test(key)) { delete props[key]; continue; }
     const value = props[key];
     if (typeof value === 'string' && ADDRESS_KEY.test(key)) props[key] = scrubUrl(value);
   }
