@@ -270,3 +270,29 @@ export function deviceHints(nav: { connection?: { effectiveType?: unknown }; dev
   if (typeof nav?.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)) out.device_memory = nav.deviceMemory;
   return out;
 }
+
+/** posthog-js's list of bot user agents (DEFAULT_BLOCKED_UA_STRS in @posthog/core, checked against it by
+ * scripts/test-analytics.ts). PostHog drops their events before sending; the beacon, sent without PostHog, must too. */
+export const BOT_UA = [
+  'amazonbot', 'amazonproductbot', 'app.hypefactors.com', 'applebot', 'archive.org_bot', 'awariobot', 'backlinksextendedbot',
+  'baiduspider', 'bingbot', 'bingpreview', 'chrome-lighthouse', 'dataforseobot', 'deepscan', 'duckduckbot', 'facebookexternal',
+  'facebookcatalog', 'http://yandex.com/bots', 'hubspot', 'ia_archiver', 'leikibot', 'linkedinbot', 'meta-externalagent',
+  'mj12bot', 'msnbot', 'nessus', 'petalbot', 'pinterestbot', 'prerender', 'rogerbot', 'screaming frog', 'sebot-wa', 'sitebulb',
+  'slackbot', 'slurp', 'trendictionbot', 'turnitin', 'twitterbot', 'vercel-screenshot', 'vercelbot', 'yahoo! slurp', 'yandexbot',
+  'zoombot', 'bot.htm', 'bot.php', '(bot;', 'bot/', 'crawler', 'ahrefsbot', 'ahrefssiteaudit', 'semrushbot', 'siteauditbot',
+  'splitsignalbot', 'gptbot', 'oai-searchbot', 'chatgpt-user', 'perplexitybot', 'better uptime bot', 'sentryuptimebot',
+  'uptimerobot', 'headlesschrome', 'lightpanda', 'cypress', 'google-hoteladsverifier', 'adsbot-google', 'apis-google',
+  'duplexweb-google', 'feedfetcher-google', 'google favicon', 'google web preview', 'google-read-aloud', 'googlebot',
+  'googleother', 'google-cloudvertexbot', 'googleweblight', 'mediapartners-google', 'storebot-google', 'google-inspectiontool',
+  'bytespider',
+];
+
+/** A crawler, a page-preview fetcher or an automated browser, as posthog-js decides it (isLikelyBot): its user agent or
+ * client-hint brands name one, or the browser is driven by automation (navigator.webdriver). */
+export function likelyBot(nav: { userAgent?: string; webdriver?: boolean; userAgentData?: { brands?: Array<{ brand?: string }> } } | undefined): boolean {
+  if (!nav) return false;
+  const named = (s: string | undefined) => Boolean(s) && BOT_UA.some((b) => (s as string).toLowerCase().includes(b));
+  if (named(nav.userAgent)) return true;
+  try { if (nav.userAgentData?.brands?.some((b) => named(b?.brand))) return true; } catch {}
+  return Boolean(nav.webdriver);
+}

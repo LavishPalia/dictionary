@@ -6,8 +6,9 @@ import vm from 'node:vm';
 import {
   analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, NICK_COLOURS, NICK_THINGS, scrubEvent, scrubPath, scrubUrl,
   SCREEN_PATH, TEST_TOKEN, usageCountsOn, campaignFrom, UTM_KEYS, uuidv7, beaconIdentity, bootstrapFor, beaconPicks, beaconBody,
-  deviceHints, SESSION_IDLE_MS,
+  deviceHints, SESSION_IDLE_MS, BOT_UA, likelyBot,
 } from '../src/lib/analytics-core';
+import { DEFAULT_BLOCKED_UA_STRS } from '@posthog/core/utils';
 
 let checks = 0, failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -163,6 +164,18 @@ const body = beaconBody(wire);
 check('the beacon body is posthog-js\'s own form: data=<base64 JSON>, UTF-8 kept', body.startsWith('data=') && Buffer.from(decodeURIComponent(body.slice(5)), 'base64').toString('utf8') === JSON.stringify(wire));
 check('device hints: the connection type and memory where given, nothing odd', eq(deviceHints({ connection: { effectiveType: '3g' }, deviceMemory: 4 }), { connection: '3g', device_memory: 4 })
   && eq(deviceHints({ connection: { effectiveType: 'wifi<script>' }, deviceMemory: 'lots' }), {}) && eq(deviceHints(undefined), {}));
+
+// The beacon skips bots as posthog-js does: the same list (this fails when a posthog-js update changes it).
+check('BOT_UA is posthog-js\'s own bot list', eq([...BOT_UA].sort(), [...DEFAULT_BLOCKED_UA_STRS].sort()), DEFAULT_BLOCKED_UA_STRS.filter((s: string) => !BOT_UA.includes(s)));
+check('bots: Googlebot, a headless Chrome, Lighthouse and an automated browser are bots',
+  likelyBot({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' })
+  && likelyBot({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0 Safari/537.36' })
+  && likelyBot({ userAgent: 'Mozilla/5.0 Chrome/120 Safari/537.36', userAgentData: { brands: [{ brand: 'HeadlessChrome' }] } })
+  && likelyBot({ userAgent: 'Mozilla/5.0 Chrome/120 Safari/537.36', webdriver: true }));
+check('bots: a phone (a Cubot too) and a desktop browser are not',
+  !likelyBot({ userAgent: 'Mozilla/5.0 (Linux; Android 13; CUBOT KingKong 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36', webdriver: false })
+  && !likelyBot({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Edg/120.0' })
+  && !likelyBot(undefined));
 
 // ── The service worker never keeps /relay ──
 // public/sw.js run in a sandbox with just enough of a worker's globals to reach cacheFor.

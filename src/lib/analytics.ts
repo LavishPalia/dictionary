@@ -9,7 +9,7 @@
 
 import {
   analyticsTarget, beaconBody, beaconIdentity, beaconPicks, bootstrapFor, browserSaysNo, campaignFrom, deviceHints,
-  launchedFrom, nicknameFor, scrubEvent, scrubUrl, SCREEN_PATH, usageCountsOn, uuidv7,
+  launchedFrom, likelyBot, nicknameFor, scrubEvent, scrubUrl, SCREEN_PATH, usageCountsOn, uuidv7,
   type AnalyticsEnv, type BootState, type Campaign, type Screen, type WireEvent,
 } from './analytics-core';
 import { readLaunch } from './launch';
@@ -244,6 +244,8 @@ function newId(): string {
 function sendBeacon() {
   const t = getTarget();
   if (!t || posthog || !allowed() || typeof navigator.sendBeacon !== 'function') return;
+  // PostHog drops a bot's events before sending them (only the local browser tests, headless, turn that off): so does this.
+  if (t.env !== 'test' && likelyBot(navigator as Navigator & { userAgentData?: { brands?: Array<{ brand?: string }> } })) return;
   const picks = beaconPicks(queue);
   if (!picks.length) return;
   const now = Date.now();
