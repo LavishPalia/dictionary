@@ -22,6 +22,10 @@
 .end-score span { font: italic 16px var(--font-fell); color: var(--pg-muted); }
 .end-score b.lead { text-shadow: 0 0 10px rgba(201, 162, 74, .75); }
 .end-score b.q { color: var(--blue); }
+/* Share your score: a quiet outlined pill under the score, a full touch target. */
+.end-share { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 8px; padding: 0 16px;
+  border: 1px solid var(--pg-line); border-radius: 22px; color: var(--binding); font-size: 16px; }
+.arriving .end-share { animation: end-rise .5s var(--out) .35s both; }
 .end-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 12px; }
 .end-stats .stat { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; min-height: 86px; }
 .stat b { font: 700 24px var(--letters); color: var(--binding); }
@@ -65,5 +69,5 @@
   .arriving.win .end-seal::after, .arriving.tie .end-seal::after { content: none; }
   .arriving.win .end-hero, .arriving.tie .end-hero { animation: none; }
   .arriving.loss .seal-art { animation: duel-fade-in .12s ease-out both; }
-  .arriving .end-seal, .arriving .end-stats, .arriving .end-rewards, .arriving .end-score, .arriving .reward, .wl-star.on { animation: duel-fade-in .12s ease-out both; }
+  .arriving .end-seal, .arriving .end-stats, .arriving .end-rewards, .arriving .end-score, .arriving .end-share, .arriving .reward, .wl-star.on { animation: duel-fade-in .12s ease-out both; }
 }
