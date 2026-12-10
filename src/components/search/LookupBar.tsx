@@ -474,8 +474,10 @@ export const LookupBar: React.FC<LookupBarProps> = ({
             if (!quietFocusRef.current) track('search_opened');
           }
         }}
-        // Focus moving to the bar's own ✕ or mic keeps the search open; anywhere else ends it.
-        onBlur={(e) => { if (!containerRef.current?.contains(e.relatedTarget as Node | null)) endSearch(); }}
+        // Focus moving to the bar's own ✕ or mic keeps the search open; anywhere else ends it. The window losing focus
+        // (another window or app) keeps it open, so the focus coming back on return isn't a new search_opened; hiding
+        // or closing the tab ends it.
+        onBlur={(e) => { if (document.hasFocus() && !containerRef.current?.contains(e.relatedTarget as Node | null)) endSearch(); }}
         onKeyDown={handleKeyDown}
         placeholder="Search English or हिंदी…"
       />
