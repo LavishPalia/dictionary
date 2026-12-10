@@ -65,6 +65,8 @@
     "reports": "tsx scripts/reports.ts",
     "test:highlight": "tsx scripts/test-highlight.ts",
     "test:pos": "tsx scripts/test-pos.ts",
+    "test:findable": "tsx scripts/test-findable.ts",
+    "test:findable-http": "node scripts/test-findable-http.mjs",
     "snap": "node scripts/snap-views.mjs",
     "data:lemmas": "tsx scripts/build-lemma-list.ts",
     "data:pilot": "tsx scripts/pilot-glosses.ts",
