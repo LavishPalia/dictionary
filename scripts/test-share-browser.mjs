@@ -86,4 +86,20 @@ await run('Share a word', async (t) => {
   await click('#share-word-btn');
   check('phone: a refused sheet falls back to copying the link', await waitFor(`window.__copied === location.origin + '${LINK}' && document.querySelector('#word-share-note').textContent === 'Link copied'`, 3000));
   await touch(false);
+
+  // ── A 360 px phone: Save and Share on one row, inside the card ──
+  await setSize({ width: 360, height: 740, mobile: true });
+  await open(`/word/camel`, READER);
+  await cardOpen();
+  const row = await evaluate(`(() => { const s = document.querySelector('#save-word-btn').getBoundingClientRect(), b = document.querySelector('#share-word-btn').getBoundingClientRect(),
+    r = document.querySelector('#share-word-btn').parentElement.getBoundingClientRect();
+    return { sameRow: s.top === b.top, inside: b.right <= r.right + 0.5 && r.right <= innerWidth, noScroll: document.documentElement.scrollWidth <= innerWidth, h: b.height }; })()`);
+  check('360 px: Save and Share share one row, inside the card, no sideways scroll', row.sameRow && row.inside && row.noScroll && row.h >= 44, row);
+
+  // ── The clipboard refused too (a denied permission, no old-style copy): the reader is told ──
+  await evaluate(`(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } } });
+    document.execCommand = () => false; return true; })()`);
+  await click('#share-word-btn');
+  check('a refused clipboard says the link couldn’t be copied', await waitFor(`document.querySelector('#word-share-note').textContent === 'Couldn’t share or copy the link'`, 3000),
+    await text('#word-share-note'));
 });
