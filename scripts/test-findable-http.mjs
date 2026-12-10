@@ -48,6 +48,8 @@ for (const path of ['/', '/learn', '/play']) {
   const page = await (await get(path)).text();
   check(/\/opengraph-image/.test(meta(page, 'property', 'og:image') ?? '') && /<link rel="canonical"/.test(page), `${path} has a canonical URL and the site's og:image`);
 }
+const noImage = await get('/word/nosuchwordzz/opengraph-image');
+check(noImage.status === 404, `a missing word's og:image answers 404 (${noImage.status})`);
 const site = await get('/opengraph-image');
 check(site.status === 200 && site.headers.get('content-type') === 'image/png', 'the site image is a PNG');
 

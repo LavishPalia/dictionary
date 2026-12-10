@@ -1,6 +1,6 @@
 // A word's link preview (1200×630): the headword, its pronunciation and its Hindi meaning on a page of the book.
 import { getWordEntry } from '@/lib/book-data';
-import { OG_ALT, OG_CONTENT_TYPE, OG_SIZE, siteImage, wordImage } from '@/og/card';
+import { OG_ALT, OG_CONTENT_TYPE, OG_SIZE, wordImage } from '@/og/card';
 
 export const runtime = 'nodejs'; // the dictionary is SQLite
 export const size = OG_SIZE;
@@ -20,5 +20,6 @@ function safeDecode(value: string): string {
 
 export default async function Image({ params }: { params: Promise<{ headword: string }> }) {
   const { entry } = getWordEntry(safeDecode((await params).headword));
-  return entry ? wordImage(entry) : siteImage();
+  // No such word: its page is a 404, so its picture is too (a crawler must not keep a card for a word that isn't there).
+  return entry ? wordImage(entry) : new Response('Not found', { status: 404 });
 }
