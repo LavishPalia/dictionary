@@ -1,0 +1,69 @@
+// "Findable" against a running production build: robots.txt, the sitemap index, a word page's canonical and preview
+// image, the image itself, and noindex on the book pages.
+// Usage: npm run build && npx next start, then node scripts/test-findable-http.mjs [base]   (PANNA_BASE also works)
+const BASE = process.argv[2] || process.env.PANNA_BASE || 'http://localhost:3000';
+
+let failures = 0;
+function check(ok, label) {
+  console.log(`${ok ? '✓' : '✗'} ${label}`);
+  if (!ok) failures++;
+}
+const get = (path) => fetch(`${BASE}${path}`, { redirect: 'manual' });
+const meta = (html, attr, name) => html.match(new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`))?.[1];
+
+const robots = await get('/robots.txt');
+const robotsText = await robots.text();
+check(robots.status === 200, `/robots.txt answers 200 (${robots.status})`);
+check(/Disallow: \/api\//.test(robotsText) && /Disallow: \/relay\//.test(robotsText), 'robots.txt keeps crawlers out of /api/ and /relay/');
+check(/Sitemap: https?:\/\/\S+\/sitemap\.xml/.test(robotsText), 'robots.txt points at the sitemap');
+
+const index = await get('/sitemap.xml');
+const indexXml = await index.text();
+const children = [...indexXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+check(index.status === 200 && /<sitemapindex/.test(indexXml), `/sitemap.xml is a sitemap index (${index.status})`);
+check(children.some((u) => u.endsWith('/sitemap/pages.xml')) && children.some((u) => u.endsWith('/sitemap/a.xml')),
+  `it lists the child sitemaps (${children.length})`);
+const child = await get('/sitemap/a.xml');
+const childXml = await child.text();
+check(child.status === 200 && /<urlset/.test(childXml) && /\/word\//.test(childXml), '/sitemap/a.xml lists word pages');
+
+const word = await get('/word/angler');
+const html = await word.text();
+const canonical = html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
+const ogImage = meta(html, 'property', 'og:image');
+check(word.status === 200, `/word/angler answers 200 (${word.status})`);
+check(!!canonical && canonical.endsWith('/word/angler'), `it has a canonical URL (${canonical})`);
+check(meta(html, 'property', 'og:url') === canonical, 'its og:url is the canonical URL');
+check(!!ogImage && /\/word\/angler\/opengraph-image/.test(ogImage), `it has its own og:image (${ogImage})`);
+check(meta(html, 'property', 'og:site_name') === 'Panna' && meta(html, 'property', 'og:locale') === 'en_IN', 'og:site_name Panna, og:locale en_IN');
+check(meta(html, 'name', 'twitter:card') === 'summary_large_image', 'twitter:card summary_large_image');
+check(!/<meta name="robots"/.test(html), 'a word page may be indexed');
+
+const image = await get(new URL(ogImage ?? '/word/angler/opengraph-image').pathname + (ogImage ? new URL(ogImage).search : ''));
+const bytes = new Uint8Array(await image.arrayBuffer());
+check(image.status === 200 && image.headers.get('content-type') === 'image/png', `the og:image is a PNG (${image.status} ${image.headers.get('content-type')})`);
+check(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes.length > 10_000, `and has a picture in it (${bytes.length} bytes)`);
+
+for (const path of ['/', '/learn', '/play']) {
+  const page = await (await get(path)).text();
+  check(/\/opengraph-image/.test(meta(page, 'property', 'og:image') ?? '') && /<link rel="canonical"/.test(page), `${path} has a canonical URL and the site's og:image`);
+}
+const noImage = await get('/word/nosuchwordzz/opengraph-image');
+check(noImage.status === 404, `a missing word's og:image answers 404 (${noImage.status})`);
+const site = await get('/opengraph-image');
+check(site.status === 200 && site.headers.get('content-type') === 'image/png', 'the site image is a PNG');
+
+// A page without its own canonical (here a missing word's 404) must not inherit the front page's.
+const missing = await get('/word/nosuchwordzz');
+const missingHtml = await missing.text();
+check(missing.status === 404 && !/<link rel="canonical"/.test(missingHtml) && !meta(missingHtml, 'property', 'og:url'),
+  `a missing word answers 404 with no canonical or og:url (${missing.status})`);
+
+const book = await (await get('/page/1')).text();
+check(/<meta name="robots" content="noindex, follow"\/>/.test(book), '/page/1 is noindex, follow');
+
+if (failures) {
+  console.error(`\n✗ ${failures} check(s) failed.`);
+  process.exit(1);
+}
+console.log('\n✓ Findable on the built site: robots, sitemaps, canonical, previews and noindex.');

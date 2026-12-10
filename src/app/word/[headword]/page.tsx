@@ -2,6 +2,8 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { Metadata } from 'next';
 import { getMeta, getSpreadPages, getWordEntry } from '@/lib/book-data';
 import DictionaryApp from '@/components/DictionaryApp';
+import { pageMetadata } from '@/lib/seo';
+import { wordPath } from '@/lib/site-url';
 
 interface WordPageProps {
   params: Promise<{ headword: string }>;
@@ -22,10 +24,13 @@ export async function generateMetadata({ params }: WordPageProps): Promise<Metad
     };
   }
 
-  return {
+  // Canonical: the entry's own spelling, so /word/ran and /word/run (where /word/ran redirects) are one page.
+  return pageMetadata({
     title: `${data.entry.headword} (${data.entry.pronunciation_deva}) — पन्ना (Panna) Dictionary`,
     description: `${data.entry.headword}: ${data.entry.pos} ${data.entry.definition_en} Hindi: ${data.entry.meaning_hi}. Located on Page ${data.pageNumber}.`,
-  };
+    path: wordPath(data.entry.headword),
+    ownImage: true,
+  });
 }
 
 export default async function WordPage({ params }: WordPageProps) {
@@ -36,7 +41,7 @@ export default async function WordPage({ params }: WordPageProps) {
     notFound();
   }
   if (data.redirectedFrom) {
-    permanentRedirect(`/word/${encodeURIComponent(data.entry.headword)}`);
+    permanentRedirect(wordPath(data.entry.headword));
   }
 
   return (

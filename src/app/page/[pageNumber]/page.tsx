@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
 import { getMeta, getPage, getSpreadPages, spreadLeft } from '@/lib/book-data';
 import DictionaryApp from '@/components/DictionaryApp';
+import { pageMetadata } from '@/lib/seo';
 
 interface PageRouteProps {
   params: Promise<{ pageNumber: string }>;
@@ -21,9 +22,14 @@ export async function generateMetadata({ params }: PageRouteProps): Promise<Meta
   const guide = `${pages[0].guide_left} to ${pages[pages.length - 1].guide_right}`;
   const label = pages.length === 2 ? `Pages ${leftPageNum}–${leftPageNum + 1}` : `Page ${pages[0].page_number}`;
 
+  // The word pages are the ones to rank; crawlers may still follow a book page's links to them.
   return {
-    title: `${label} (${guide}) — पन्ना (Panna)`,
-    description: `Read vintage dictionary ${label.toLowerCase()} with English and Hindi meanings.`,
+    ...pageMetadata({
+      title: `${label} (${guide}) — पन्ना (Panna)`,
+      description: `Read vintage dictionary ${label.toLowerCase()} with English and Hindi meanings.`,
+      path: `/page/${pageNum}`,
+    }),
+    robots: { index: false, follow: true },
   };
 }
 
