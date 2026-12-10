@@ -140,3 +140,17 @@ export type LaunchedFrom = 'share' | 'voice' | 'shortcut' | 'normal';
 export function launchedFrom(kind: string | undefined): LaunchedFrom {
   return kind === 'share' ? 'share' : kind === 'voice' ? 'voice' : kind === 'open' ? 'shortcut' : 'normal';
 }
+
+// ── Campaign tags ──
+/** The utm_* tags a visit arrived with (a shared link carries utm_source=share…): sent with this visit's events, since
+ * the URL scrub drops every query. Only short plain tags pass, lower-cased; anything else is left out. */
+export const CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'] as const;
+export function campaignFrom(search: string): Partial<Record<(typeof CAMPAIGN_KEYS)[number], string>> {
+  const params = new URLSearchParams(search);
+  const out: Partial<Record<(typeof CAMPAIGN_KEYS)[number], string>> = {};
+  for (const key of CAMPAIGN_KEYS) {
+    const value = params.get(key)?.trim().toLowerCase();
+    if (value && /^[a-z0-9_.-]{1,40}$/.test(value)) out[key] = value;
+  }
+  return out;
+}
