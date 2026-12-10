@@ -17,6 +17,9 @@ const csp = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+// harfbuzzjs's files, listed for the link-preview image routes: it is imported at run time, so the tracer misses them.
+const HARFBUZZ_FILES = ['package.json', 'dist/index.mjs', 'dist/harfbuzz.js', 'dist/harfbuzz.wasm'].map((f) => `./node_modules/harfbuzzjs/${f}`);
+
 const securityHeaders = [
   { key: 'Content-Security-Policy', value: csp },
   { key: 'X-Frame-Options', value: 'DENY' },
@@ -67,10 +70,14 @@ const nextConfig = {
     ];
   },
   // better-sqlite3 is a native module: load it from node_modules at runtime instead of bundling it.
-  serverExternalPackages: ['better-sqlite3'],
+  // harfbuzzjs (shapes Hindi for the link-preview images) loads its .wasm beside it, so it stays in node_modules too.
+  serverExternalPackages: ['better-sqlite3', 'harfbuzzjs'],
   // Ship the generated database with every server route ('/**' — '/*' would miss the root page).
   outputFileTracingIncludes: {
     '/**': ['./data/dictionary.db'],
+    // The fonts the link-preview images are drawn with (src/og/card.tsx).
+    '/opengraph-image': ['./src/og/fonts/*.ttf', ...HARFBUZZ_FILES],
+    '/word/[headword]/opengraph-image': ['./src/og/fonts/*.ttf', ...HARFBUZZ_FILES],
     // What the Duel's server reads: the published puzzles to replay games on, and the word lists for names.
     '/api/duel/games': ['./data/duel/puzzles/**', './data/duel/published.json'],
     '/api/duel/players': ['./data/sources/blocklist.txt', './data/duel/names-blocked.txt'],

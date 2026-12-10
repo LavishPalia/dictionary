@@ -111,6 +111,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
     "better-sqlite3": "^13.0.3",
+    "harfbuzzjs": "^1.6.4",
     "next": "15.5.28",
     "posthog-js": "^1.447.3",
     "react": "^19.3.1",
