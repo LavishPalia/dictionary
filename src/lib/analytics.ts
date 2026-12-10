@@ -2,12 +2,15 @@
 // imports PostHog itself. Counting runs only on the production deploy (or a preview with NEXT_PUBLIC_ANALYTICS_PREVIEW=1,
 // or a local build under the browser tests' switch), only with a project token, never when the reader has switched
 // "Usage counts" off or the browser sends Do Not Track / Global Privacy Control. PostHog is loaded late, after the
-// first paint once the browser is idle; anything counted before that waits in a small in-memory queue.
+// first paint once the browser is idle; anything counted before that waits in a small in-memory queue. If the tab is
+// hidden or closed while PostHog hasn't loaded yet, the waiting page view and page_ready (or left_before_ready) go at
+// once in one beacon to the relay, as the device and session PostHog then carries on with.
 // What is sent: counts of actions and a scrubbed screen address, never which words (src/lib/analytics-core.ts).
 
 import {
-  analyticsTarget, browserSaysNo, launchedFrom, nicknameFor, scrubEvent, SCREEN_PATH, usageCountsOn,
-  type AnalyticsEnv, type Screen,
+  analyticsTarget, beaconBody, beaconIdentity, beaconPicks, bootstrapFor, browserSaysNo, campaignFrom, deviceHints,
+  launchedFrom, likelyBot, nicknameFor, scrubEvent, scrubUrl, SCREEN_PATH, usageCountsOn, uuidv7,
+  type AnalyticsEnv, type BootState, type Campaign, type Screen, type WireEvent,
 } from './analytics-core';
 import { readLaunch } from './launch';
 import { personName, readBookplate, unshareBookplate } from './bookplate';
@@ -19,9 +22,15 @@ export type { Screen } from './analytics-core';
 const SETTINGS_KEY = 'panna_settings';
 /** Set by the browser tests (scripts/test-analytics-browser.mjs) to count on a local build against their fake PostHog. */
 export const TEST_SWITCH_KEY = 'panna_analytics_test';
+/** Set by the same tests to keep PostHog from loading, as for a reader who leaves in the first seconds (test only). */
+export const TEST_HOLD_KEY = 'panna_analytics_test_hold';
 /** The same-origin path PostHog is reached through (next.config.mjs rewrites it to PostHog's EU servers). */
 export const RELAY_PATH = '/relay';
 const MAX_QUEUED = 100;
+/** A device ID and session a beacon made before PostHog had its own: handed to PostHog's init (its bootstrap). */
+export const BOOT_KEY = 'panna_ph_boot';
+/** Where PostHog keeps its state (persistence: 'localStorage'). The beacon only reads it, for the device and session. */
+const phKey = (token: string) => `ph_${token}_posthog`;
 
 type PostHog = typeof import('posthog-js/dist/module.slim').default;
 
@@ -34,6 +43,17 @@ let loading = false;
 let posthog: PostHog | null = null;
 let queue: Queued[] = [];
 let nickname = '';
+
+// ── Read when this module first runs, before the app's first effects ──
+// The app soon rewrites the address (a first visit's front page becomes /page/1; a launch's query is stripped), and
+// PostHog loads seconds later, so the launch query and its campaign tags are read here while they are still there.
+/** The launch address's query (src/lib/launch.ts reads how the app was opened from it). */
+const launchSearch = typeof window === 'undefined' ? '' : window.location.search;
+/** The utm tags this page was opened with: on every event of the session, and as the person's first ones. */
+const campaign: Campaign = campaignFrom(launchSearch);
+/** page_ready, and left_before_ready, are each counted at most once per page load. */
+let readyCounted = false;
+let leftCounted = false;
 
 function readSettings(): Record<string, unknown> {
   try {
@@ -98,6 +118,22 @@ function readingProfile(): Props {
   };
 }
 
+/** Sent with every event: which deploy, how the app is shown, how it was opened. */
+function superProps(env: AnalyticsEnv): Props {
+  return { env, display_mode: displayMode(), launched_from: launchedFrom(readLaunch(launchSearch)?.kind) };
+}
+
+/** The person's first campaign tags ($set_once: kept from the device's first tagged visit). */
+function initialCampaign(): Props {
+  return Object.fromEntries(Object.entries(campaign).map(([k, v]) => [`$initial_${k}`, v]));
+}
+
+/** The nickname, and the name the profile shows: "Riya · Indigo Owl 3f2" once "Share my name" is ticked. */
+function namedPerson(distinctId: string, person: Props): Props {
+  nickname = nicknameFor(distinctId);
+  return { ...person, name: personName(nickname, readBookplate(readSettings()), true), nickname };
+}
+
 function send(item: Queued) {
   if (!posthog) return;
   if (item.kind === 'event') posthog.capture(item.name, item.props, { timestamp: new Date(item.at) });
@@ -129,6 +165,8 @@ async function load() {
     // The slim build: capture and persistence only (no recording, surveys, toolbar or autocapture code).
     const { default: ph } = await import('posthog-js/dist/module.slim');
     if (!allowed()) { queue = []; return; } // switched off while it loaded: nothing is sent
+    // A beacon sent earlier made this device's ID (or this session) before PostHog had one: PostHog carries on with it.
+    const bootstrap = bootstrapFor(readJson(phKey(t.token)), readJson(BOOT_KEY) as BootState | null, Date.now());
     ph.init(t.token, {
       api_host: RELAY_PATH,
       ui_host: 'https://eu.posthog.com',
@@ -148,34 +186,37 @@ async function load() {
       disable_web_experiments: true,
       disable_external_dependency_loading: true,
       advanced_disable_flags: true,
+      // PostHog would read the tags from the address at each event, but the app has rewritten it by then: they were
+      // read at start (campaignFrom) and are registered below under the same names (utm_*, $initial_utm_*).
       save_campaign_params: false,
       persistence: 'localStorage', // no cookies
       respect_dnt: true,
       // Headless browsers look like bots, which PostHog drops: only the local browser tests turn that filter off.
       opt_out_useragent_filter: t.env === 'test',
+      ...(bootstrap.distinctID || bootstrap.sessionID ? { bootstrap } : {}),
       before_send: (event) => scrubEvent(event),
     });
+    try { localStorage.removeItem(BOOT_KEY); } catch {} // PostHog keeps the device and session itself from here
     // A device switched off earlier, now on again: the reader's choice in panna_settings is what counts.
     if (ph.has_opted_out_capturing()) ph.opt_in_capturing({ captureEventName: false });
-    const launch = readLaunch(launchSearch);
-    ph.register({ env: t.env, display_mode: displayMode(), launched_from: launchedFrom(launch?.kind) });
+    ph.register(superProps(t.env));
+    if (Object.keys(campaign).length) ph.register_for_session(campaign); // this session's events, as PostHog does it
     // The nickname and the reading profile ride on this open's first event as its $set: the person is named from their
     // very first event (a separate $set is batched and lands seconds later), and no extra "Set person properties"
     // events are spent. With no event waiting, they go as one $set.
-    nickname = nicknameFor(ph.get_distinct_id());
     let person: Props = {};
     const events: Extract<Queued, { kind: 'event' }>[] = [];
     for (const item of queue) {
       if (item.kind === 'person') person = { ...person, ...item.props };
       else events.push(item);
     }
-    // The name is the nickname, or "Riya · Indigo Owl 3f2" once the reader has ticked "Share my name" on their bookplate.
-    person = { ...person, name: personName(nickname, readBookplate(readSettings()), true), nickname };
+    person = namedPerson(ph.get_distinct_id(), person);
     posthog = ph;
     queue = [];
     const [first, ...rest] = events;
-    if (first) ph.capture(first.name, first.props, { timestamp: new Date(first.at), $set: person });
-    else ph.setPersonProperties(person);
+    const setOnce = initialCampaign();
+    if (first) ph.capture(first.name, first.props, { timestamp: new Date(first.at), $set: person, ...(Object.keys(setOnce).length ? { $set_once: setOnce } : {}) });
+    else ph.setPersonProperties(person, Object.keys(setOnce).length ? setOnce : undefined);
     rest.forEach(send);
   } catch {
     // Offline or blocked: counting simply doesn't happen. Nothing is retried later.
@@ -185,8 +226,80 @@ async function load() {
   }
 }
 
-/** The launch address, read once at start: the app strips its query soon after (src/lib/launch.ts). */
-let launchSearch = '';
+// ── The tab hidden or closed before PostHog has loaded ──
+
+/** A random UUIDv7 (Math.random only where crypto is missing: it names a device, it guards nothing). */
+function newId(): string {
+  const bytes = new Uint8Array(10);
+  try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+  return uuidv7(Date.now(), bytes);
+}
+
+/**
+ * Sends the waiting page view and page_ready (or left_before_ready) in one beacon to the relay's capture endpoint, as
+ * PostHog would have sent them: the same token, this device's PostHog ID (or one made now and handed to PostHog when it
+ * loads), the same session rules, the same scrub. What it sent leaves the queue; the rest waits for PostHog, in case
+ * the reader comes back. Each event says beacon: true, so these can be told apart.
+ */
+function sendBeacon() {
+  const t = getTarget();
+  if (!t || posthog || !allowed() || typeof navigator.sendBeacon !== 'function') return;
+  // PostHog drops a bot's events before sending them (only the local browser tests, headless, turn that off): so does this.
+  if (t.env !== 'test' && likelyBot(navigator as Navigator & { userAgentData?: { brands?: Array<{ brand?: string }> } })) return;
+  const picks = beaconPicks(queue);
+  if (!picks.length) return;
+  const now = Date.now();
+  const stored = readJson(phKey(t.token)) as { $device_id?: unknown } | null;
+  const { distinctId, sessionId, boot } = beaconIdentity(stored, readJson(BOOT_KEY) as BootState | null, now, newId);
+  const personItems = queue.filter((q) => q.kind === 'person');
+  const person = namedPerson(distinctId, Object.assign({}, ...personItems.map((q) => q.props)));
+  const setOnce = initialCampaign();
+  const base = {
+    token: t.token,
+    distinct_id: distinctId,
+    $device_id: typeof stored?.$device_id === 'string' ? stored.$device_id : distinctId,
+    $session_id: sessionId,
+    $lib: 'panna-beacon',
+    $current_url: scrubUrl(window.location.href),
+    $host: window.location.host,
+    $pathname: scrubUrl(window.location.pathname),
+    $referrer: scrubUrl(document.referrer) || '$direct',
+    $referring_domain: (() => { try { return document.referrer ? new URL(document.referrer).host : '$direct'; } catch { return '$direct'; } })(),
+    ...superProps(t.env),
+    ...campaign,
+    beacon: true,
+  };
+  const events: WireEvent[] = picks.map((i, n) => {
+    const item = queue[i] as Extract<Queued, { kind: 'event' }>;
+    const wire: WireEvent = { event: item.name, uuid: newId(), timestamp: new Date(item.at).toISOString(), properties: { ...base, ...item.props } };
+    if (n === 0) { wire.$set = person; if (Object.keys(setOnce).length) wire.$set_once = setOnce; }
+    return scrubEvent(wire) as WireEvent;
+  });
+  let sent = false;
+  try {
+    sent = navigator.sendBeacon(`${RELAY_PATH}/e/?compression=base64`, new Blob([beaconBody(events)], { type: 'application/x-www-form-urlencoded' }));
+  } catch {}
+  if (!sent) return;
+  try { localStorage.setItem(BOOT_KEY, JSON.stringify(boot)); } catch {}
+  queue = queue.filter((q, i) => !picks.includes(i) && q.kind !== 'person');
+}
+
+function onHidden() {
+  if (!allowed()) return;
+  if (!readyCounted && !leftCounted) {
+    // Left (or switched away) before the first screen was ready: how long they waited.
+    leftCounted = true;
+    const item: Queued = { kind: 'event', name: 'left_before_ready', props: { ms_to_leave: Math.round(performance.now()) }, at: Date.now() };
+    if (posthog) posthog.capture(item.name, item.props, { transport: 'sendBeacon', send_instantly: true });
+    else enqueue(item);
+  }
+  sendBeacon();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', onHidden);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onHidden(); });
+}
 
 /**
  * Starts counting for this app open: called once by the app shell (and by /play). Sets the reading profile and loads
@@ -195,10 +308,13 @@ let launchSearch = '';
 export function startAnalytics(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
-  launchSearch = window.location.search;
   if (!allowed()) return;
   enqueue({ kind: 'person', props: readingProfile() });
-  whenIdle(() => { void load(); });
+  whenIdle(() => { if (!heldForTests()) void load(); });
+}
+
+function heldForTests(): boolean {
+  try { return getTarget()?.env === 'test' && localStorage.getItem(TEST_HOLD_KEY) === '1'; } catch { return false; }
 }
 
 /** One action, with counts or a type only: never a word, a search or anything typed. */
@@ -207,11 +323,22 @@ export function track(name: string, props: Props = {}): void {
   enqueue({ kind: 'event', name, props, at: Date.now() });
 }
 
-/** One screen opened. Page turns are not screens. */
-export function pageview(screen: Screen): void {
+/** One screen opened. Page turns are not screens. `extra`: a type only (a word card's `from`). */
+export function pageview(screen: Screen, extra: Props = {}): void {
   if (typeof window === 'undefined') return;
   const path = SCREEN_PATH[screen];
-  track('$pageview', { screen, $current_url: `${window.location.origin}${path}`, $pathname: path });
+  track('$pageview', { ...extra, screen, $current_url: `${window.location.origin}${path}`, $pathname: path });
+}
+
+/**
+ * The first usable screen is on show (painted, and answering taps): counted once per page load as page_ready, with
+ * the milliseconds since the page started loading (performance.timeOrigin) and, where the browser says, the
+ * connection type and device memory.
+ */
+export function markReady(screen: Screen): void {
+  if (readyCounted || typeof window === 'undefined') return;
+  readyCounted = true;
+  track('page_ready', { ms: Math.round(performance.now()), screen, ...deviceHints(navigator as Navigator & { connection?: { effectiveType?: unknown }; deviceMemory?: unknown }) });
 }
 
 /** The ⋯ menu's "Usage counts" switch: saved in panna_settings (only as false), and applied to PostHog at once. */
@@ -224,6 +351,7 @@ export function setUsageCounts(on: boolean): void {
   } catch {}
   if (!on) {
     queue = [];
+    try { localStorage.removeItem(BOOT_KEY); } catch {} // a beacon's device ID, never handed to PostHog: not kept
     // Switching counting off also unticks "Share my name": the name is taken back at once, in one last update sent
     // before PostHog stops, and it isn't sent again if counting is switched back on.
     const plate = readBookplate(readSettings());
