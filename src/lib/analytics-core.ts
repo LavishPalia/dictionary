@@ -172,3 +172,101 @@ export type LaunchedFrom = 'share' | 'voice' | 'shortcut' | 'normal';
 export function launchedFrom(kind: string | undefined): LaunchedFrom {
   return kind === 'share' ? 'share' : kind === 'voice' ? 'voice' : kind === 'open' ? 'shortcut' : 'normal';
 }
+
+// ── Before PostHog loads: page_ready, early leavers and the beacon ──
+// PostHog loads late (src/lib/analytics.ts), so a reader who leaves in the first seconds was never counted. When the tab
+// is hidden or closed first, the waiting page view and page_ready (or left_before_ready) go in one navigator.sendBeacon
+// to the relay, as the device and session PostHog then carries on with.
+
+/** A UUIDv7 (time-ordered, the kind PostHog makes its device and session IDs), from a time and 10 random bytes. */
+export function uuidv7(now: number, random: ArrayLike<number>): string {
+  const b: number[] = [];
+  let t = Math.max(0, Math.floor(now));
+  for (let i = 5; i >= 0; i--) { b[i] = t % 256; t = Math.floor(t / 256); }
+  for (let i = 6; i < 16; i++) b[i] = (random[i - 6] ?? 0) & 0xff;
+  b[6] = 0x70 | (b[6] & 0x0f); // version 7
+  b[8] = 0x80 | (b[8] & 0x3f); // variant 10
+  const hex = b.map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** PostHog's idle limit for a session (its default, which Panna keeps): the beacon keeps to it too. */
+export const SESSION_IDLE_MS = 30 * 60 * 1000;
+
+/** What a beacon left for PostHog to carry on with: a device ID made before PostHog had one, and the session. */
+export interface BootState { id?: string; sid?: string; sidAt?: number }
+
+/** PostHog's own saved state (localStorage ph_<token>_posthog): its device ID, and its session as
+ * [last activity, session ID, start]. Anything else reads as nothing saved. */
+function phState(stored: unknown): { id: string; sid: string; last: number } {
+  const ph = stored && typeof stored === 'object' ? stored as { distinct_id?: unknown; $sesid?: unknown } : {};
+  const ses = Array.isArray(ph.$sesid) ? ph.$sesid : [];
+  const live = typeof ses[0] === 'number' && typeof ses[1] === 'string' && ses[1] !== '';
+  return { id: typeof ph.distinct_id === 'string' ? ph.distinct_id : '', sid: live ? ses[1] as string : '', last: live ? ses[0] as number : 0 };
+}
+
+/**
+ * The device and session a beacon is sent as. A device PostHog already knows keeps its ID, and its session while that
+ * is live (idle under 30 minutes); otherwise the beacon's own are used, or made. `boot` is what to keep for next time.
+ */
+export function beaconIdentity(stored: unknown, boot: BootState | null, now: number, newId: () => string): { distinctId: string; sessionId: string; boot: BootState } {
+  const ph = phState(stored);
+  const next: BootState = { ...(boot ?? {}) };
+  const distinctId = ph.id || (next.id ??= newId());
+  const ours = next.sid && next.sidAt !== undefined && now - next.sidAt < SESSION_IDLE_MS ? next.sid : '';
+  const phLive = ph.sid && now - ph.last < SESSION_IDLE_MS;
+  let sessionId: string;
+  if (ours && (!phLive || (next.sidAt ?? 0) > ph.last)) sessionId = ours; // our session is the newer one
+  else if (phLive) sessionId = ph.sid;
+  else sessionId = next.sid = newId();
+  if (sessionId === next.sid) next.sidAt = now;
+  return { distinctId, sessionId, boot: next };
+}
+
+/** PostHog's init `bootstrap`, so it carries on as the beacon's device and session: our device ID only while PostHog
+ * has none of its own, and our session only while it is live and newer than PostHog's. */
+export function bootstrapFor(stored: unknown, boot: BootState | null, now: number): { distinctID?: string; sessionID?: string } {
+  if (!boot) return {};
+  const ph = phState(stored);
+  const out: { distinctID?: string; sessionID?: string } = {};
+  if (!ph.id && boot.id) out.distinctID = boot.id;
+  if (boot.sid && boot.sidAt !== undefined && now - boot.sidAt < SESSION_IDLE_MS && boot.sidAt > ph.last) out.sessionID = boot.sid;
+  return out;
+}
+
+/** One event as PostHog's capture endpoint takes it. */
+export interface WireEvent {
+  event: string;
+  uuid: string;
+  timestamp: string;
+  properties: Record<string, unknown>;
+  $set?: Record<string, unknown>;
+  $set_once?: Record<string, unknown>;
+}
+
+/** Which queued items a beacon takes (indexes, in queue order): the first page view still waiting, and page_ready or
+ * left_before_ready if one is waiting. Everything else stays queued for PostHog, in case the reader comes back. */
+export function beaconPicks(queue: ReadonlyArray<{ kind: string; name?: string }>): number[] {
+  const first = (name: string) => queue.findIndex((q) => q.kind === 'event' && q.name === name);
+  const view = first('$pageview');
+  const ready = first('page_ready');
+  return [view, ready >= 0 ? ready : first('left_before_ready')].filter((i) => i >= 0).sort((x, y) => x - y);
+}
+
+/** A beacon's body, the way posthog-js sends its own beacons: form data holding base64 JSON (no preflight). */
+export function beaconBody(events: WireEvent[]): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(events));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data=${encodeURIComponent(btoa(binary))}`;
+}
+
+/** page_ready's device hints, where the browser has them (Chrome, Edge, Android): the connection's effective type and
+ * the rounded device memory in GB. */
+export function deviceHints(nav: { connection?: { effectiveType?: unknown }; deviceMemory?: unknown } | undefined): { connection?: string; device_memory?: number } {
+  const out: { connection?: string; device_memory?: number } = {};
+  const type = nav?.connection?.effectiveType;
+  if (typeof type === 'string' && /^(slow-2g|2g|3g|4g)$/.test(type)) out.connection = type;
+  if (typeof nav?.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)) out.device_memory = nav.deviceMemory;
+  return out;
+}
