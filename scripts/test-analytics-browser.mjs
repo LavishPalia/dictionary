@@ -28,6 +28,7 @@ function check(label, ok, detail) {
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail).slice(0, 600)}` : ''}`); }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A request body as PostHog sent it: gzip, base64 form data, or plain JSON. */
 function decodeBody(request) {
@@ -152,7 +153,7 @@ async function main() {
 
     // ── 2. Counting on, opened from the share sheet with one word ──
     await setStorage({ panna_analytics_test: '1', panna_saved_words: null });
-    await open('/?share_text=camel', DESKTOP);
+    await open('/?share_text=camel&utm_source=whatsapp&utm_campaign=launch', DESKTOP);
     check('a share launch: the first page view arrives (PostHog loaded late, through /relay)', await waitFor(() => named('$pageview').length > 0), requests.map((r) => r.url));
     check('every request goes to the same-origin /relay', requests.every((r) => new URL(r.url).origin === BASE && new URL(r.url).pathname.startsWith('/relay/')), requests.map((r) => r.url));
     await waitFor(() => named('word_looked_up').length > 0 && named('$pageview').some((e) => e.properties?.screen === 'word'));
@@ -163,6 +164,20 @@ async function main() {
     const shareLookup = named('word_looked_up')[0];
     check('the shared word counts as a lookup via share, found', shareLookup?.properties?.via === 'share' && shareLookup?.properties?.found === true, shareLookup?.properties);
     check('the word card counts as a page view at /word/[word]', named('$pageview').some((e) => e.properties?.screen === 'word' && e.properties?.$pathname === '/word/[word]'));
+    check('…opened from a share, so from: other', named('$pageview').find((e) => e.properties?.screen === 'word')?.properties?.from === 'other', named('$pageview').map((e) => e.properties?.from));
+    // Campaign tags: read at the start, before the app strips the launch query, and sent under PostHog's own names.
+    const counted = events().filter((e) => !e.event.startsWith('$set') && e.event !== '$identify');
+    check('every event of a tagged open carries utm_source and utm_campaign, and no other utm', counted.every((e) => e.properties?.utm_source === 'whatsapp' && e.properties?.utm_campaign === 'launch' && !('utm_medium' in e.properties)),
+      counted.map((e) => [e.event, e.properties?.utm_source, e.properties?.utm_campaign]));
+    check('the person gets the first tags as $initial_utm_* (on the first event)', events()[0]?.$set_once?.$initial_utm_source === 'whatsapp' && events()[0]?.$set_once?.$initial_utm_campaign === 'launch', events()[0]?.$set_once);
+    check('no address carries the shared text', counted.every((e) => !/share_text/.test(JSON.stringify(e))), counted.map((e) => e.properties?.$current_url));
+    // page_ready: once for this page load, with the time since it started and the screen.
+    await waitFor(() => named('page_ready').length > 0);
+    const ready = named('page_ready');
+    check('page_ready is sent once for the load, with whole milliseconds and the screen', ready.length === 1 && Number.isInteger(ready[0].properties?.ms) && ready[0].properties.ms > 0
+      && ['today', 'book', 'word'].includes(ready[0].properties?.screen), ready.map((e) => e.properties));
+    check('…and the connection type where the browser says it', ready[0]?.properties?.connection === undefined || /^(slow-2g|2g|3g|4g)$/.test(ready[0].properties.connection), ready[0]?.properties);
+    check('nothing left before it was ready', named('left_before_ready').length === 0);
     // The profile: the nickname and the counts.
     await waitFor(() => events().some((e) => (e.$set ?? e.properties?.$set)?.nickname) && events().some((e) => 'saved_words' in ((e.$set ?? e.properties?.$set) ?? {})));
     const sets = events().map((e) => e.$set ?? e.properties?.$set).filter(Boolean);
@@ -183,8 +198,24 @@ async function main() {
     await key('Escape'); await sleep(500);
     let mark = events().length;
     await type('camel'); await pickFirst();
+    check('opening the search sends search_opened once', await waitFor(() => named('search_opened', mark).length === 1) && named('search_opened', mark).length === 1, named('search_opened', mark).length);
     check('a search lookup counts via search', await waitFor(() => named('word_looked_up', mark).some((e) => e.properties?.via === 'search' && e.properties?.found === true)), named('word_looked_up', mark).map((e) => e.properties));
     check('…and opening the book from Today counts the Book once', await waitFor(() => named('$pageview', mark).filter((e) => e.properties?.screen === 'book').length === 1), named('$pageview', mark).map((e) => e.properties?.screen));
+    await settle();
+    check('a picked result sends no search_result (word_looked_up has it)', named('search_result', mark).length === 0, named('search_result', mark).map((e) => e.properties));
+    // A typed search left without a pick: one search_result, found or not, and never what was typed.
+    mark = events().length;
+    await type('zqxjv'); await sleep(600);
+    await evaluate('document.querySelector("#lookup-input").blur(); true');
+    check('a search with no entry, then left: search_result found: false, via: search', await waitFor(() => named('search_result', mark).length === 1)
+      && named('search_result', mark)[0].properties?.found === false && named('search_result', mark)[0].properties?.via === 'search', named('search_result', mark).map((e) => e.properties));
+    await evaluate('document.querySelector("#lookup-input").focus(); true');
+    await type('camel'); await sleep(600);
+    await evaluate('document.querySelector("#lookup-input").blur(); true');
+    check('a search with entries, left without a pick: search_result found: true', await waitFor(() => named('search_result', mark).length === 2) && named('search_result', mark)[1].properties?.found === true, named('search_result', mark).map((e) => e.properties));
+    check('…the search still open from the pick goes on; a new focus after leaving is one new search_opened', named('search_opened', mark).length === 1, named('search_opened', mark).length);
+    check('…and no search event holds the text', !/zqxjv|camel/i.test(JSON.stringify([...named('search_result', mark), ...named('search_opened', mark)])));
+    await type(''); await evaluate('document.querySelector("#lookup-input").blur(); true');
     await settle();
     mark = events().length;
     await type('ऊंट'); await pickFirst();
@@ -199,12 +230,14 @@ async function main() {
     check('desktop: three page turns happened', before !== after && /^\/page\/\d+$/.test(after), { before, after });
     check('desktop: page turns send no page view (or anything else)', events().length === mark, events().slice(mark).map((e) => e.event));
 
+    mark = events().length;
     await open('/word/camel', DESKTOP);
-    await waitFor(() => named('$pageview').filter((e) => e.properties?.screen === 'word').length >= 2);
+    await waitFor(() => named('$pageview', mark).some((e) => e.properties?.screen === 'word'));
+    check('a /word/ link opens the card with from: link', named('$pageview', mark).find((e) => e.properties?.screen === 'word')?.properties?.from === 'link', named('$pageview', mark).map((e) => e.properties));
     mark = events().length;
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('saving a word sends word_saved, with nothing else in it', await waitFor(() => named('word_saved', mark).length === 1)
-      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
+      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
     await sleep(400);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('unsaving sends word_unsaved', await waitFor(() => named('word_unsaved', mark).length === 1));
@@ -271,6 +304,45 @@ async function main() {
     await send('Page.navigate', { url: `${BASE}/play` });
     check('Play counts as a page view at /play', await waitFor(() => named('$pageview').some((e) => e.properties?.screen === 'play' && e.properties?.$pathname === '/play'), 20000));
 
+    // ── 4c. A reader who leaves before PostHog has loaded: the beacon ──
+    // A fresh device (no PostHog state), with PostHog held back as on a slow first open; the page is left at once.
+    await settle();
+    await evaluate(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('ph_') || k === 'panna_ph_boot') localStorage.removeItem(k); sessionStorage.clear(); return true; })()`);
+    await setStorage({ panna_analytics_test_hold: '1' });
+    await open('/?utm_source=yt&utm_medium=video', PHONE);
+    await sleep(1500); // the last page's own $pageleave is sent as it goes
+    let count = requests.length;
+    await sleep(1500);
+    check('held: PostHog sends nothing while the page stays', requests.length === count, requests.slice(count).map((r) => r.url));
+    // DevTools doesn't see a beacon sent by a page being navigated away, so the page's own pagehide is fired here: the
+    // beacon it sends is real (navigator.sendBeacon), and the page staying lets the interception see it.
+    await evaluate(`window.dispatchEvent(new PageTransitionEvent('pagehide')); true`);
+    await waitFor(() => requests.length > count, 5000);
+    const beacons = requests.slice(count);
+    const beaconEvents = beacons.flatMap((r) => eventsIn(r.body));
+    check('leaving sends one beacon to the relay\'s capture endpoint', beacons.length === 1 && new URL(beacons[0].url).pathname === '/relay/e/', beacons.map((r) => r.url));
+    check('…holding the page view and page_ready, both marked beacon', eq(beaconEvents.map((e) => e.event), ['$pageview', 'page_ready']) && beaconEvents.every((e) => e.properties?.beacon === true),
+      beaconEvents.map((e) => [e.event, e.properties?.beacon]));
+    const bId = beaconEvents[0]?.properties?.distinct_id;
+    const bSession = beaconEvents[0]?.properties?.$session_id;
+    check('…as PostHog would send them: the token, a device ID, a session, env and the tags', beaconEvents.every((e) => e.properties?.token && e.properties?.distinct_id === bId && e.properties?.$session_id === bSession
+      && e.properties?.env === 'test' && e.properties?.launched_from === 'normal' && e.properties?.utm_source === 'yt' && e.properties?.utm_medium === 'video') && /^[0-9a-f-]{36}$/.test(bId ?? ''), beaconEvents.map((e) => e.properties));
+    check('…the first one naming the person, with the first tags', /^[A-Z][a-z]+ [A-Z][a-z]+ [0-9a-z]{3}$/.test(beaconEvents[0]?.$set?.nickname ?? '') && 'saved_words' in (beaconEvents[0]?.$set ?? {}) && beaconEvents[0]?.$set_once?.$initial_utm_source === 'yt',
+      { $set: beaconEvents[0]?.$set, $set_once: beaconEvents[0]?.$set_once });
+    // Back again, PostHog loads and carries on as the same device and session.
+    await open('/', PHONE);
+    await setStorage({ panna_analytics_test_hold: null });
+    count = requests.length;
+    mark = events().length;
+    const loadedFrom = Date.now(); // the held page, left here, sends its own beacon: of events made before this
+    await open('/', PHONE);
+    await waitFor(() => named('$pageview', mark).length > 0);
+    const next = named('$pageview', mark)[0];
+    check('PostHog then counts as the beacon\'s device and session (its bootstrap)', next?.properties?.distinct_id === bId && next?.properties?.$session_id === bSession, { bId, bSession, got: [next?.properties?.distinct_id, next?.properties?.$session_id] });
+    check('…and drops the hand-over key once it has them', await evaluate(`localStorage.getItem('panna_ph_boot') === null`));
+    check('…and no beacon is sent while PostHog is loaded', requests.slice(count).every((r) => !eventsIn(r.body).some((e) => e.properties?.beacon && Date.parse(e.timestamp) >= loadedFrom)), requests.slice(count).flatMap((r) => eventsIn(r.body).map((e) => [e.event, e.properties?.beacon, e.timestamp, e.properties?.distinct_id])));
+    await settle();
+
     // ── 5. No word, search, Hindi or page number ever leaves the device ──
     const everything = requests.map((r) => `${r.url}\n${r.body}`).join('\n');
     const leaks = ['camel', 'ऊंट', 'ऊँट', 'share_text', `/page/${CAMEL_PAGE}`, '/word/camel'].filter((w) => everything.toLowerCase().includes(w.toLowerCase()));
@@ -278,7 +350,7 @@ async function main() {
     check('no payload holds a headword, the search text, Hindi typed, a page address or the share text', leaks.length === 0 && pagePaths.length === 0, { leaks, pagePaths });
     check('no payload carries a page title', !/"\$?title"\s*:/.test(everything));
     check('every payload decoded', requests.every((r) => !r.body.startsWith('UNDECODABLE')), requests.filter((r) => r.body.startsWith('UNDECODABLE')).map((r) => r.body));
-    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
+    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'page_ready', 'left_before_ready', 'search_opened', 'search_result', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
 
     // ── 6. The Usage counts switch ──
     for (const [sizeName, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
@@ -298,7 +370,7 @@ async function main() {
     check('…and saves analytics: false in panna_settings', await evaluate(`JSON.parse(localStorage.getItem('panna_settings')).analytics === false`), await evaluate(`localStorage.getItem('panna_settings')`));
     check('…and PostHog is opted out on this device', await evaluate(`Object.entries(localStorage).some(([k, v]) => k.includes('opt') && k.includes('out') || /__ph_opt_in_out_/.test(k) && v === '0')`), await evaluate(`Object.keys(localStorage)`));
     await closeMenu();
-    let count = requests.length;
+    count = requests.length;
     await type('camel'); await pickFirst();
     await sleep(3000);
     check('off: a lookup sends nothing', requests.length === count, requests.slice(count).map((r) => r.url));
@@ -326,11 +398,11 @@ async function main() {
     await settle();
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: () => '1' });` });
     // Leave the counted page first: its $pageleave is sent as it goes, and belongs to it, not to the Do Not Track open.
-    await send('Page.navigate', { url: 'about:blank' }); await sleep(1500);
+    await send('Page.navigate', { url: 'about:blank' }); await sleep(3000); // a beacon sent as a page goes can arrive late
     count = requests.length;
     await open('/', DESKTOP);
     await sleep(6500);
-    check('Do Not Track: nothing is sent', requests.length === count, requests.slice(count).map((r) => r.url));
+    check('Do Not Track: nothing is sent', requests.length === count, requests.slice(count).flatMap((r) => eventsIn(r.body).map((e) => [e.event, e.properties?.beacon, e.timestamp, e.properties?.$current_url])));
     await openMenu();
     const dnt = await switchState();
     check('Do Not Track: the switch shows off and can\'t be turned on, and says why', dnt?.checked === 'false' && dnt.disabled === true && /browser/i.test(dnt.sub ?? ''), dnt);

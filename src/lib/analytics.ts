@@ -22,6 +22,8 @@ export type { Screen } from './analytics-core';
 const SETTINGS_KEY = 'panna_settings';
 /** Set by the browser tests (scripts/test-analytics-browser.mjs) to count on a local build against their fake PostHog. */
 export const TEST_SWITCH_KEY = 'panna_analytics_test';
+/** Set by the same tests to keep PostHog from loading, as for a reader who leaves in the first seconds (test only). */
+export const TEST_HOLD_KEY = 'panna_analytics_test_hold';
 /** The same-origin path PostHog is reached through (next.config.mjs rewrites it to PostHog's EU servers). */
 export const RELAY_PATH = '/relay';
 const MAX_QUEUED = 100;
@@ -306,7 +308,11 @@ export function startAnalytics(): void {
   started = true;
   if (!allowed()) return;
   enqueue({ kind: 'person', props: readingProfile() });
-  whenIdle(() => { void load(); });
+  whenIdle(() => { if (!heldForTests()) void load(); });
+}
+
+function heldForTests(): boolean {
+  try { return getTarget()?.env === 'test' && localStorage.getItem(TEST_HOLD_KEY) === '1'; } catch { return false; }
 }
 
 /** One action, with counts or a type only: never a word, a search or anything typed. */
