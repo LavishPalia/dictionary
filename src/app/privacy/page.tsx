@@ -1,11 +1,12 @@
-import type { Metadata } from 'next';
 import { DeleteSteps, EFFECTIVE_DATE, Email, LegalPage, NICKNAME_PATH } from '@/components/legal/Legal';
 import { APP_NAME, APP_NAME_HI } from '@/lib/app-name';
+import { pageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: 'Privacy policy — पन्ना (Panna)',
   description: 'What Panna keeps on your device, what reaches its server, and how to delete it. No ads, no selling of data.',
-};
+  path: '/privacy',
+});
 
 // The privacy policy Play links to. Each fact here was checked against the code on 27 Nov 2026 (Usage counts: 24 Dec
 // 2026); the Usage counts section says what the Credits notice says (src/components/modals/CreditsModal.tsx), so keep the

@@ -1,11 +1,12 @@
-import type { Metadata } from 'next';
 import { DeleteSteps, LegalPage } from '@/components/legal/Legal';
 import { APP_NAME, APP_NAME_HI } from '@/lib/app-name';
+import { pageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: 'Delete your data — पन्ना (Panna)',
   description: 'How to delete your Panna Duel leaderboard record and everything Panna keeps on your device.',
-};
+  path: '/delete-data',
+});
 
 // The data-deletion address Play links to: the privacy policy's Delete section on its own, steps numbered.
 export default function DeleteDataPage() {
