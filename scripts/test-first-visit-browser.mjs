@@ -452,7 +452,16 @@ async function main() {
         check('phone: the dock sits above the bottom bar', r && r.dock <= r.nav, r);
       }
       await axeBoth('#today-bookplate', 'bookplate offer');
-      await click('#bookplate-not-now');
+      // Clicked and read in one go: the slide lasts only 154 ms.
+      const dockOut = await evaluate(`(async () => {
+        document.querySelector('#bookplate-not-now').click();
+        await new Promise((r) => requestAnimationFrame(r));
+        const d = document.querySelector('#offer-dock'); if (!d) return null;
+        const cs = getComputedStyle(d);
+        return { state: d.dataset.state, inert: d.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') };
+      })()`);
+      check(`${sizeName}: Not now slides the dock away (154 ms, ease-in), no longer usable as it goes`,
+        dockOut?.state === 'closing' && dockOut.inert && dockOut.anim === 'offer-out 0.154s cubic-bezier(0.4, 0, 1, 1)', dockOut);
       await sleep(400);
       check(`${sizeName}: Not now hides the bookplate offer`, !(await exists('#today-bookplate')));
       check(`${sizeName}: …counted`, await waitFor(() => named('bookplate_offer', mark).some((e) => e.properties?.action === 'dismiss')));
