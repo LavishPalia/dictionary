@@ -1130,6 +1130,9 @@ async function main() {
     await sleep(500);
     const calmRiffle = await riffle();
     check('Calm: a long jump still turns (one leaf), without the ghost leaves', calmRiffle.ghosts === 0 && calmRiffle.leaves > 0 && calmRiffle.moved, calmRiffle);
+    // Turns earlier in this section are measured for real; on a slow runner two of them put the session on the lite tier,
+    // which this check is not about. Start it on a fresh tier.
+    await evaluate(`sessionStorage.removeItem('panna_motion_lite'); sessionStorage.removeItem('panna_motion_slow'); true`);
     await open(`/page/${SPREAD}`, desktop);
     const b1Calm = await sampleTurn();
     check('B1 Calm: the leaf still casts its shadow on the page it uncovers, but no sheen crosses it (decoration)',
