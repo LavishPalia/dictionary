@@ -141,14 +141,16 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // Closing slides it back out (ui.css) with what it showed; focus goes back at once. While it leaves it is no longer a
 // dialog, and inert: keyboard shortcuts work again straight away, and nothing in it can be reached.
 // On phones its handle is a button that closes it, and a finger can drag the sheet down to close it (sheetDrag.ts).
-export function Sheet({ open, onClose, onGone, title, hideTitle, labelledBy, ariaLabel, children, id, scrimId, className, returnFocusTo, backCloses, reach, variant = 'center' }: {
+export function Sheet({ open, onClose, onGone, title, hideTitle, labelledBy, ariaLabel, children, id, scrimId, className, returnFocusTo, backCloses, reach, modal = true, variant = 'center' }: {
   open: boolean;
   onClose: () => void;
   /** Called once it has left the screen, its slide out included. */
   onGone?: () => void;
-  /** A part of the page (a selector) that stays in use beside the sheet, which is then not modal: Tab goes from the
-   *  sheet's last control into it, and from its last back to the sheet. */
+  /** A part of the page (a selector, matching only while this is so) that stays in use beside the sheet: Tab goes from the
+   *  sheet's last control into it, and from its last back to the sheet, and a reader already in it stays there. */
   reach?: string;
+  /** False while there is such a part. */
+  modal?: boolean;
   /** Asked on opening; false when the sheet has a history entry of its own, so the browser's Back already closes it. */
   backCloses?: () => boolean;
   title?: string;
@@ -200,12 +202,13 @@ export function Sheet({ open, onClose, onGone, title, hideTitle, labelledBy, ari
     // Focus the sheet itself: screen readers announce its name, and no button shows a focus ring
     // before the reader has pressed a key. Tab then reaches the first control.
     const node = panel.current;
-    node?.focus();
+    const beside = () => (reachRef.current ? document.querySelector(reachRef.current) : null);
+    if (!beside()?.contains(opener)) node?.focus();
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCloseRef.current(); return; } // preventDefault: the watcher would close it again
       if (event.key !== 'Tab' || !panel.current) return;
       // Round the sheet's controls, and through what is left in reach. Only what is shown: the handle is hidden on wider screens.
-      const parts = [panel.current, reachRef.current ? document.querySelector(reachRef.current) : null]
+      const parts = [panel.current, beside()]
         .map((part) => Array.from(part?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => el.getClientRects().length > 0))
         .filter((items) => items.length > 0);
       const back = event.shiftKey, here = document.activeElement;
@@ -237,7 +240,7 @@ export function Sheet({ open, onClose, onGone, title, hideTitle, labelledBy, ari
         ref={panel}
         id={id}
         role={closing ? undefined : 'dialog'}
-        aria-modal={closing || reach ? undefined : true}
+        aria-modal={closing || !modal ? undefined : true}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : labelledBy ?? titleId}
         tabIndex={-1}

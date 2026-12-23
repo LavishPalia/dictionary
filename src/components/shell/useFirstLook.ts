@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { track } from '@/lib/analytics';
 import type { FirstWord } from '@/lib/types';
 
@@ -21,17 +21,29 @@ const BEGUN = ['pointerdown', 'keydown', 'wheel'] as const;
 
 const light = (on: boolean) => { document.documentElement.toggleAttribute('data-first-look', on); };
 
+/** The reader is in the search box, or has left something typed there. The box is in the page the server sent and works
+ *  before the app is awake, so on a slow phone this can be so from the start. */
+const inSearchBox = () => {
+  const box = document.querySelector<HTMLInputElement>('#lookup-input');
+  return Boolean(box && (box === document.activeElement || box.value));
+};
+
+/** The page under the first card's scrim: all of it but the card and the search box. */
+const COVERED = '.app-main > :not(.app-header, #word-drawer-backdrop), .app-header > :not(.app-search)';
+
 /**
  * `cardOpen`: the word card is open. `openWord` opens the day's word (and its page of the book); false if the answer
- * doesn't hold it. Counted as first_look { action, kind }, never which word.
+ * doesn't hold it. `closeCard` closes it. Counted as first_look { action, kind }, never which word.
  */
-export function useFirstLook(cardOpen: boolean, openWord: (first: FirstWord) => boolean) {
+export function useFirstLook(cardOpen: boolean, openWord: (first: FirstWord) => boolean, closeCard: () => void) {
   const [state, setState] = useState<FirstLook | 'waiting' | 'over' | null>(null);
   const look = typeof state === 'object' ? state : null;
   // The look going on now, so that one press (a pointerdown, then its click) ends it once.
   const lookRef = useRef<FirstLook | null>(null);
   const openRef = useRef(openWord);
   openRef.current = openWord;
+  const closeRef = useRef(closeCard);
+  closeRef.current = closeCard;
 
   const begin = (next: FirstLook) => { lookRef.current = next; light(true); setState(next); };
   const end = (action: 'search' | 'close') => {
@@ -41,12 +53,23 @@ export function useFirstLook(cardOpen: boolean, openWord: (first: FirstWord) => 
     setState('over');
     track('first_look', { action, kind: ended.kind });
   };
+  const miss = () => { setState('over'); track('first_look', { action: 'missed', kind: 'today' }); };
+  const searchInstead = () => { end('search'); closeRef.current(); };
 
   useEffect(() => { if (look) track('first_look', { action: 'shown', kind: look.kind }); }, [look]);
+  // A shared link's reader who was in the box before the app was awake is using it already.
+  useEffect(() => { if (look && inSearchBox()) searchInstead(); }, [look]);
+  // The scrim keeps a finger from the page it covers; this, a screen reader.
+  useEffect(() => {
+    if (!look) return;
+    const covered = [...document.querySelectorAll<HTMLElement>(COVERED)].filter((el) => !el.inert);
+    covered.forEach((el) => { el.inert = true; });
+    return () => covered.forEach((el) => { el.inert = false; });
+  }, [look]);
   // ✕, Escape, Back, "See on page"…: any way the card closes that wasn't the search box.
   useEffect(() => { if (look && !cardOpen) end('close'); }, [look, cardOpen]);
-  // Another card opened before the first had slid out: that one is not a first look.
-  useEffect(() => { if (state === 'over' && cardOpen) light(false); }, [state, cardOpen]);
+  // Another card opened before the first had slid out: that one is not a first look (settled before it takes the focus).
+  useLayoutEffect(() => { if (state === 'over' && cardOpen) light(false); }, [state, cardOpen]);
 
   useEffect(() => {
     if (state !== 'waiting') return;
@@ -59,8 +82,8 @@ export function useFirstLook(cardOpen: boolean, openWord: (first: FirstWord) => 
     const settle = (first: FirstWord | null) => {
       if (!live) return;
       stop();
-      if (first && openRef.current(first)) begin({ kind: 'today', word: first.word });
-      else { setState('over'); track('first_look', { action: 'missed', kind: 'today' }); }
+      if (first && !inSearchBox() && openRef.current(first)) begin({ kind: 'today', word: first.word });
+      else miss();
     };
     const giveUp = () => settle(null);
     const timer = window.setTimeout(giveUp, WAIT_MS);
@@ -78,11 +101,12 @@ export function useFirstLook(cardOpen: boolean, openWord: (first: FirstWord) => 
     /** Opened at the front page, now showing the book. */
     onFrontPage: () => {
       const first = window.__pannaFirstWord?.value;
-      if (first && openWord(first)) begin({ kind: 'today', word: first.word });
+      if (inSearchBox()) miss();
+      else if (first && openWord(first)) begin({ kind: 'today', word: first.word });
       else setState('waiting');
     },
-    /** The search box is being used instead (the app closes the card). */
-    searched: () => end('search'),
+    /** For as long as the card is a first look: the search box is being used instead, so the card closes. */
+    searchInstead: look ? searchInstead : undefined,
     /** A similar or opposite word was opened in the card. */
     related: () => { if (look) track('first_look', { action: 'related', kind: look.kind }); },
     /** The word card has left the screen. */

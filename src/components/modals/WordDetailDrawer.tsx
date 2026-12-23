@@ -145,7 +145,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
 
   return (
     <Sheet open={isOpen} onClose={onClose} labelledBy="word-sheet-title" id="word-sheet" scrimId="word-drawer-backdrop" variant="side"
-      backCloses={() => !window.location.pathname.startsWith('/word/')} reach={firstLook ? '.app-search' : undefined} onGone={onGone}>
+      backCloses={() => !window.location.pathname.startsWith('/word/')} reach="[data-first-look] .app-search" modal={!firstLook} onGone={onGone}>
       {heard && (
         <p className="word-heard" id="word-heard" role="status">
           <MicIcon />Heard <i>{heard.text}</i>

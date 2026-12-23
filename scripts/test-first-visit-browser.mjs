@@ -85,10 +85,15 @@ async function main() {
     let firstWord = 'pass';
     const asked = [];
     const hold = () => { let go; const until = new Promise((resolve) => { go = resolve; }); return { until, go }; };
+    let scripts = hold(); // the app's own scripts, while the page is asleep()
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = message.params;
+      if (request.url.includes('/_next/static/chunks/')) {
+        scripts.until.then(() => send('Fetch.continueRequest', { requestId })).catch(() => {});
+        return;
+      }
       if (request.url.includes('/api/first-word/')) {
         asked.push(request.url);
         const mode = firstWord;
@@ -103,7 +108,8 @@ async function main() {
       send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
         body: Buffer.from('{"status":1}').toString('base64') }).catch(() => {});
     });
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/relay*' }, { urlPattern: '*/api/first-word/*' }] });
+    const PATTERNS = [{ urlPattern: '*/relay*' }, { urlPattern: '*/api/first-word/*' }];
+    await send('Fetch.enable', { patterns: PATTERNS });
     const events = () => requests.flatMap((r) => eventsIn(r.body));
     const sets = (from = 0) => events().slice(from).map((e) => e.$set ?? e.properties?.$set).filter(Boolean);
     const waitFor = async (test, ms = 12000) => {
@@ -111,9 +117,11 @@ async function main() {
       return test();
     };
 
-    const open = async (url, size) => {
+    const go = async (url, size) => {
       await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
       await send('Page.navigate', { url: `${BASE}${url}` });
+    };
+    const awake = async () => {
       for (let i = 0; i < 60; i++) {
         await sleep(250);
         try {
@@ -124,6 +132,20 @@ async function main() {
         } catch {}
       }
       return false;
+    };
+    const open = async (url, size) => { await go(url, size); return awake(); };
+    // A slow phone: the page as the server sent it, drawn but asleep, until wake() lets the app's scripts through.
+    const asleep = async (url, size) => {
+      scripts = hold();
+      await send('Fetch.enable', { patterns: [...PATTERNS, { urlPattern: '*/_next/static/chunks/*' }] });
+      await go(url, size);
+      return waitFor(() => evaluate(`(document.querySelector('#lookup-input')?.getBoundingClientRect().width ?? 0) > 0`));
+    };
+    const wake = async () => {
+      scripts.go();
+      const up = await awake();
+      await send('Fetch.enable', { patterns: PATTERNS });
+      return up;
     };
     const exists = (sel) => evaluate(`Boolean(document.querySelector(${JSON.stringify(sel)}))`);
     const click = (sel) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; el.click(); return true; })()`);
@@ -141,6 +163,14 @@ async function main() {
       return r.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(' ')).slice(0, 3) }));
     })()`);
 
+    /** Day or Evening, with its colours arrived: axe reads whatever is on screen, half-way through a fade too. */
+    const setLight = async (light) => {
+      await evaluate(`document.documentElement.setAttribute('data-light', '${light}'); true`);
+      await sleep(100);
+      await evaluate(`Promise.all(document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))).then(() => true)`);
+      await sleep(100);
+    };
+
     await send('Page.enable');
     await send('Runtime.enable');
     // Every visit here is someone's first: nothing comes from an earlier one's cache, or from the service worker. The page
@@ -150,8 +180,10 @@ async function main() {
     await send('Network.setBypassServiceWorker', { bypass: true });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     const named = (name, from = 0) => events().slice(from).filter((e) => e.event === name);
-    // Watches every frame from the document's start: was Today ever painted, and how long was history then.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__todayShown = false; window.__histStart = history.length;
+    // Watches every frame from the document's start: was Today ever painted, and how long was history then. And notes the
+    // close watchers, which Android's Back closes.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__todayShown = false; window.__histStart = history.length; window.__watchers = [];
+      if (window.CloseWatcher) window.CloseWatcher = class extends window.CloseWatcher { constructor(...a) { super(...a); window.__watchers.push(this); } };
       (function loop() { const t = document.getElementById('today-screen');
         if (t) { const r = t.getBoundingClientRect(); if (r.height > 0 && getComputedStyle(t).visibility !== 'hidden') window.__todayShown = true; }
         requestAnimationFrame(loop); })();` });
@@ -244,6 +276,10 @@ async function main() {
       }
       await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
       check(`${sizeName}: the card has focus, and is not modal (the box beside it is in use)`, (await focused()) === 'word-sheet' && !(await evaluate(`document.querySelector('#word-sheet').hasAttribute('aria-modal')`)));
+      // What the scrim covers can't be reached any other way either (a screen reader's swipe, a script's focus).
+      const reached = await evaluate(`[...document.querySelectorAll('button, a[href], input, [tabindex="0"]')].filter((el) => {
+        const r = el.getBoundingClientRect(); if (!r.width || !r.height || el.closest('#word-sheet, .app-search') || el.closest('[inert]')) return false; return true; }).map((el) => el.id || el.className || el.tagName).slice(0, 8)`);
+      check(`${sizeName}: only the card and the search box can be reached`, reached.length === 0, reached);
       await sleep(1200);
       check(`${sizeName}: no tip and no offer over it`, !(await visible('#tip-card')) && !(await exists('#offer-dock')));
       check(`${sizeName}: it is not a lookup`, [null, '[]'].includes(await evaluate(`localStorage.getItem('panna_history')`)) && named('word_looked_up', mark).length === 0, await evaluate(`localStorage.getItem('panna_history')`));
@@ -252,8 +288,7 @@ async function main() {
         && named('$pageview', mark).some((e) => e.properties?.$pathname === '/word/[word]' && e.properties?.from === 'first')) && !named('$pageview', mark).some((e) => e.properties?.$pathname === '/'),
         named('$pageview', mark).map((e) => [e.properties?.$pathname, e.properties?.from]));
       for (const light of ['day', 'evening']) {
-        await evaluate(`document.documentElement.setAttribute('data-light', '${light}'); true`);
-        await sleep(300);
+        await setLight(light);
         for (const [sel, what] of [['#word-sheet', 'card'], ['.app-search', 'search box']]) {
           const v = await axe(sel);
           check(`${sizeName}, ${light}: axe finds nothing in the first look's ${what}`, Array.isArray(v) && v.length === 0, v);
@@ -270,6 +305,7 @@ async function main() {
       if (sizeName === 'desktop') await key('Escape'); else await click('#close-word-drawer');
       check(`${sizeName}: closing the card leaves the book where the word is`, await cardCloses() && await bookShowing() && await evaluate('location.pathname') === `/page/${today.page_number}`);
       check(`${sizeName}: …with the search box as it always is`, await waitFor(async () => !(await searchBox()).lit, 1000));
+      check(`${sizeName}: …and the rest of the page in use again`, await evaluate(`document.querySelectorAll('.app-main [inert]').length`) === 0, await evaluate(`[...document.querySelectorAll('.app-main [inert]')].map((el) => el.id || el.className)`));
       check(`${sizeName}: …counted as closed`, await counted(mark, 'close today'), firstLooks(mark));
       check(`${sizeName}: …then the book's one-time tip says any word can be tapped`, await waitFor(async () => /Tap any word/.test((await tipText()) ?? ''), 4000), await tipText());
       mark = events().length;
@@ -307,6 +343,19 @@ async function main() {
       await sleep(400);
       await click('#word-first-note');
       check(`${sizeName}: the note takes the reader to the search box`, await cardCloses() && (await focused()) === 'lookup-input', await focused());
+
+      if (sizeName === 'phone') {
+        // Android's Back reaches the card's close watcher through requestClose().
+        mark = events().length;
+        await firstVisit();
+        await cardOpens();
+        await sleep(400);
+        const made = await evaluate('window.__watchers.length');
+        await evaluate('window.__watchers.at(-1)?.requestClose(); true');
+        check('phone: Back closes the first card, and the book stays at the word', made === 1 && await cardCloses() && await evaluate('location.pathname') === `/page/${today.page_number}` && await evaluate('history.length === window.__histStart'),
+          { made, path: await evaluate('location.pathname') });
+        check('phone: …counted as closed', await counted(mark, 'close today'), firstLooks(mark));
+      }
 
       if (sizeName === 'desktop') {
         // The keyboard: Tab goes from the card into the box and back, without closing it; typing closes it.
@@ -383,7 +432,43 @@ async function main() {
       }
       firstWord = 'pass';
 
-      // ── 3. Who else ──
+      // ── 3. A reader quicker than the app (a slow phone): the search box works before the app's scripts do ──
+      const letters = async () => { await realKey('c', 'KeyC', 67, { text: 'c' }); await realKey('a', 'KeyA', 65, { text: 'a' }); };
+      const inBox = (value) => evaluate(`document.activeElement?.id === 'lookup-input' && document.activeElement.value === ${JSON.stringify(value)}`);
+      const listed = () => waitFor(() => evaluate(`document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]').length > 3`), 4000);
+      const drawn = async (url, word = 'pass') => { firstWord = word; asked.length = 0; await fresh(); mark = events().length; return asleep(url, size); };
+      check(`${sizeName}: the page is drawn before the app is awake`, await drawn('/') && !(await evaluate('window.__todayShown')));
+      await press('#lookup-input', size);
+      await letters();
+      check(`${sizeName}: …and its box can be typed in`, await inBox('ca'), await focused());
+      await sleep(500); // the day's word is in hand by now
+      check(`${sizeName}: a reader typing as the app wakes up is left alone`, asked.length === 1 && await wake() && !(await sleep(800)) && !(await exists('#word-sheet')) && await inBox('ca') && await evaluate('location.pathname') === '/page/1',
+        [await cardWord(), await focused(), await evaluate('location.pathname')]);
+      check(`${sizeName}: …with what they typed searched for`, await listed());
+      check(`${sizeName}: …counted as missed, and as a search opened`, await counted(mark, 'missed today') && firstLooks(mark).length === 1 && named('search_opened', mark).length === 1, [firstLooks(mark), named('search_opened', mark).length]);
+      word = hold();
+      await drawn('/', word);
+      await press('#lookup-input', size);
+      await wake();
+      word.go();
+      await sleep(1000);
+      check(`${sizeName}: nor does a late word open over one who has only pressed the box`, !(await exists('#word-sheet')) && await inBox(''), [await cardWord(), await focused()]);
+      await drawn('/');
+      await press(size.mobile ? '.app-main' : '.app-wordmark', size);
+      await wake();
+      check(`${sizeName}: a press anywhere else before then changes nothing: the card opens`, await cardOpens());
+      await drawn('/word/serendipity');
+      check(`${sizeName}: a shared word's card, and the lit box, are there before the app is awake`, (await cardWord())?.toLowerCase() === 'serendipity' && (await searchBox()).lit && (await searchBox()).free && (await searchBox()).apart, await searchBox());
+      await press('#lookup-input', size);
+      await letters();
+      await wake();
+      check(`${sizeName}: …and the box in use then closes the card, the cursor and the letters staying`, await cardCloses() && await inBox('ca') && /^\/page\/\d+$/.test(await evaluate('location.pathname')),
+        [await cardWord(), await focused(), await evaluate('location.pathname')]);
+      check(`${sizeName}: …with what they typed searched for`, await listed());
+      // Counted together, each in a request of its own: they can arrive in either order.
+      check(`${sizeName}: …counted as shown and as searched, once each`, await counted(mark, 'search link') && await counted(mark, 'shown link') && firstLooks(mark).length === 2, firstLooks(mark));
+
+      // ── 4. Who else ──
       const quietReader = async (url, extra) => { asked.length = 0; await fresh(extra); await open(url, size); await sleep(600); };
       await quietReader('/', { panna_saved_words: [{ normalized: 'camel', headword: 'Camel', saved_at: Date.now() }] });
       check(`${sizeName}: an existing reader (saved words, no visited mark) gets Today`, await exists('#today-screen') && !(await exists('#word-sheet')) && await evaluate('location.pathname') === '/' && asked.length === 0);
@@ -407,7 +492,7 @@ async function main() {
       await tab();
       check(`${sizeName}: …whose Tab stays in the card`, await evaluate(`document.querySelector('#word-sheet').contains(document.activeElement)`), await focused());
 
-      // ── 4. The offers: the bookplate after the first lookup, install after the second; one at a time. In the first
+      // ── 5. The offers: the bookplate after the first lookup, install after the second; one at a time. In the first
       // session (the first visit was just now) nothing until the third. ──
       // A controlled install prompt: the browser's own is stopped, and a fake one (with prompt and userChoice) fired.
       const { identifier: fakePrompt } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -418,12 +503,11 @@ async function main() {
       const openWord = (n) => evaluate(`(() => { const el = [...document.querySelectorAll('.entry-text')].filter((el) => { const r = el.getBoundingClientRect(); return el.style.cursor === 'pointer' && r.width > 0 && r.top < innerHeight && r.bottom > 0; })[${n}]; if (!el) return false; el.click(); return true; })()`);
       const axeBoth = async (sel, what) => {
         for (const light of ['day', 'evening']) {
-          await evaluate(`document.documentElement.setAttribute('data-light', '${light}'); true`);
-          await sleep(300);
+          await setLight(light);
           const v = await axe(sel);
           check(`${sizeName}, ${light}: axe finds nothing in the ${what}`, Array.isArray(v) && v.length === 0, v);
         }
-        await evaluate(`document.documentElement.setAttribute('data-light', 'day'); true`);
+        await setLight('day');
       };
       const closeCard = async () => { await sleep(400); await key('Escape'); await cardCloses(); };
       await fresh({ panna_visited: String(Date.now() - 60000), panna_tours: { welcomeDone: true, tipsOff: true } });

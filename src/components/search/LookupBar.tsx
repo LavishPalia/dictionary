@@ -146,6 +146,33 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fill]);
 
+  // The reader puts the cursor in the box, or changes what it says.
+  const boxFocused = () => {
+    setIsOpen(true);
+    setSelectedIndex(0);
+    if (!searchRef.current) {
+      searchRef.current = { settled: null };
+      if (!quietFocusRef.current) track('search_opened');
+    }
+  };
+  const boxTyped = (text: string) => {
+    justSelectedRef.current = null;
+    typedRef.current = true;
+    setVoiceText(null);
+    setQuery(text);
+    setIsOpen(true);
+  };
+  // The box works before the app is awake (on a slow phone, for seconds): a reader already in it has opened a search, and
+  // what they have typed is looked for, not lost.
+  useEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    if (box === document.activeElement) boxFocused();
+    if (box.value) boxTyped(box.value);
+  // once, on mount
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Debounced search; a newer query aborts the request for an older one.
   useEffect(() => {
     const q = query.trim();
@@ -466,22 +493,8 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         autoComplete="off"
         spellCheck="false"
         value={query}
-        onChange={(e) => {
-          onUse?.();
-          justSelectedRef.current = null;
-          typedRef.current = true;
-          setVoiceText(null);
-          setQuery(e.target.value);
-          setIsOpen(true);
-        }}
-        onFocus={() => {
-          setIsOpen(true);
-          setSelectedIndex(0);
-          if (!searchRef.current) {
-            searchRef.current = { settled: null };
-            if (!quietFocusRef.current) track('search_opened');
-          }
-        }}
+        onChange={(e) => { onUse?.(); boxTyped(e.target.value); }}
+        onFocus={boxFocused}
         // Focus moving to the bar's own ✕ or mic keeps the search open; anywhere else ends it. The window losing focus
         // (another window or app) keeps it open, so the focus coming back on return isn't a new search_opened; hiding
         // or closing the tab ends it.

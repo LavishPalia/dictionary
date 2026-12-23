@@ -1053,7 +1053,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     setShowWordDrawer(true);
     return true;
   };
-  const firstLook = useFirstLook(showWordDrawer, openFirstWord);
+  const firstLook = useFirstLook(showWordDrawer, openFirstWord, handleCloseWordDrawer);
   const firstVisitRef = useRef(false);
   useLayoutEffect(() => {
     const html = document.documentElement;
@@ -1073,8 +1073,6 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // once, on mount
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The first card leaves the search box in use: using it closes the card.
-  const searchInstead = firstLook.look ? () => { firstLook.searched(); handleCloseWordDrawer(); } : undefined;
   // Leave Saved / Review / Today for the book because the caller is about to turn to a page (which adds its own
   // history entry): no Back step is spent on the screen being left.
   // `top`: the book opens at the top of the window (as the tabs do), scrolled with the change itself.
@@ -1655,7 +1653,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
             onVoiceWord={handleVoiceWord}
             voiceReady={voiceReady}
             onVoiceReadyDone={() => setVoiceReady(false)}
-            onUse={searchInstead}
+            onUse={firstLook.searchInstead}
           />
         }
         savedCount={savedCount}
@@ -1913,7 +1911,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         heard={heardShown}
         onPickHeard={handlePickHeard}
         firstLook={firstLook.look}
-        onSearchInstead={() => { searchInstead?.(); document.getElementById('lookup-input')?.focus(); }}
+        onSearchInstead={() => { firstLook.searchInstead?.(); document.getElementById('lookup-input')?.focus(); }}
         onGone={firstLook.gone}
       />
 
