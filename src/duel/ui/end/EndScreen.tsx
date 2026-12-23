@@ -9,7 +9,7 @@ import { dayMonth, type Nav } from '../dates';
 import type { FxLayer } from '../fx/layer';
 import { useNet } from '../ranks/WeekCard';
 import { weekOf } from '../../week';
-import { endCopy } from './copy';
+import { endCopy, shareCopy } from './copy';
 import { SealArt } from './SealArt';
 import { WordList } from './WordList';
 
@@ -91,6 +91,13 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
   const flame = streak(won, today);
   const rewards = snap.rewards;
   const dayWon = won.has(date);
+  // A daily game's score can be shared (never in practice): the host shares it, and says "Link copied" if it copied.
+  const shareResult = platform.shareResult;
+  const share = shareResult && !practice ? async () => {
+    const outcome = await shareResult(shareCopy({ you, quill, isToday, day: dayMonth(date) }));
+    if (outcome === 'copy') say('Link copied');
+    else if (outcome === 'failed') say('Couldn’t share or copy the link');
+  } : null;
 
   // This week: the server's total once it has answered; until then, the last known total plus what's waiting.
   useNet(platform.net);
@@ -132,6 +139,12 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
         <p className="end-score" aria-label={`You ${you}, Professor Quill ${quill}`}>
           <b className={you >= quill ? 'lead' : ''}><CountUp to={you} run={counting} /></b> <span>to</span> <b className={`q${quill >= you ? ' lead' : ''}`}><CountUp to={quill} run={counting} /></b>
         </p>
+        {share && (
+          <button type="button" className="end-share" data-end="share" onClick={() => { void share(); }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 14.5V3.5M8 7.5l4-4 4 4" /><path d="M7 10.5H5.5v9h13v-9H17" /></svg>
+            Share your score
+          </button>
+        )}
       </div>
 
       {!practice && (
@@ -161,7 +174,8 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
       <WordList p={p} state={snap.state} panna={platform.panna} say={say} />
       <a className="page-link" href="/play/how" onClick={(e) => { e.preventDefault(); nav('/play/how'); }}>How scoring works</a>
 
-      {toast && <div className="page-toast" role="status">{toast}</div>}
+      {/* Always there, so a screen reader hears each new toast ("Link copied", "Saved to your review deck"). */}
+      <div role="status">{toast && <div className="page-toast">{toast}</div>}</div>
 
       <footer className="end-foot">
         {copy.kind === 'win' && !practice

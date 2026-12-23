@@ -21,6 +21,7 @@
     "test:shell": "node scripts/test-shell-browser.mjs",
     "test:search": "node scripts/test-search-browser.mjs",
     "test:word": "node scripts/test-word-browser.mjs",
+    "test:share-ui": "node scripts/test-share-browser.mjs",
     "test:motion": "node scripts/test-motion-browser.mjs",
     "test:saved": "node scripts/test-saved-browser.mjs",
     "test:saved-search-ui": "node scripts/test-saved-search-browser.mjs",

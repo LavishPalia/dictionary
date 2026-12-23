@@ -1,15 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DictionaryEntry, RelatedWord } from '@/lib/types';
 import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
 import { flyToSaved, haptic } from '@/lib/motion';
 import { SpeechLang, speechUnavailableReason, useSpeaking, useSpeechVoices } from '@/lib/speech';
 import { Button, Chip, IconButton, Sheet } from '@/components/ui';
-import { CloseIcon, MicIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
+import { CloseIcon, MicIcon, ShareIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
 import { ReportForm } from './ReportForm';
 import { REPORTS_ENABLED } from '@/lib/report';
+import { shareLink, shareNotice, siteOrigin, wordShareText, wordShareUrl } from '@/lib/share';
 
 interface WordDetailDrawerProps {
   entry: DictionaryEntry | null;
@@ -81,6 +82,19 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   // Escape and focus); a new word or closing the card goes back to the word.
   const [reporting, setReporting] = useState(false);
   useEffect(() => setReporting(false), [entry?.normalized, isOpen]);
+  // "Link copied" (or why nothing happened) under Save and Share, read out by screen readers; gone after a few seconds.
+  const [shareNote, setShareNote] = useState('');
+  const shareTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => { clearTimeout(shareTimer.current); setShareNote(''); }, [entry?.normalized, isOpen]);
+  useEffect(() => () => clearTimeout(shareTimer.current), []);
+  const share = async (word: DictionaryEntry) => {
+    const outcome = await shareLink({ title: `${word.headword} · Panna`, text: wordShareText(word), url: wordShareUrl(siteOrigin(), word.headword) }, 'word');
+    const note = shareNotice(outcome);
+    if (!note) return;
+    clearTimeout(shareTimer.current);
+    setShareNote(note);
+    shareTimer.current = setTimeout(() => setShareNote(''), 4000);
+  };
   const backFromReport = () => {
     setReporting(false);
     requestAnimationFrame(() => document.getElementById('report-btn')?.focus());
@@ -215,7 +229,11 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
         >
           <StarIcon />{isBookmarked ? 'Saved' : 'Save word'}
         </Button>
+        <Button id="share-word-btn" onClick={() => { void share(entry); }} aria-label={`Share “${entry.headword}”`}>
+          <ShareIcon />Share
+        </Button>
       </div>
+      <p className="word-share-note" id="word-share-note" role="status">{shareNote}</p>
 
       {reviewNote && <p className="word-review-note" id="word-review-note">{reviewNote}</p>}
       {firstLookedUp != null && (

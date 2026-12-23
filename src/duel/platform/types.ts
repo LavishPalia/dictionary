@@ -93,4 +93,7 @@ export interface Platform {
   exitHref: string;
   /** Usage counts, given by the host app (Panna's src/lib/analytics.ts): counts or a type only, never words. */
   track?(name: string, props: Record<string, string | number | boolean>): void;
+  /** Shares a finished game's line with a tagged link to the Duel, given by the host app (Panna's src/lib/share.ts):
+   *  the share sheet on a phone, else the link copied. Counted by the host as a method only. */
+  shareResult?(text: string): Promise<'native' | 'copy' | 'cancelled' | 'failed'>;
 }
