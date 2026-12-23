@@ -221,7 +221,6 @@ export const CoverCinematic: React.FC<CoverCinematicProps> = ({
               color: 'var(--cover-cta)',
               letterSpacing: '0.16em',
               boxShadow: '0 4px 14px rgba(0,0,0,0.4)',
-              transition: 'all 0.2s ease',
               marginBottom: '16px',
               zIndex: 2,
             }}

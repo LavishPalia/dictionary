@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9339;
+const PORT = 9339 + Number(process.env.PANNA_CDP_OFFSET || 0);
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-icons-edge-${process.pid}`);
 const OUT = path.join(process.cwd(), 'public', 'icons');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

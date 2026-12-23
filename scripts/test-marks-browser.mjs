@@ -9,8 +9,8 @@ const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9329;
-const BASE = 'http://localhost:3000';
+const PORT = 9329 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-marks-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;

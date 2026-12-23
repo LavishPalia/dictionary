@@ -3,8 +3,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9225;
-const BASE = 'http://localhost:3000';
+const PORT = 9225 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 // Page numbers come from the API: they change whenever the book is rebuilt.
 async function api(p) {
   const res = await fetch(`${BASE}${p}`);
@@ -101,7 +101,7 @@ async function main() {
       const res = await fetch(`http://127.0.0.1:${PORT}/json/list`);
       if (res.ok) {
         const pages = await res.json();
-        const mainPage = pages.find((p) => p.type === 'page' && p.url.includes('localhost:3000')) || pages[0];
+        const mainPage = pages.find((p) => p.type === 'page' && p.url.startsWith(BASE)) || pages[0];
         if (mainPage && mainPage.webSocketDebuggerUrl) {
           endpoint = mainPage.webSocketDebuggerUrl;
           break;

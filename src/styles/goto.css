@@ -46,8 +46,9 @@
   background: var(--page-wash); color: var(--ink); font: 14px var(--font-fell-sc); letter-spacing: 0.04em;
   cursor: pointer; white-space: nowrap;
 }
-.page-number-btn--phone::before { content: 'p. '; }
-.page-number-btn--phone::after { content: ' ▾'; }
+/* No-break spaces: the page turn's copy of the pill is inline-flex, which drops a plain space at either end. */
+.page-number-btn--phone::before { content: 'p.\00a0'; }
+.page-number-btn--phone::after { content: '\00a0▾'; }
 /* Phone, when the page couldn't be loaded: the same pill, worded as what it does. */
 .page-number-btn--missing {
   min-height: var(--tap); padding: 0 18px; border: 1px solid var(--sepia); border-radius: var(--radius-pill);
@@ -98,6 +99,4 @@
 .letter-bubble-letter { font: 38px/1 var(--font-fell); }
 .letter-bubble-page { margin-top: 4px; font: 12px var(--font-fell-sc); letter-spacing: 0.04em; opacity: 0.9; white-space: nowrap; }
 @keyframes letter-bubble-in { from { opacity: 0; scale: 0.85; } }
-@media (prefers-reduced-motion: reduce) {
-  .letter-bubble { transition: none; animation: none; }
-}
+:where([data-motion='off']) .letter-bubble { transition: none; animation: none; }

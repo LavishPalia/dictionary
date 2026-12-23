@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DictionaryEntry } from '@/lib/types';
 import { describePos } from '@/lib/pos';
-import { flyToSaved } from '@/lib/motion';
+import { flyToSaved, haptic } from '@/lib/motion';
 import { SentenceAnalysis, cleanShared, tokenize } from '@/lib/sentence';
 import { Button, IconButton, Sheet } from '@/components/ui';
 import { CloseIcon, SearchIcon, StarIcon } from '@/components/ui/icons';
@@ -130,7 +130,7 @@ export function SentenceSheet({ open, text, onClose, isSaved, onToggleSave, onOp
               aria-pressed={saved}
               className={saved && justSaved ? 'motion-stamp' : undefined}
               onClick={(event) => {
-                if (!saved) { setJustSaved(true); flyToSaved(event.currentTarget); }
+                if (!saved) { setJustSaved(true); flyToSaved(event.currentTarget); haptic(10); }
                 onToggleSave(entry);
               }}
               style={{ flex: 1 }}

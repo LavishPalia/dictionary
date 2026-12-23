@@ -6,8 +6,8 @@ import fs from 'fs';
 import path from 'path';
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9331;
-const BASE = 'http://localhost:3000';
+const PORT = 9331 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-duel-edge-${process.pid}-${Date.now()}`);
 const P0 = JSON.parse(fs.readFileSync('data/duel/puzzles/p0001.json', 'utf8'));
 const GAME = '/play/game/2026-08-01'; // before the first scheduled date, so it plays the practice puzzle
@@ -178,23 +178,23 @@ async function main() {
      * so dated puzzles are tested without publishing anything. route(null) goes back to the real files.
      * Under 'forget' or 'forget-offline', deleting the player's record answers 204 or fails as offline.
      */
+    // A paused request can be gone by the time we answer it (the page navigated away, or route(null) turned Fetch off): not a test failure.
+    const quiet = (promise) => promise.catch((e) => { if (!/Invalid InterceptionId|Fetch domain is not enabled/.test(String(e?.message))) throw e; });
     let routing = null;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused' || !routing) return;
       const { requestId, request } = m.params;
-      // A paused request can be gone by the time it is answered (the page moved on, or Fetch was enabled again): no failure.
-      const answer = (p) => { p.catch(() => {}); };
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
-      const ok = (body) => send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) });
+      const ok = (body) => quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) }));
       if (request.method === 'DELETE' && request.url.endsWith('/api/duel/players/me')) {
-        if (routing === 'forget-offline') answer(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
-        else answer(send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [], body: '' }));
+        if (routing === 'forget-offline') void quiet(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
+        else void quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [], body: '' }));
       } else if (request.url.includes('/duel/schedule.json')) {
-        if (routing === 'fail') answer(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
-        else answer(ok(FIXTURE_SCHEDULE));
-      } else if (request.url.includes('/duel/p/p0000.v1.test0000.json')) answer(ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8')));
-      else answer(send('Fetch.continueRequest', { requestId }));
+        if (routing === 'fail') void quiet(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
+        else void ok(FIXTURE_SCHEDULE);
+      } else if (request.url.includes('/duel/p/p0000.v1.test0000.json')) void ok(fs.readFileSync('data/duel/puzzles/p0000.json', 'utf8'));
+      else void quiet(send('Fetch.continueRequest', { requestId }));
     });
     const route = async (mode) => {
       // Turning routing off disables Fetch first, so no request is paused while nothing answers it.

@@ -1,15 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { DictionaryEntry, RelatedWord } from '@/lib/types';
 import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
-import { flyToSaved } from '@/lib/motion';
-import { SpeechLang, speechUnavailableReason, useSpeechVoices } from '@/lib/speech';
+import { flyToSaved, haptic } from '@/lib/motion';
+import { SpeechLang, speechUnavailableReason, useSpeaking, useSpeechVoices } from '@/lib/speech';
 import { Button, Chip, IconButton, Sheet } from '@/components/ui';
-import { CloseIcon, MicIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
+import { CloseIcon, MicIcon, ShareIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
 import { ReportForm } from './ReportForm';
 import { REPORTS_ENABLED } from '@/lib/report';
+import { shareLink, shareNotice, siteOrigin, wordShareText, wordShareUrl } from '@/lib/share';
 
 interface WordDetailDrawerProps {
   entry: DictionaryEntry | null;
@@ -70,8 +71,10 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   heard,
   onPickHeard,
 }) => {
-  const [speaking, setSpeaking] = useState<SpeechLang | null>(null);
+  const { speaking, say, stop } = useSpeaking();
   const speech = useSpeechVoices();
+  // The drawer stays mounted, so closing the sheet or changing word must end the audio itself.
+  useEffect(() => { stop(); }, [entry?.normalized, isOpen, stop]);
   // The ink stamp plays only when the reader saves, not when reopening a word saved earlier.
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => setJustSaved(false), [entry?.normalized, isOpen]);
@@ -79,6 +82,19 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   // Escape and focus); a new word or closing the card goes back to the word.
   const [reporting, setReporting] = useState(false);
   useEffect(() => setReporting(false), [entry?.normalized, isOpen]);
+  // "Link copied" (or why nothing happened) under Save and Share, read out by screen readers; gone after a few seconds.
+  const [shareNote, setShareNote] = useState('');
+  const shareTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => { clearTimeout(shareTimer.current); setShareNote(''); }, [entry?.normalized, isOpen]);
+  useEffect(() => () => clearTimeout(shareTimer.current), []);
+  const share = async (word: DictionaryEntry) => {
+    const outcome = await shareLink({ title: `${word.headword} · Panna`, text: wordShareText(word), url: wordShareUrl(siteOrigin(), word.headword) }, 'word');
+    const note = shareNotice(outcome);
+    if (!note) return;
+    clearTimeout(shareTimer.current);
+    setShareNote(note);
+    shareTimer.current = setTimeout(() => setShareNote(''), 4000);
+  };
   const backFromReport = () => {
     setReporting(false);
     requestAnimationFrame(() => document.getElementById('report-btn')?.focus());
@@ -91,22 +107,10 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
     hi: speechUnavailableReason(speech, 'hi'),
   };
 
+  // A second press of the speaker you are hearing stops it; the other language's speaker takes over.
   const playSpeech = (lang: SpeechLang) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis || unavailable[lang]) return;
-
-    window.speechSynthesis.cancel();
-    const text = lang === 'en' ? entry.headword : entry.meaning_hi;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voice = speech.voices[lang];
-    if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang ?? (lang === 'en' ? 'en-IN' : 'hi-IN');
-    utterance.rate = 0.9;
-
-    setSpeaking(lang);
-    utterance.onend = () => setSpeaking(null);
-    utterance.onerror = () => setSpeaking(null);
-
-    window.speechSynthesis.speak(utterance);
+    if (unavailable[lang]) return;
+    say(lang, lang === 'en' ? entry.headword : entry.meaning_hi, speech.voices[lang], lang === 'en' ? 'en-IN' : 'hi-IN');
   };
 
   const pos = describePos(entry.pos);
@@ -118,12 +122,14 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
       id={`speak-${lang}-btn`}
       size="small"
       onClick={() => playSpeech(lang)}
-      disabled={speaking !== null || !!unavailable[lang]}
-      title={unavailable[lang] ?? `Say the ${what} aloud`}
+      disabled={!!unavailable[lang]}
+      title={unavailable[lang] ?? (speaking === lang ? 'Stop' : `Say the ${what} aloud`)}
       // The name starts with the button's own word (English / हिंदी), as voice control expects.
       aria-label={`${lang === 'hi' ? 'हिंदी' : 'English'}: say the ${what} aloud${unavailable[lang] ? ` (${unavailable[lang]})` : ''}`}
+      aria-pressed={speaking === lang}
+      data-speaking={speaking === lang ? '' : undefined}
     >
-      <SpeakerIcon />{label}
+      <SpeakerIcon speaking={speaking === lang} />{label}
     </Button>
   );
 
@@ -216,14 +222,18 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
           aria-pressed={isBookmarked}
           className={isBookmarked && justSaved ? 'motion-stamp' : undefined}
           onClick={(event) => {
-            if (!isBookmarked) { setJustSaved(true); flyToSaved(event.currentTarget); }
+            if (!isBookmarked) { setJustSaved(true); flyToSaved(event.currentTarget); haptic(10); }
             onToggleBookmark(entry);
           }}
           style={{ flex: 1 }}
         >
           <StarIcon />{isBookmarked ? 'Saved' : 'Save word'}
         </Button>
+        <Button id="share-word-btn" onClick={() => { void share(entry); }} aria-label={`Share “${entry.headword}”`}>
+          <ShareIcon />Share
+        </Button>
       </div>
+      <p className="word-share-note" id="word-share-note" role="status">{shareNote}</p>
 
       {reviewNote && <p className="word-review-note" id="word-review-note">{reviewNote}</p>}
       {firstLookedUp != null && (

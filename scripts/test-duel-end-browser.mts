@@ -119,6 +119,30 @@ await run("Duel end screens", async (t: any) => {
   check('reload: no arrival to sit through', !(await evaluate(`document.querySelector('.duel-end').classList.contains('arriving')`)));
   check('reload: no rewards again', !(await exists('[data-rewards]')));
 
+  // Share your score: the score only (no word of the puzzle), with a tagged link to /play.
+  const SHARE_STUBS = `(() => { window.__copied = null; window.__shared = null;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { window.__shared = d; } });
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    return true; })()`;
+  const duelLink = `location.origin + '/play?utm_source=share&utm_medium=reader&utm_campaign=duel'`;
+  const shareBox = await evaluate(`(() => { const b = document.querySelector('[data-end="share"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { tag: b.tagName, text: b.textContent.trim(), h: r.height }; })()`);
+  check('share: a daily game offers Share your score, a 44 px button', shareBox?.tag === 'BUTTON' && shareBox.text === 'Share your score' && shareBox.h >= 44, shareBox);
+  await evaluate(SHARE_STUBS);
+  await click('[data-end="share"]');
+  check('share: a computer copies the tagged /play link', await waitFor(`window.__copied === ${duelLink}`, 3000), await evaluate('window.__copied'));
+  check('share: and says Link copied, in a status region', await waitFor(`document.querySelector('.page-toast')?.textContent === 'Link copied' && document.querySelector('.page-toast').parentElement.getAttribute('role') === 'status'`, 2000));
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await evaluate(SHARE_STUBS);
+  await click('[data-end="share"]');
+  check('share: a phone uses the share sheet, with the tagged /play link', await waitFor(`window.__shared?.url === ${duelLink}`, 3000), await evaluate('window.__shared'));
+  const sharedText: string = (await evaluate('window.__shared?.text')) ?? '';
+  check('share: the text is today\'s result and the score', sharedText === `I played today’s Panna Duel and beat Professor Quill: ${WIN.final.scores.you} to ${WIN.final.scores.quill}.`, sharedText);
+  // Whole words only: two-letter answers (TO, BE) turn up inside ordinary words, and "to" is the score's own.
+  const sharedWords = sharedText.toUpperCase().split(/[^A-Z]+/).filter(w => w && w !== 'TO');
+  check('share: no answer of the puzzle in it', P0.slots.every(x => !sharedWords.includes(x.answer)), sharedText);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 });
+
   // A day whose lost game is still saved: every way onto it deals afresh, rather than reopening that end screen.
   const dealtAfresh = () => waitFor(`location.pathname === '/play/game/${YESTERDAY}' && !location.search.includes('fresh') && Boolean(window.__duel) && window.__duel.snapshot().state.log.length === 0 && !document.querySelector('.duel-end')`, 20000);
   const wonToday = { panna_duel_results: [{ date: TODAY, puzzle: 'p0000.v1', you: 50, quill: 40, at: 'x' }] };
@@ -160,6 +184,7 @@ await run("Duel end screens", async (t: any) => {
   check('practice: the end screen', await lastMove(PRACTICE_LOSS));
   check('practice: no star promised', !(await text('.end-hero')).includes('star'));
   check('practice: no day or streak cards', !(await exists('.end-stats')));
+  check('practice: nothing to share', !(await exists('[data-end="share"]')));
   check('practice: records nothing', !(await evaluate(`localStorage.getItem('panna_duel_results')`)));
   setSchedule(fixture([TWO_AGO, YESTERDAY, TODAY]));
 

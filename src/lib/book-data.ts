@@ -569,3 +569,9 @@ export function getWordOfDay(date: string): DictionaryEntry | null {
   const row = db().prepare('SELECT * FROM entries WHERE normalized = ?').get(pool[hash % pool.length].normalized) as EntryRow;
   return withExamples(withRelated([toEntry(row)]))[0];
 }
+
+/** Every headword with a word page, in book order (for the sitemaps). */
+export function listHeadwords(): string[] {
+  return (db().prepare('SELECT headword FROM entries ORDER BY page_number, col_idx, position_in_col').all() as { headword: string }[])
+    .map((r) => r.headword);
+}

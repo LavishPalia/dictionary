@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { LETTERS, letterAtOffset, letterForPage, railLetter } from '@/lib/letters';
+import { haptic } from '@/lib/motion';
 
 interface LetterRailProps {
   thumbIndex: Record<string, number>;
@@ -46,8 +47,9 @@ export const LetterRail: React.FC<LetterRailProps> = ({ thumbIndex, currentPage,
   const handleMove = (e: React.PointerEvent) => {
     if (!mine(e)) return;
     const next = read(e);
-    // Chrome ignores vibrate (with a console warning) until the page has had a tap: a first-ever drag is silent.
-    if (next && next.inside && next.letter !== dragRef.current!.letter) navigator.vibrate?.(8);
+    // A light tick per letter (haptic obeys the Vibration switch and Motion Off). Chrome ignores vibrate until the page
+    // has had a tap: a first-ever drag is silent.
+    if (next && next.inside && next.letter !== dragRef.current!.letter) haptic(8);
     update(next);
   };
   const handleUp = (e: React.PointerEvent) => {

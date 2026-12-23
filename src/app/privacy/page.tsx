@@ -7,8 +7,9 @@ export const metadata: Metadata = {
   description: 'What Panna keeps on your device, what reaches its server, and how to delete it. No ads, no selling of data.',
 };
 
-// The privacy policy Play links to. Each fact here was checked against the code on 27 Nov 2026; the Usage counts
-// section says what the Credits notice says (src/components/modals/CreditsModal.tsx), so keep the two together.
+// The privacy policy Play links to. Each fact here was checked against the code on 27 Nov 2026 (Usage counts: 24 Dec
+// 2026); the Usage counts section says what the Credits notice says (src/components/modals/CreditsModal.tsx), so keep the
+// two together.
 export default function PrivacyPage() {
   return (
     <LegalPage>
@@ -91,22 +92,26 @@ export default function PrivacyPage() {
         <p>
           To see how the book is used, {APP_NAME} counts visits and actions anonymously with PostHog, on its servers in the
           EU. The counts go through {APP_NAME}’s own address (/relay), not straight to PostHog. They hold a random number for
-          this device, a made-up nickname, the screens you open and the features you use, and how many words you save or
-          review, never which words. They also carry which browser and operating system you use, the kind of device, its
-          screen size and time zone, the site that sent you, and how {APP_NAME} was opened (for example, as an installed
-          app). Your bookplate name is sent only if you tick “Share my name” on your bookplate. No email, IP address or
-          search is recorded. Usage counts are off when you switch off ⋯ → Usage counts, and also when your browser sends
-          Do Not Track or Global Privacy Control. To have your usage counts deleted, write to <Email /> with this device’s
-          usage-counts nickname: it is shown in {NICKNAME_PATH}, under Usage counts.
+          this device, a made-up nickname, the screens you open and the features you use, how long the first screen took to
+          load (with your connection type), the campaign tag of a link that brought you here, whether a search found a word,
+          and how many words you save or review, never which words or what you searched. They also carry which browser and
+          operating system you use, the kind of device, its screen size and time zone, the site that sent you, and how
+          {' '}{APP_NAME} was opened (for example, as an installed app). Your bookplate name is sent only if you tick “Share my
+          name” on your bookplate. No email, IP address or search text is recorded. Usage counts are off when you switch off
+          ⋯ → Usage counts, and also when your browser sends Do Not Track or Global Privacy Control. To have your usage
+          counts deleted, write to <Email /> with this device’s usage-counts nickname: it is shown in {NICKNAME_PATH}, under
+          Usage counts.
         </p>
         <p lang="hi">
           किताब कैसे इस्तेमाल होती है, यह देखने के लिए {APP_NAME_HI} बिना नाम के PostHog से गिनती करता है, जिसके सर्वर यूरोप (EU)
           में हैं। यह गिनती सीधे PostHog नहीं, बल्कि {APP_NAME_HI} के अपने पते (/relay) से होकर जाती है। इसमें होता है: इस डिवाइस के
-          लिए एक रैंडम नंबर, एक बनाया हुआ उपनाम, आप कौन-सी स्क्रीन खोलते हैं और कौन-सी सुविधाएँ इस्तेमाल करते हैं, और कितने शब्द
-          सहेजे या दोहराए, पर कौन-से शब्द, यह कभी नहीं। साथ में यह भी जाता है कि आप कौन-सा ब्राउज़र और ऑपरेटिंग सिस्टम इस्तेमाल
+          लिए एक रैंडम नंबर, एक बनाया हुआ उपनाम, आप कौन-सी स्क्रीन खोलते हैं और कौन-सी सुविधाएँ इस्तेमाल करते हैं, पहली स्क्रीन
+          खुलने में कितना समय लगा (और आपका कनेक्शन कैसा है), आप किस लिंक से आए (उसका कैम्पेन टैग), खोज में शब्द मिला या नहीं,
+          और कितने शब्द सहेजे या दोहराए, पर कौन-से शब्द या आपने क्या खोजा, यह कभी नहीं। साथ में यह भी जाता है कि आप कौन-सा
+          ब्राउज़र और ऑपरेटिंग सिस्टम इस्तेमाल
           करते हैं, किस तरह का डिवाइस (उसकी स्क्रीन का आकार और टाइम ज़ोन), आप किस साइट से आए, और {APP_NAME_HI} कैसे खोला गया
           (जैसे, इंस्टॉल किए गए ऐप की तरह)। आपकी बुकप्लेट का नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my
-          name” पर टिक करें। कोई ईमेल, IP पता या खोज दर्ज नहीं होती। ⋯ → Usage counts बंद करने पर, या ब्राउज़र के Do Not Track
+          name” पर टिक करें। कोई ईमेल, IP पता या खोजा गया शब्द दर्ज नहीं होता। ⋯ → Usage counts बंद करने पर, या ब्राउज़र के Do Not Track
           या Global Privacy Control भेजने पर, यह गिनती बंद रहती है। Usage counts का डेटा मिटवाने के लिए <Email /> पर लिखें, और
           इस डिवाइस का Usage counts उपनाम भी बताएँ; यह {NICKNAME_PATH} में, Usage counts के नीचे दिखता है।
         </p>

@@ -3,7 +3,7 @@
 // Usage: npx tsx scripts/test-api.ts [baseUrl]
 import { CHUNK_PAGES } from '../src/lib/offline';
 
-const BASE = process.argv[2] || 'http://localhost:3000';
+const BASE = process.argv[2] || process.env.PANNA_BASE || 'http://localhost:3000';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {

@@ -17,6 +17,12 @@ export interface DeskState {
   light?: LightVersion;
   /** The one-time note after the first lamp switch has been shown. */
   noted?: boolean;
+  /** Today's notebook as last shown: the words written in, and the count, so only new words are inked in (N1). */
+  ink?: { date: string; words: string[]; count: number };
+  /** The days a goal's brass tick was drawn, and for which goals (N2), so each is drawn once. */
+  ticks?: { date: string; goals: number[] };
+  /** The day today's square in Your progress was last filled with ink (N6). */
+  square?: string;
 }
 
 const KEY = 'panna_desk';
@@ -39,17 +45,38 @@ export function parseDesk(raw: unknown): DeskState {
   if (bookAim && typeof bookAim === 'object' && fraction(bookAim.x) && fraction(bookAim.y)) out.bookAim = { x: bookAim.x as number, y: bookAim.y as number };
   if (r.light === 'A' || r.light === 'B') out.light = r.light;
   if (r.noted === true) out.noted = true;
+  const ink = r.ink as Record<string, unknown> | undefined;
+  if (ink && typeof ink === 'object' && typeof ink.date === 'string' && Array.isArray(ink.words) && ink.words.every((w) => typeof w === 'string')
+    && typeof ink.count === 'number' && Number.isFinite(ink.count)) out.ink = { date: ink.date, words: ink.words as string[], count: ink.count };
+  const ticks = r.ticks as Record<string, unknown> | undefined;
+  if (ticks && typeof ticks === 'object' && typeof ticks.date === 'string' && Array.isArray(ticks.goals) && ticks.goals.every((g) => typeof g === 'number'))
+    out.ticks = { date: ticks.date, goals: ticks.goals as number[] };
+  if (typeof r.square === 'string') out.square = r.square;
   return out;
 }
 
+// What could not be saved, kept for this visit, for when storage can't hold it (blocked, full): the desk still remembers within a visit.
+let session: DeskState = {};
+
 export function readDesk(): DeskState {
-  try { return parseDesk(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return {}; }
+  try { return { ...parseDesk(JSON.parse(localStorage.getItem(KEY) ?? 'null')), ...session }; } catch { return { ...session }; }
 }
 
 export function writeDesk(patch: Partial<DeskState>): DeskState {
   const next = parseDesk({ ...readDesk(), ...patch });
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch {}
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    // Storage works again: what it now holds is the truth, not an older failed patch.
+    // The write stored the whole merged record, so every key held in the fallback is now persisted.
+    session = {};
+  } catch { session = { ...session, ...patch }; }
   return next;
+}
+
+/** Whether the desk can remember across visits. When it can't, one-time moments are shown as their end state instead
+ *  of being played on every load. */
+export function deskCanRemember(): boolean {
+  try { localStorage.setItem(`${KEY}:probe`, '1'); localStorage.removeItem(`${KEY}:probe`); return true; } catch { return false; }
 }
 
 /** Scene units from a stored aim, and back (clamped to the scene's usable area). */

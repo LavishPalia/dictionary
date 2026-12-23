@@ -9,8 +9,8 @@ const CAMEL_PAGE = new Database('data/dictionary.db', { readonly: true })
   .prepare("SELECT page_number FROM entries WHERE normalized = 'camel'").get().page_number;
 
 const EDGE_PATH = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const PORT = 9337;
-const BASE = 'http://localhost:3000';
+const PORT = 9337 + Number(process.env.PANNA_CDP_OFFSET || 0);
+const BASE = process.env.PANNA_BASE || 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-tour-edge-${process.pid}-${Date.now()}`);
 let checks = 0;
 let failures = 0;
@@ -85,17 +85,19 @@ async function main() {
         spot: spot ? { top: spot.top, left: spot.left, bottom: spot.bottom, right: spot.right } : null,
         tip: { top: t.top, left: t.left, bottom: t.bottom, right: t.right }, vw: innerWidth, vh: innerHeight,
         sheet: Boolean(document.querySelector('#word-sheet')), menu: Boolean(document.querySelector('#reading-menu')),
+        moving: document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity),
       };
     })()`);
     const surrounds = (s, selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
       const r = el.getBoundingClientRect(); const s = ${JSON.stringify(s?.spot ?? null)};
       return !!s && s.top <= r.top + 1 && s.left <= r.left + 1 && s.bottom >= r.bottom - 1 && s.right >= r.right - 1; })()`);
-    // The step is showing and its spotlight has settled (sheets slide in, and the spotlight glides after them).
+    // The step is showing and its spotlight has settled (sheets slide in, and the spotlight glides after them). A spot that
+    // holds still is not enough: a sheet can wait a moment before it slides (a View Transition), so nothing may be moving.
     const waitStep = async (count) => {
       let prev = null;
       for (let i = 0; i < 60; i++) {
         const s = await step();
-        if (s?.count?.endsWith(count) && s.spot && prev && JSON.stringify(prev.spot) === JSON.stringify(s.spot)) return s;
+        if (s?.count?.endsWith(count) && s.spot && !s.moving && prev && JSON.stringify(prev.spot) === JSON.stringify(s.spot)) return s;
         prev = s?.count?.endsWith(count) && s.spot ? s : null;
         await sleep(150);
       }
@@ -376,8 +378,12 @@ async function main() {
         await sleep(2000);
       }
       await click('#tip-got-it-btn');
+      const tipOut = await evaluate(`(() => { const l = document.querySelector('#tip-card')?.closest('.tour-layer'); if (!l) return null; const cs = getComputedStyle(l);
+        return { state: l.dataset.state, inert: l.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
+      check(`${sizeName}: "Got it" fades the tip out (154 ms, ease-in), no longer usable as it goes`,
+        tipOut?.state === 'closing' && tipOut.inert && tipOut.anim === 'motion-fade-out 0.154s cubic-bezier(0.4, 0, 1, 1)', tipOut);
       await sleep(300);
-      check(`${sizeName}: "Got it" closes it`, !(await visible('#tip-card')));
+      check(`${sizeName}: "Got it" closes it`, !(await visible('#tip-card')) && !(await evaluate(`Boolean(document.querySelector('#tip-card'))`)));
       await open(`/page/${CAMEL_PAGE}`, size);
       await sleep(1500);
       check(`${sizeName}: and it does not come back`, !(await visible('#tip-card')));
