@@ -42,7 +42,7 @@ import { NEW_WORDS_PER_DAY, nextStep } from '@/lib/learn';
 import type { LearnAction } from '@/lib/learn-content';
 import { iosShortcutLink } from '@/lib/ios-shortcut';
 import { readLaunch } from '@/lib/launch';
-import { browserBlocksCounting, pageview, setUsageCounts, startAnalytics, syncBookplate, track, usageCountsChosen } from '@/lib/analytics';
+import { browserBlocksCounting, markReady, pageview, setUsageCounts, startAnalytics, syncBookplate, track, usageCountsChosen } from '@/lib/analytics';
 import { VISITED_KEY } from '@/lib/first-visit';
 import { OfferDock, FirstVisitHint, sendOfferToMenu } from '@/components/shell/OfferDock';
 import { bookplateOfferDone, endBookplateOffer, loadBookplate, storeBookplate, unshareBookplate, type Bookplate } from '@/lib/bookplate';
@@ -561,6 +561,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const searchRecents = useMemo(() => recentWords(history), [history]);
   // The most recent card open, and whether it was a lookup that counts (read by the repeat-lookup nudge).
   const lastLookupRef = useRef<{ normalized: string; counted: boolean } | null>(null);
+  // How the next word card opens, for its page view (a type only): a word tapped in the book, voice search, a /word/
+  // link, Today's word, or anything else (Saved, History, a share, a tour…). Read and reset as the card opens.
+  const cardFromRef = useRef<'tap' | 'search' | 'link' | 'today' | 'other'>(initialEntry ? 'link' : 'other');
   const recordShown = useCallback((word: LookupWord, source: LookupSource, via: string = source) => {
     // Counted by how it was looked up, never which word.
     track('word_looked_up', { via, found: true });
@@ -747,6 +750,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         const found = await fetchWord(w);
         if (found) {
           notALookup(found.entry);
+          cardFromRef.current = 'link';
           setActiveWordEntry(found.entry);
           setShowWordDrawer(true);
           setHighlightedWord(found.entry.headword);
@@ -838,6 +842,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (found) {
       const page = [leftPage, rightPage, singleMobilePage].find(p => p && [...p.column1, ...p.column2].includes(found));
       recordEntry(found, 'book', page?.page_number ?? found.page_number ?? null);
+      cardFromRef.current = 'tap';
       // The desktop flip layer keeps hidden copies of turned pages: only the entry on screen, and clickable, is the source.
       openCard(found, glideFrom('.entry-headword', found.headword,
         (el) => (el.closest('.entry-text') as HTMLElement | null)?.style.cursor === 'pointer'));
@@ -1117,7 +1122,24 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (!tours.active) pageview(section);
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
   const cardOpen = showWordDrawer && activeWordEntry !== null;
-  useEffect(() => { if (cardOpen && !tours.active) pageview('word'); }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!cardOpen) { cardFromRef.current = 'other'; return; } // set while the card was already open: not this open's
+    const from = cardFromRef.current;
+    cardFromRef.current = 'other';
+    if (!tours.active) pageview('word', { from });
+  }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // page_ready, once per page load: the first screen is drawn and answers taps (hydrated, settings and saved words read,
+  // and on the book its page in hand). Counted after the next paint; a tab opened in the background, which doesn't
+  // paint, counts at once.
+  const firstScreenReady = settingsLoaded && savedLoaded && (section !== 'book' || Boolean(isMobile ? singleMobilePage : leftPage || rightPage));
+  useEffect(() => {
+    if (!firstScreenReady) return;
+    const screen = cardOpen ? 'word' : section;
+    if (document.visibilityState === 'hidden') { markReady(screen); return; }
+    let timer = 0;
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => markReady(screen), 0); });
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  }, [firstScreenReady]); // eslint-disable-line react-hooks/exhaustive-deps
   // One-time tips, the first time each thing is used (never during a tour; the layer waits for its target).
   useEffect(() => {
     if (section !== 'book' || showWordDrawer || showMenu || !isBookOpen || firstVisitHint) return; // the first-visit card says it
@@ -1342,6 +1364,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (!found) { track('word_looked_up', { via: 'voice', found: false }); setLookupFill({ text: word }); return false; }
     const at = found.entry.normalized;
     recordEntry(found.entry, 'voice', found.pageNumber);
+    cardFromRef.current = 'search';
     setHeard({ text: word, alternates: [], at });
     setActiveWordEntry(found.entry);
     setShowWordDrawer(true);
@@ -1444,7 +1467,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       else if (word) {
         const name = (() => { try { return decodeURIComponent(word[1]); } catch { return word[1]; } })();
         fetchWord(name).then((found) => {
-          if (found) { recordEntry(found.entry, 'other', found.pageNumber); setActiveWordEntry(found.entry); setShowWordDrawer(true); }
+          if (found) { recordEntry(found.entry, 'other', found.pageNumber); cardFromRef.current = 'link'; setActiveWordEntry(found.entry); setShowWordDrawer(true); }
           else setShareNote('That word isn’t saved on this device. Connect to look it up.');
         });
       } else setShareNote('That page isn’t saved on this device. Connect to open it.');
@@ -1799,7 +1822,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           isSaved={(key) => bookmarkedWords.some(w => w.normalized === key)}
           onStartReview={() => goTo('review')}
           onContinueReading={(page) => { showBookForNavigation(); setHighlightedWord(''); turnToPage(page); }}
-          onOpenWord={(entry) => { recordEntry(entry, 'other'); openCard(entry, glideFrom('#today-word .today-word', entry.headword)); }}
+          onOpenWord={(entry) => { recordEntry(entry, 'other'); cardFromRef.current = 'today'; openCard(entry, glideFrom('#today-word .today-word', entry.headword)); }}
           onToggleSave={handleToggleWordBookmark}
           showWelcome={tours.showWelcome && !firstVisitHint}
           onTakeTour={() => tours.startTour('start')}
