@@ -1,7 +1,7 @@
-// A first visit (docs/superpowers/specs/2026-11-15-first-visit-design.md): the front page opens on the book, never
-// flashing Today, with the "tap any word" card; the offer dock's bookplate and install cards after the first and second
-// lookups; existing readers, launches and other addresses unchanged. Events are checked against a fake PostHog that
-// answers every /relay request here. Also axe on each card, Day and Evening, desktop and phone.
+// A first visit: a newcomer's first look (the day's word, or a shared word's own link: its card open, the search box lit
+// above it, never a flash of Today), what happens when the word is late or can't be had, and the offer dock's bookplate and
+// install cards, held back in the first session. Existing readers and launches are unchanged. Events are checked against a
+// fake PostHog that answers every /relay request here. Also axe on each card, Day and Evening, desktop and phone.
 // Usage: node scripts/test-first-visit-browser.mjs   (needs the app running on localhost:3000, built off Vercel)
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -80,17 +80,30 @@ async function main() {
 
     // ── The fake PostHog ──
     const requests = [];
+    // The day's word (/api/first-word/N): 'pass' lets it through, 'fail' loses it, hold() keeps it until its go() is called,
+    // { n } answers with another word of the list. `asked` notes each request.
+    let firstWord = 'pass';
+    const asked = [];
+    const hold = () => { let go; const until = new Promise((resolve) => { go = resolve; }); return { until, go }; };
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = message.params;
+      if (request.url.includes('/api/first-word/')) {
+        asked.push(request.url);
+        const mode = firstWord;
+        const answer = () => (mode === 'fail' ? send('Fetch.failRequest', { requestId, errorReason: 'Failed' })
+          : send('Fetch.continueRequest', { requestId, ...(mode.n !== undefined ? { url: `${BASE}/api/first-word/${mode.n}` } : {}) })).catch(() => {}); // the page may be gone
+        if (mode.until) mode.until.then(answer); else answer();
+        return;
+      }
       let body = '';
       try { body = decodeBody(request); } catch (e) { body = `UNDECODABLE ${e.message}`; }
       requests.push({ url: request.url, body });
       send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
         body: Buffer.from('{"status":1}').toString('base64') }).catch(() => {});
     });
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*/relay*' }] });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/relay*' }, { urlPattern: '*/api/first-word/*' }] });
     const events = () => requests.flatMap((r) => eventsIn(r.body));
     const sets = (from = 0) => events().slice(from).map((e) => e.$set ?? e.properties?.$set).filter(Boolean);
     const waitFor = async (test, ms = 12000) => {
@@ -130,6 +143,12 @@ async function main() {
 
     await send('Page.enable');
     await send('Runtime.enable');
+    // Every visit here is someone's first: nothing comes from an earlier one's cache, or from the service worker. The page
+    // counts as focused, as a reader's would.
+    await send('Network.enable');
+    await send('Network.setCacheDisabled', { cacheDisabled: true });
+    await send('Network.setBypassServiceWorker', { bypass: true });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     const named = (name, from = 0) => events().slice(from).filter((e) => e.event === name);
     // Watches every frame from the document's start: was Today ever painted, and how long was history then.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__todayShown = false; window.__histStart = history.length;
@@ -152,90 +171,244 @@ async function main() {
       await sleep(200);
     };
 
+    /** The word the server gives for today's date in this browser. */
+    const wordOfToday = () => evaluate(`(async () => { const d = new Date(), p = (n) => String(n).padStart(2, '0');
+      return (await (await fetch('/api/today?date=' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()))).json()).word; })()`);
+    const cardWord = () => evaluate(`document.querySelector('#word-sheet[role="dialog"] #word-sheet-title')?.textContent ?? null`);
+    const cardOpens = (ms = 6000) => waitFor(async () => (await cardWord()) !== null, ms);
+    const cardCloses = () => waitFor(async () => !(await exists('#word-sheet')), 3000);
+    /** The search box over the page: every part of it can be pressed, and the card leaves it alone. */
+    const searchBox = () => evaluate(`(() => { const box = document.querySelector('.app-lookup').getBoundingClientRect(), card = document.querySelector('#word-sheet')?.getBoundingClientRect();
+      const free = [0.08, 0.5, 0.92].every((f) => Boolean(document.elementFromPoint(box.left + box.width * f, box.top + box.height / 2)?.closest('.app-lookup')));
+      return { free, apart: !card || card.top >= box.bottom || card.left >= box.right, lit: document.documentElement.hasAttribute('data-first-look'),
+        box: [box.left, box.top, box.right, box.bottom], card: card && [card.left, card.top, card.right, card.bottom] }; })()`);
+    const focused = () => evaluate(`document.activeElement?.id ?? null`);
+    const firstLooks = (mark) => named('first_look', mark).map((e) => `${e.properties?.action} ${e.properties?.kind}`);
+    const counted = (mark, what) => waitFor(() => firstLooks(mark).includes(what));
+    /** A real press in the middle of an element: a mouse, or a finger on a phone. */
+    const press = async (sel, size) => {
+      const p = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      if (size.mobile) { // a finger down and up: the browser itself makes the tap's mouse events and click from it
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+        await sleep(60);
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(200);
+        return;
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...p, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...p, button: 'left', clickCount: 1 });
+    };
+    /** A real key press with its own action (Tab moves focus, a letter types). */
+    const realKey = async (keyName, code, vk, { shift = false, text } = {}) => {
+      const common = { key: keyName, code, windowsVirtualKeyCode: vk, modifiers: shift ? 8 : 0 };
+      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...common, ...(text ? { text } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
+      await sleep(80);
+    };
+    const tab = (shift = false) => realKey('Tab', 'Tab', 9, { shift });
+    const tipText = async () => ((await visible('#tip-card')) ? text('#tip-card') : null);
+
     for (const [sizeName, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-      // ── 1. A first visit to the front page opens the book, with the hint ──
-      const runMark = events().length;
-      await fresh();
-      check(`${sizeName}: a first visit hydrates`, await open('/', size));
-      check(`${sizeName}: the book is showing`, await bookShowing());
+      await send('Emulation.setTouchEmulationEnabled', { enabled: size.mobile, maxTouchPoints: size.mobile ? 5 : 1 });
+      const firstVisit = async (word = 'pass') => { firstWord = word; asked.length = 0; await fresh(); return open('/', size); };
+
+      // ── 1. A first visit to the front page: the day's word, its card open over the book ──
+      let mark = events().length;
+      check(`${sizeName}: a first visit hydrates`, await firstVisit());
+      check(`${sizeName}: a word card opens by itself`, await cardOpens());
+      const today = await wordOfToday();
+      check(`${sizeName}: …with the day's word, the one Today shows`, (await cardWord()) === today.headword, [await cardWord(), today.headword]);
+      check(`${sizeName}: …asked for once`, asked.length === 1, asked);
       check(`${sizeName}: Today was never painted`, await evaluate('window.__todayShown') === false);
-      check(`${sizeName}: the address is the book's page 1`, await evaluate('location.pathname') === '/page/1', await evaluate('location.pathname'));
+      check(`${sizeName}: the address is the word's page`, await evaluate('location.pathname') === `/page/${today.page_number}`, await evaluate('location.pathname'));
       check(`${sizeName}: no history entry was added (Back leaves, never to a Today)`, await evaluate('history.length === window.__histStart'), await evaluate('[history.length, window.__histStart]'));
-      check(`${sizeName}: the visit is remembered`, await evaluate(`localStorage.getItem('panna_visited')`) === '1');
-      check(`${sizeName}: the hint card shows`, await waitFor(() => visible('#first-visit-hint'), 4000));
-      const hint = (await text('#first-visit-hint')) ?? '';
-      check(`${sizeName}: the hint says to tap a word, in English and Hindi`, hint.includes('Tap any word for its Hindi meaning') && hint.includes('हिंदी अर्थ'), hint);
+      check(`${sizeName}: the visit is remembered, with its time`, await evaluate(`Math.abs(Date.now() - Number(localStorage.getItem('panna_visited'))) < 60000`), await evaluate(`localStorage.getItem('panna_visited')`));
+      check(`${sizeName}: the book behind is open at the word`, await evaluate(`[...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === ${JSON.stringify(today.headword)} && el.getBoundingClientRect().width > 0) && !document.querySelector('#today-screen')`));
+      if (sizeName === 'phone') check('phone: …with no jump from page 1 waiting under the card', !(await exists('.phone-turn-jump')));
       if (sizeName === 'desktop') check('desktop: the Book button is pressed', await evaluate(`document.querySelector('#open-book-btn').getAttribute('aria-pressed') === 'true'`));
-      await sleep(1500);
-      check(`${sizeName}: the book's one-time tip does not show beside the hint`, !(await visible('#tip-card')));
-      check(`${sizeName}: no Today page view was counted, the book's was`, await waitFor(() => named('$pageview', runMark).some((e) => e.properties?.$pathname === '/page/[n]'))
-        && !named('$pageview', runMark).some((e) => e.properties?.$pathname === '/'), named('$pageview', runMark).map((e) => e.properties?.$pathname));
-      check(`${sizeName}: the hint is counted as shown`, await waitFor(() => named('first_visit_hint', runMark).some((e) => e.properties?.action === 'shown')));
-      // A visitor who searches instead of tapping: the results list is above the card, never under it.
+      check(`${sizeName}: the card is labelled as today's word, in English and Hindi`, (await text('#word-first-label')) === 'Today’s word · आज का शब्द', await text('#word-first-label'));
+      const note = await evaluate(`document.querySelector('#word-first-note')?.innerText ?? ''`);
+      check(`${sizeName}: it says where to type another word, in English and Hindi`, note.includes('Looking for another word? Type it in the search box.') && note.includes('कोई और शब्द? ऊपर खोज में लिखिए।'), note);
+      check(`${sizeName}: …above Save`, await evaluate(`document.querySelector('#word-first-note').getBoundingClientRect().bottom <= document.querySelector('#save-word-btn').getBoundingClientRect().top`));
+      const box = await searchBox();
+      check(`${sizeName}: the search box is lit above the dimmed page, clear of the card`, box.free && box.apart && box.lit, box);
+      check(`${sizeName}: the box says what to do in both languages`, await evaluate(`document.querySelector('#lookup-input').placeholder`) === 'Type a word · शब्द लिखिए');
+      // At the usual width, and at the narrowest of its layout (one row of six buttons beside it, or a small phone).
+      for (const width of [size.width, size.mobile ? 360 : 1024]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: size.mobile ? 640 : 768, deviceScaleFactor: 1, mobile: size.mobile });
+        await sleep(300);
+        const hint = await evaluate(`(() => { const i = document.querySelector('#lookup-input'), s = getComputedStyle(i, '::placeholder'), c = document.createElement('canvas').getContext('2d'); c.font = s.fontStyle + ' ' + s.fontSize + ' ' + s.fontFamily; return { needs: c.measureText(i.placeholder).width, has: i.clientWidth, size: s.fontSize }; })()`);
+        check(`${sizeName}, ${width} px wide: …which fits in it`, hint.needs <= hint.has, hint);
+        const there = await searchBox();
+        check(`${sizeName}, ${width} px wide: the box is free, and clear of the card`, there.free && there.apart, there);
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+      check(`${sizeName}: the card has focus, and is not modal (the box beside it is in use)`, (await focused()) === 'word-sheet' && !(await evaluate(`document.querySelector('#word-sheet').hasAttribute('aria-modal')`)));
+      await sleep(1200);
+      check(`${sizeName}: no tip and no offer over it`, !(await visible('#tip-card')) && !(await exists('#offer-dock')));
+      check(`${sizeName}: it is not a lookup`, [null, '[]'].includes(await evaluate(`localStorage.getItem('panna_history')`)) && named('word_looked_up', mark).length === 0, await evaluate(`localStorage.getItem('panna_history')`));
+      check(`${sizeName}: counted as shown`, await counted(mark, 'shown today'), firstLooks(mark));
+      check(`${sizeName}: page views: the book's and the card's, never Today's`, await waitFor(() => named('$pageview', mark).some((e) => e.properties?.$pathname === '/page/[n]')
+        && named('$pageview', mark).some((e) => e.properties?.$pathname === '/word/[word]' && e.properties?.from === 'first')) && !named('$pageview', mark).some((e) => e.properties?.$pathname === '/'),
+        named('$pageview', mark).map((e) => [e.properties?.$pathname, e.properties?.from]));
+      for (const light of ['day', 'evening']) {
+        await evaluate(`document.documentElement.setAttribute('data-light', '${light}'); true`);
+        await sleep(300);
+        for (const [sel, what] of [['#word-sheet', 'card'], ['.app-search', 'search box']]) {
+          const v = await axe(sel);
+          check(`${sizeName}, ${light}: axe finds nothing in the first look's ${what}`, Array.isArray(v) && v.length === 0, v);
+        }
+      }
+
+      // Which word it was stays on the device: nothing sent names it, its Hindi or its page.
+      const sent = requests.map((r) => `${r.url}\n${r.body}`).join('\n').toLowerCase();
+      const told = [today.headword, today.meaning_hi, `/page/${today.page_number}`, 'first-word'].filter((w) => sent.includes(String(w).toLowerCase()));
+      check(`${sizeName}: no event says which word was shown`, sent.length > 0 && told.length === 0, told);
+
+      // Closing it: the book, with its one-time tip; Today is there afterwards, with its welcome.
+      mark = events().length;
+      if (sizeName === 'desktop') await key('Escape'); else await click('#close-word-drawer');
+      check(`${sizeName}: closing the card leaves the book where the word is`, await cardCloses() && await bookShowing() && await evaluate('location.pathname') === `/page/${today.page_number}`);
+      check(`${sizeName}: …with the search box as it always is`, await waitFor(async () => !(await searchBox()).lit, 1000));
+      check(`${sizeName}: …counted as closed`, await counted(mark, 'close today'), firstLooks(mark));
+      check(`${sizeName}: …then the book's one-time tip says any word can be tapped`, await waitFor(async () => /Tap any word/.test((await tipText()) ?? ''), 4000), await tipText());
+      mark = events().length;
+      await click(sizeName === 'phone' ? '#nav-today-btn' : '#open-today-btn');
+      check(`${sizeName}: opening Today later in the first visit counts a Today page view`, await waitFor(() => named('$pageview', mark).some((e) => e.properties?.$pathname === '/')), named('$pageview', mark).map((e) => e.properties?.$pathname));
+      asked.length = 0;
+      await open('/', size);
+      check(`${sizeName}: the next open of / is Today, with its welcome card`, await exists('#today-screen') && await evaluate('location.pathname') === '/' && await waitFor(() => visible('#today-welcome'), 3000));
+      check(`${sizeName}: …and no word was asked for or opened`, asked.length === 0 && !(await exists('#word-sheet')) && !(await searchBox()).lit, asked);
+
+      // Pressing the search box: the card makes way, and the box is ready to type in.
+      mark = events().length;
+      await firstVisit();
+      await cardOpens();
+      await sleep(400);
+      await press('#lookup-input', size);
+      check(`${sizeName}: pressing the search box closes the card`, await cardCloses());
+      check(`${sizeName}: …with the cursor in the box`, (await focused()) === 'lookup-input', await focused());
       await type('ca');
       const covered = await evaluate(`(() => { const p = document.querySelector('#lookup-panel').getBoundingClientRect();
         // the results shown: inside the list's own box (it scrolls) and on screen
         const opts = [...document.querySelectorAll('#lookup-panel[data-state="open"] [role="option"]')].filter((o) => { const r = o.getBoundingClientRect(); const y = r.top + r.height / 2; return r.height > 0 && y > p.top && y < p.bottom && y < innerHeight; });
-        return opts.filter((o) => { const r = o.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !top || !document.querySelector('#lookup-panel').contains(top); }).map((o) => o.textContent.slice(0, 20)); })()`);
-      check(`${sizeName}: every search result on screen is above the hint card`, Array.isArray(covered) && covered.length === 0, covered);
-      await key('Escape'); await sleep(300);
-      await evaluate(`document.activeElement?.blur(); true`);
-      for (const light of ['day', 'evening']) {
-        await evaluate(`document.documentElement.setAttribute('data-light', '${light}'); true`);
-        await sleep(300);
-        const v = await axe('#first-visit-hint');
-        check(`${sizeName}, ${light}: axe finds nothing in the hint`, Array.isArray(v) && v.length === 0, v);
-      }
-      // Got it: gone, the welcome is done, and the book's tip never comes.
-      let mark = events().length;
-      await click('#first-visit-ok');
-      const dockOut = await evaluate(`(() => { const d = document.querySelector('#offer-dock'); if (!d) return null; const cs = getComputedStyle(d);
-        return { state: d.dataset.state, inert: d.inert, anim: [cs.animationName, cs.animationDuration, cs.animationTimingFunction].join(' ') }; })()`);
-      check(`${sizeName}: Got it slides the dock away (154 ms, ease-in), no longer usable as it goes`,
-        dockOut?.state === 'closing' && dockOut.inert && dockOut.anim === 'offer-out 0.154s cubic-bezier(0.4, 0, 1, 1)', dockOut);
-      await sleep(400);
-      check(`${sizeName}: Got it hides the hint`, !(await exists('#first-visit-hint')));
-      check(`${sizeName}: …and counts as the welcome answered`, (await tours()).welcomeDone === true, await tours());
-      check(`${sizeName}: …and is counted`, await waitFor(() => named('first_visit_hint', mark).some((e) => e.properties?.action === 'dismiss')));
+        return { n: opts.length, under: opts.filter((o) => { const r = o.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !top || !document.querySelector('#lookup-panel').contains(top); }).map((o) => o.textContent.slice(0, 20)) }; })()`);
+      check(`${sizeName}: every search result on screen can be pressed`, covered.n > 2 && covered.under.length === 0, covered);
       await sleep(1500);
-      check(`${sizeName}: the book's tip does not follow it`, !/Tap any word/.test((await text('#tip-card')) ?? ''), await text('#tip-card'));
-      mark = events().length;
-      await click(sizeName === 'phone' ? '#nav-today-btn' : '#open-today-btn');
-      check(`${sizeName}: opening Today later in the first visit counts a Today page view`, await waitFor(() => named('$pageview', mark).some((e) => e.properties?.$pathname === '/')), named('$pageview', mark).map((e) => e.properties?.$pathname));
-      // The next open of the front page is Today, with no welcome card.
-      await open('/', size);
-      check(`${sizeName}: the next open of / is Today`, await exists('#today-screen') && await evaluate('location.pathname') === '/');
-      check(`${sizeName}: …with no welcome card and no hint`, !(await visible('#today-welcome')) && !(await exists('#first-visit-hint')));
+      check(`${sizeName}: no tip while the reader is in the box`, !(await visible('#tip-card')));
+      await click('#lookup-panel [role="option"]');
+      check(`${sizeName}: a picked word is the first lookup`, await waitFor(() => named('word_looked_up', mark).length === 1), named('word_looked_up', mark).length);
+      if (sizeName === 'phone') check('phone: …and out of the box, the tip comes', await waitFor(async () => /Tap any word/.test((await tipText()) ?? ''), 4000));
+      check(`${sizeName}: the first look counts one search, and no close`, await counted(mark, 'search today') && firstLooks(mark).join() === 'shown today,search today', firstLooks(mark));
 
-      // ── 2. The tour from the hint ──
-      await fresh();
-      await open('/', size);
-      await waitFor(() => exists('#first-visit-hint'), 4000);
-      mark = events().length;
-      await click('#first-visit-tour');
-      check(`${sizeName}: Take the tour starts the Getting started tour`, await waitFor(() => exists('#tour-tip'), 4000) && /Getting started/.test((await text('#tour-count')) ?? ''), await text('#tour-count'));
-      check(`${sizeName}: …the hint is gone (once its card has slid away)`, await waitFor(async () => !(await exists('#first-visit-hint')), 1000));
-      check(`${sizeName}: …and counted`, await waitFor(() => named('first_visit_hint', mark).some((e) => e.properties?.action === 'tour')));
-      await click('#tour-close-btn');
+      // The note leads there too.
+      await firstVisit();
+      await cardOpens();
       await sleep(400);
+      await click('#word-first-note');
+      check(`${sizeName}: the note takes the reader to the search box`, await cardCloses() && (await focused()) === 'lookup-input', await focused());
 
-      // ── 3. Not a first visit ──
-      await fresh({ panna_saved_words: [{ normalized: 'camel', headword: 'Camel', saved_at: Date.now() }] });
+      if (sizeName === 'desktop') {
+        // The keyboard: Tab goes from the card into the box and back, without closing it; typing closes it.
+        mark = events().length;
+        await firstVisit();
+        await cardOpens();
+        await sleep(400);
+        await evaluate(`document.querySelector('#see-on-page-btn').focus(); true`);
+        await tab();
+        check('keyboard: Tab from the card\'s last control goes to the search box', (await focused()) === 'lookup-input', await focused());
+        check('keyboard: …and the card stays', (await cardWord()) !== null && firstLooks(mark).join() !== 'shown today,search today');
+        await tab(true);
+        check('keyboard: Shift+Tab goes back to the card\'s last control', (await focused()) === 'see-on-page-btn', await focused());
+        await evaluate(`document.querySelector('#close-word-drawer').focus(); true`);
+        await tab(true);
+        const last = await evaluate(`document.activeElement?.closest('.app-search') ? document.activeElement.id : null`);
+        check('keyboard: Shift+Tab from the card\'s first control goes to the end of the search box', last !== null, await focused());
+        await tab();
+        check('keyboard: …and Tab from there back to the card\'s first control', (await focused()) === 'close-word-drawer', await focused());
+        await evaluate(`document.querySelector('#lookup-input').focus(); true`);
+        await realKey('s', 'KeyS', 83, { text: 's' });
+        check('keyboard: a letter typed in the box closes the card and stays in the box', await cardCloses() && await evaluate(`document.activeElement.id === 'lookup-input' && document.activeElement.value === 's'`),
+          await evaluate(`[document.activeElement?.id, document.querySelector('#lookup-input').value]`));
+        check('keyboard: …counted as a search', await counted(mark, 'search today'), firstLooks(mark));
+        await firstVisit();
+        await cardOpens();
+        await realKey('/', 'Slash', 191, { text: '/' });
+        check('keyboard: / closes the card and opens an empty box', await cardCloses() && await evaluate(`document.activeElement.id === 'lookup-input' && document.activeElement.value === ''`),
+          await evaluate(`[document.activeElement?.id, document.querySelector('#lookup-input').value]`));
+      }
+
+      // Another word from the card: it is no longer today's, and the box stays lit.
+      const related = await evaluate(`(async () => { for (let n = 0; n < 40; n++) { const f = await (await fetch('/api/first-word/' + n)).json();
+        const e = f.pages.flatMap((p) => [...p.column1, ...p.column2]).find((x) => x.normalized === f.word); if (e.similar?.length) return { n, headword: e.headword }; } return null; })()`);
+      mark = events().length;
+      await firstVisit({ n: related.n });
+      await cardOpens();
+      check(`${sizeName}: a word with similar words opens`, (await cardWord()) === related.headword, await cardWord());
+      await click('#word-similar button');
+      check(`${sizeName}: a similar word opens in the same card`, await waitFor(async () => ![null, related.headword].includes(await cardWord()), 4000), await cardWord());
+      check(`${sizeName}: …without today's label; the note and the lit box stay`, !(await exists('#word-first-label')) && await visible('#word-first-note') && (await searchBox()).lit);
+      check(`${sizeName}: …counted`, await counted(mark, 'related today'), firstLooks(mark));
+      await click('#word-back-btn');
+      check(`${sizeName}: back to the day's word, with its label`, await waitFor(async () => (await cardWord()) === related.headword && await exists('#word-first-label'), 3000));
+
+      // ── 2. The word late, or not at all ──
+      mark = events().length;
+      await firstVisit('fail');
+      check(`${sizeName}: no word to be had: the book, at its page 1`, await bookShowing() && await evaluate('location.pathname') === '/page/1' && !(await exists('#word-sheet')) && !(await searchBox()).lit, await evaluate('location.pathname'));
+      check(`${sizeName}: …with its tip`, await waitFor(async () => /Tap any word/.test((await tipText()) ?? ''), 4000), await tipText());
+      check(`${sizeName}: …counted as missed`, await counted(mark, 'missed today') && firstLooks(mark).length === 1, firstLooks(mark));
+      let word = hold();
+      await firstVisit(word);
+      check(`${sizeName}: a slow word: the book meanwhile, with nothing over it`, await bookShowing() && !(await exists('#word-sheet')) && !(await visible('#tip-card')));
+      word.go();
+      check(`${sizeName}: …then the card`, await cardOpens(5000) && await evaluate('location.pathname') === `/page/${today.page_number}` && (await searchBox()).lit, await evaluate('location.pathname'));
+      mark = events().length;
+      word = hold();
+      await firstVisit(word);
+      await press('#lookup-input', size);
+      await type('ca');
+      word.go();
+      await sleep(1000);
+      check(`${sizeName}: a reader who is searching by then is left alone`, !(await exists('#word-sheet')) && await evaluate('location.pathname') === '/page/1' && await evaluate(`document.querySelector('#lookup-input').value === 'ca'`), await cardWord());
+      check(`${sizeName}: …counted as missed`, await counted(mark, 'missed today') && firstLooks(mark).length === 1, firstLooks(mark));
+      if (sizeName === 'desktop') {
+        mark = events().length;
+        word = hold();
+        await firstVisit(word);
+        check('a word that takes too long (4 s) is given up', await counted(mark, 'missed today'), firstLooks(mark));
+        word.go();
+        await sleep(1000);
+        check('…and does not open over the book later', !(await exists('#word-sheet')) && await evaluate('location.pathname') === '/page/1');
+      }
+      firstWord = 'pass';
+
+      // ── 3. Who else ──
+      const quietReader = async (url, extra) => { asked.length = 0; await fresh(extra); await open(url, size); await sleep(600); };
+      await quietReader('/', { panna_saved_words: [{ normalized: 'camel', headword: 'Camel', saved_at: Date.now() }] });
+      check(`${sizeName}: an existing reader (saved words, no visited mark) gets Today`, await exists('#today-screen') && !(await exists('#word-sheet')) && await evaluate('location.pathname') === '/' && asked.length === 0);
+      await quietReader('/?utm_source=instagram&fbclid=abc');
+      check(`${sizeName}: a link with tracking parameters is still a first visit`, await cardOpens() && await exists('#word-first-label'), await evaluate('location.pathname'));
+      await quietReader('/?share_text=camel');
+      check(`${sizeName}: a share launch on / is not a first visit`, !(await exists('#word-first-label')) && !(await searchBox()).lit && asked.length === 0);
+      mark = events().length;
+      await quietReader('/word/serendipity');
+      check(`${sizeName}: a first open at a word's address: its card, with the note and the lit box`, (await cardWord())?.toLowerCase() === 'serendipity' && await visible('#word-first-note') && (await searchBox()).lit && (await searchBox()).free && (await searchBox()).apart, await searchBox());
+      check(`${sizeName}: …but not called today's word`, !(await exists('#word-first-label')) && asked.length === 0);
+      check(`${sizeName}: …and counted as a link`, await counted(mark, 'shown link'), firstLooks(mark));
+      await press('#lookup-input', size);
+      check(`${sizeName}: …pressing the box closes it, at the word's page`, await cardCloses() && /^\/page\/\d+$/.test(await evaluate('location.pathname')) && (await focused()) === 'lookup-input', await evaluate('location.pathname'));
       await open('/', size);
-      check(`${sizeName}: an existing reader (saved words, no visited mark) gets Today`, await exists('#today-screen') && !(await exists('#first-visit-hint')) && await evaluate('location.pathname') === '/');
-      await fresh();
-      await open('/?utm_source=instagram&fbclid=abc', size);
-      check(`${sizeName}: a link with tracking parameters is still a first visit`, await waitFor(() => exists('#first-visit-hint'), 4000) && await evaluate('location.pathname') === '/page/1', await evaluate('location.pathname'));
-      await fresh();
-      await open('/?share_text=camel', size);
-      await sleep(800);
-      check(`${sizeName}: a share launch on / is not a first visit`, !(await exists('#first-visit-hint')) && await evaluate('location.pathname') !== '/page/1', await evaluate('location.pathname'));
-      await fresh();
-      await open('/word/serendipity', size);
-      await sleep(800);
-      check(`${sizeName}: a first open at a word's address shows the word, no hint`, await exists('#word-sheet') && !(await exists('#first-visit-hint')));
+      check(`${sizeName}: …and the next open of / is Today`, await exists('#today-screen') && !(await exists('#word-sheet')));
+      await quietReader('/word/serendipity', { panna_visited: '1', panna_tours: { welcomeDone: true, tipsOff: true } });
+      check(`${sizeName}: a returning reader's word link is as it was: a modal card, no note, no lit box`, (await cardWord()) !== null && !(await visible('#word-first-note')) && !(await searchBox()).lit
+        && await evaluate(`document.querySelector('#word-sheet').getAttribute('aria-modal') === 'true'`));
+      await evaluate(`document.querySelector('#see-on-page-btn').focus(); true`);
+      await tab();
+      check(`${sizeName}: …whose Tab stays in the card`, await evaluate(`document.querySelector('#word-sheet').contains(document.activeElement)`), await focused());
 
-      // ── 4. The offers: the bookplate after the first lookup, install after the second; one at a time ──
+      // ── 4. The offers: the bookplate after the first lookup, install after the second; one at a time. In the first
+      // session (the first visit was just now) nothing until the third. ──
       // A controlled install prompt: the browser's own is stopped, and a fake one (with prompt and userChoice) fired.
       const { identifier: fakePrompt } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         window.addEventListener('beforeinstallprompt', (e) => { if (!e.__fake) e.stopImmediatePropagation(); }, true);
@@ -252,10 +425,18 @@ async function main() {
         }
         await evaluate(`document.documentElement.setAttribute('data-light', 'day'); true`);
       };
-      await fresh();
-      await open('/', size);
-      await waitFor(() => exists('#first-visit-hint'), 4000);
-      await click('#first-visit-ok');
+      const closeCard = async () => { await sleep(400); await key('Escape'); await cardCloses(); };
+      await fresh({ panna_visited: String(Date.now() - 60000), panna_tours: { welcomeDone: true, tipsOff: true } });
+      await open('/page/16', size);
+      for (const n of [0, 1]) {
+        await openWord(n); await cardOpens(); await closeCard();
+        await sleep(1200);
+        check(`${sizeName}: first session, lookup ${n + 1}: nothing is offered`, !(await exists('#offer-dock')));
+      }
+      await openWord(2); await cardOpens(); await closeCard();
+      check(`${sizeName}: first session: the bookplate after the third`, await waitFor(() => exists('#offer-dock #today-bookplate'), 4000));
+      await fresh({ panna_visited: '1', panna_tours: { welcomeDone: true, tipsOff: true } });
+      await open('/page/16', size);
       await sleep(2500);
       check(`${sizeName}: no lookup yet: no bookplate offer`, !(await exists('#today-bookplate')));
       mark = events().length;
@@ -264,7 +445,7 @@ async function main() {
       check(`${sizeName}: the dock stays hidden while the word card is open`, !(await exists('#offer-dock')));
       await key('Escape');
       check(`${sizeName}: after the first lookup the bookplate offer shows in the dock`, await waitFor(() => exists('#offer-dock #today-bookplate'), 4000));
-      check(`${sizeName}: …and only it`, !(await exists('#install-offer')) && !(await exists('#first-visit-hint')));
+      check(`${sizeName}: …and only it`, !(await exists('#install-offer')));
       check(`${sizeName}: …counted as shown`, await waitFor(() => named('bookplate_offer', mark).some((e) => e.properties?.action === 'shown')));
       if (sizeName === 'phone') {
         const r = await evaluate(`(() => { const d = document.querySelector('#offer-dock').getBoundingClientRect(); const n = document.querySelector('.app-bottomnav').getBoundingClientRect(); return { dock: d.bottom, nav: n.top }; })()`);
@@ -284,8 +465,7 @@ async function main() {
       check(`${sizeName}: …counted as shown, with the prompt platform`, await waitFor(() => named('install_offer', mark).some((e) => e.properties?.action === 'shown' && e.properties?.platform === 'prompt')));
       await axeBoth('#install-offer', 'install offer');
       await click(sizeName === 'phone' ? '#nav-review-btn' : '#open-review-btn');
-      await sleep(800);
-      check(`${sizeName}: the dock is hidden on Review`, !(await exists('#offer-dock')));
+      check(`${sizeName}: the dock is hidden on Review`, await waitFor(async () => await exists('#close-review-btn') && !(await exists('#offer-dock')), 4000));
       await click('#close-review-btn');
       await sleep(800);
       check(`${sizeName}: …and back after it`, await waitFor(() => exists('#install-offer'), 3000));

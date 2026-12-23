@@ -11,6 +11,7 @@ import { CloseIcon, MicIcon, ShareIcon, SpeakerIcon, StarIcon } from '@/componen
 import { ReportForm } from './ReportForm';
 import { REPORTS_ENABLED } from '@/lib/report';
 import { shareLink, shareNotice, siteOrigin, wordShareText, wordShareUrl } from '@/lib/share';
+import type { FirstLook } from '@/components/shell/useFirstLook';
 
 interface WordDetailDrawerProps {
   entry: DictionaryEntry | null;
@@ -39,6 +40,12 @@ interface WordDetailDrawerProps {
   heard?: { text: string; alternates: string[] } | null;
   /** Show one of the heard alternates in this sheet (the strip stays). */
   onPickHeard?: (headword: string) => void;
+  /** This is a newcomer's first card: the search box stays in use beside it, and the day's word is labelled as such. */
+  firstLook?: FirstLook | null;
+  /** The first card's note about the search box was pressed. */
+  onSearchInstead: () => void;
+  /** The card has left the screen. */
+  onGone: () => void;
 }
 
 /** The sentence with the headword in <b>; a blank that does not fit the sentence is ignored. */
@@ -70,6 +77,9 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   dataVersion,
   heard,
   onPickHeard,
+  firstLook,
+  onSearchInstead,
+  onGone,
 }) => {
   const { speaking, say, stop } = useSpeaking();
   const speech = useSpeechVoices();
@@ -135,7 +145,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
 
   return (
     <Sheet open={isOpen} onClose={onClose} labelledBy="word-sheet-title" id="word-sheet" scrimId="word-drawer-backdrop" variant="side"
-      backCloses={() => !window.location.pathname.startsWith('/word/')}>
+      backCloses={() => !window.location.pathname.startsWith('/word/')} reach={firstLook ? '.app-search' : undefined} onGone={onGone}>
       {heard && (
         <p className="word-heard" id="word-heard" role="status">
           <MicIcon />Heard <i>{heard.text}</i>
@@ -156,6 +166,9 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
               aria-label={`Back to “${backTo}”`}>
               ‹ {backTo}
             </button>
+          )}
+          {firstLook?.kind === 'today' && firstLook.word === entry.normalized && (
+            <p className="word-first-label" id="word-first-label">Today’s word · <span lang="hi">आज का शब्द</span></p>
           )}
           <div className="word-title-row">
             <h2 id="word-sheet-title" className="word-title">{entry.headword}</h2>
@@ -210,6 +223,11 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
       )}
 
       <hr className="ui-divider" />
+      {/* Shown on a newcomer's first card only (first-look.css, by the mark on <html>), so a shared link has it from the first paint. */}
+      <button type="button" className="word-first-note" id="word-first-note" onClick={onSearchInstead}>
+        Looking for another word? Type it in the search box.
+        <span lang="hi">कोई और शब्द? ऊपर खोज में लिखिए।</span>
+      </button>
       {nudge && !isBookmarked && (
         <p className="word-nudge" id="word-nudge">
           You’ve looked this up <b>{nudge.times} times</b> this {nudge.span}. Save it, and Review will help it stick.

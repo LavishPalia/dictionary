@@ -37,6 +37,9 @@ interface LookupBarProps {
   fill?: LookupFill;
   /** Called with every change of the box's text, typed or filled. */
   onQueryChange?: (query: string) => void;
+  /** Given while a card is open that leaves the box in use (a newcomer's first look): called as the reader uses the box, by
+   *  a press anywhere in it, a letter, an arrow, Enter or "/". Tab only passes through it, so focus alone is not use. */
+  onUse?: () => void;
 }
 
 // Display order of result groups, and their labels. Hindi labels lead for Hindi groups, as in the mockups.
@@ -71,8 +74,10 @@ const PANEL_IN_MS = 140;
 const HOLD_MS = 300;
 
 export const LookupBar: React.FC<LookupBarProps> = ({
-  onSelectWord, onSelectRecent, recent, onOpenHistory, onBrowseLetter, totalEntries, online, onVoiceWord, voiceReady, onVoiceReadyDone, fill, onQueryChange,
+  onSelectWord, onSelectRecent, recent, onOpenHistory, onBrowseLetter, totalEntries, online, onVoiceWord, voiceReady, onVoiceReadyDone, fill, onQueryChange, onUse,
 }) => {
+  const onUseRef = useRef(onUse);
+  onUseRef.current = onUse;
   const [query, setOwnQuery] = useState('');
   const onQueryChangeRef = useRef(onQueryChange);
   onQueryChangeRef.current = onQueryChange;
@@ -205,8 +210,9 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (!onUseRef.current && document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
+      onUseRef.current?.();
       inputRef.current?.focus();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -290,6 +296,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   const choose = (option: Option) => (option.kind === 'recent' ? handleSelectRecent(option.recent) : handleSelect(option.result));
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) onUse?.();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!panelOpen) { setIsOpen(true); setSelectedIndex(0); return; }
@@ -444,7 +451,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   ) : null, panelOpen);
 
   return (
-    <div ref={containerRef} className="app-lookup" style={{ zIndex: 50 }}>
+    <div ref={containerRef} className="app-lookup" style={{ zIndex: 50 }} onPointerDownCapture={onUse} onClickCapture={onUse}>
       <SearchIcon />
       <label htmlFor="lookup-input" className="ui-visually-hidden">Look up a word in English or Hindi</label>
       <input
@@ -460,6 +467,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         spellCheck="false"
         value={query}
         onChange={(e) => {
+          onUse?.();
           justSelectedRef.current = null;
           typedRef.current = true;
           setVoiceText(null);
@@ -479,7 +487,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         // or closing the tab ends it.
         onBlur={(e) => { if (document.hasFocus() && !containerRef.current?.contains(e.relatedTarget as Node | null)) endSearch(); }}
         onKeyDown={handleKeyDown}
-        placeholder="Search English or हिंदी…"
+        placeholder="Type a word · शब्द लिखिए"
       />
       {query ? (
         <button type="button" className="lookup-clear" aria-label="Clear search" onClick={clearQuery}>✕</button>

@@ -12,6 +12,7 @@ import '@/styles/desk.css';
 import '@/styles/book-lamp.css';
 import '@/styles/bookplate.css';
 import '@/styles/offers.css';
+import '@/styles/first-look.css';
 import '@/styles/tour.css';
 import '@/styles/learn.css';
 import '@/styles/progress.css';
@@ -19,7 +20,7 @@ import '@/styles/motion.css';
 import '@/styles/color-mix-fallback.css'; // last, so its rules win where color-mix() is unsupported
 import { Caveat, IM_Fell_English, IM_Fell_English_SC, Tiro_Devanagari_Hindi } from 'next/font/google';
 import { PRE_PAINT_SCRIPT } from '@/lib/lighting';
-import { FIRST_VISIT_PRE_PAINT } from '@/lib/first-visit';
+import { FIRST_VISIT_PRE_PAINT } from '@/lib/first-visit-pre-paint';
 import { MOTION_PRE_PAINT } from '@/lib/motion-level';
 import { DUEL_ENTRY_PRE_PAINT } from '@/lib/duel-entry-pre-paint';
 import { SITE_URL } from '@/lib/site-url';
