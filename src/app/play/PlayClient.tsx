@@ -5,11 +5,17 @@ import { useEffect, useMemo } from 'react';
 import { webPlatform } from '../../duel/platform/web';
 import { markDuelSeen } from '../../duel/platform/web/entry';
 import { registerServiceWorker } from '../../lib/offline';
-import { pageview, startAnalytics, track } from '../../lib/analytics';
+import { markReady, pageview, startAnalytics, track } from '../../lib/analytics';
 import { landDuelEntry } from '../../lib/duel-entry';
 
 // The game runs only in the browser: it needs the screen size, touch and audio from the first frame.
-const DuelApp = dynamic(() => import('../../duel/ui/DuelApp'), { ssr: false });
+// Usage counts' page_ready: the Duel is usable once its code has arrived and drawn (after the next paint; at once in a
+// tab opened in the background, which doesn't paint).
+const DuelApp = dynamic(() => import('../../duel/ui/DuelApp').then((m) => {
+  if (document.visibilityState === 'hidden') markReady('play');
+  else requestAnimationFrame(() => requestAnimationFrame(() => markReady('play')));
+  return m;
+}), { ssr: false });
 
 export default function PlayClient() {
   const platform = useMemo(() => ({ ...webPlatform(), track }), []);
