@@ -90,6 +90,7 @@
     "test:analytics-ui": "node scripts/test-analytics-browser.mjs",
     "test:bookplate": "tsx scripts/test-bookplate.ts",
     "test:offers": "tsx scripts/test-offers.ts",
+    "test:word-of-day": "tsx scripts/test-word-of-day.ts",
     "test:bookplate-ui": "node scripts/test-bookplate-browser.mjs",
     "test:first-visit-ui": "node scripts/test-first-visit-browser.mjs",
     "test:duel-api": "tsx scripts/test-duel-api.ts",

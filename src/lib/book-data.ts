@@ -2,11 +2,12 @@
 // Never import this from a client component.
 import path from 'path';
 import Database from 'better-sqlite3';
-import { BookMeta, BookPage, DictionaryEntry } from './types';
+import { BookMeta, BookPage, DictionaryEntry, FirstWord } from './types';
 import { damerauLevenshtein } from './search-distance';
 import { normalizeHindi } from './hindi';
 import { hinglishKey, spellingDistance, spellsWhole } from './hinglish';
 import { tokenize, pickWord, capitalisedShare, UNCOMMON_RANK, type SentenceAnalysis, type SentenceToken } from './sentence';
+import { WORDS_OF_THE_DAY, wordOfDayIndex } from './word-of-day';
 
 const DB_FILE = path.join(process.cwd(), 'data', 'dictionary.db');
 
@@ -551,23 +552,16 @@ export function locateWords(words: string[]): Record<string, number> {
 // Grammar words (the, of, and…) make poor words of the day: learners know them, and they have no single meaning.
 export const GRAMMAR_POS = ['art.', 'prep.', 'pron.', 'det.', 'conj.', 'num.', 'interj.', 'aux. v.', 'modal v.'];
 
-/**
- * The word of the day for a date (YYYY-MM-DD): the same for everyone that day. Drawn from words outside the 1,500
- * most frequent (likely already known) that are not grammar words; falls back to any entry in a small book.
- */
+/** The word of the day for a date (YYYY-MM-DD): the same for everyone that day (src/lib/word-of-day.ts). */
 export function getWordOfDay(date: string): DictionaryEntry | null {
-  const candidates = db().prepare(`
-    SELECT normalized FROM entries
-    WHERE freq_rank > 1500 AND ${GRAMMAR_POS.map(() => 'pos NOT LIKE ?').join(' AND ')}
-    ORDER BY normalized
-  `).all(...GRAMMAR_POS.map((p) => `${p}%`)) as { normalized: string }[];
-  const pool = candidates.length ? candidates : (db().prepare('SELECT normalized FROM entries ORDER BY normalized').all() as { normalized: string }[]);
-  if (!pool.length) return null;
-  // FNV-1a hash of the date picks the same word all day, and a different one tomorrow.
-  let hash = 0x811c9dc5;
-  for (const ch of date) { hash ^= ch.charCodeAt(0); hash = Math.imul(hash, 0x01000193) >>> 0; }
-  const row = db().prepare('SELECT * FROM entries WHERE normalized = ?').get(pool[hash % pool.length].normalized) as EntryRow;
-  return withExamples(withRelated([toEntry(row)]))[0];
+  return getWordEntry(WORDS_OF_THE_DAY[wordOfDayIndex(date)]).entry;
+}
+
+/** A newcomer's first word, by its place in the list, with the spread it is on (its entry is on that page). */
+export function getFirstWord(index: number): FirstWord | null {
+  const word = Number.isInteger(index) ? WORDS_OF_THE_DAY[index] : undefined;
+  const { entry, pageNumber } = word === undefined ? { entry: null, pageNumber: null } : getWordEntry(word);
+  return entry && pageNumber ? { word: entry.normalized, pageNumber, pages: getSpreadPages(pageNumber) } : null;
 }
 
 /** Every headword with a word page, in book order (for the sitemaps). */
