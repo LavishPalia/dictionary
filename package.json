@@ -65,6 +65,8 @@
     "reports": "tsx scripts/reports.ts",
     "test:highlight": "tsx scripts/test-highlight.ts",
     "test:pos": "tsx scripts/test-pos.ts",
+    "test:findable": "tsx scripts/test-findable.ts",
+    "test:findable-http": "node scripts/test-findable-http.mjs",
     "snap": "node scripts/snap-views.mjs",
     "data:lemmas": "tsx scripts/build-lemma-list.ts",
     "data:pilot": "tsx scripts/pilot-glosses.ts",
@@ -111,6 +113,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
     "better-sqlite3": "^13.0.3",
+    "harfbuzzjs": "^1.6.4",
     "next": "15.5.28",
     "posthog-js": "^1.447.3",
     "react": "^19.3.1",
