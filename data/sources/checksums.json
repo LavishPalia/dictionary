@@ -8,7 +8,7 @@
   "data/sources/hindi-glosses.jsonl": "e7673694d34c8f6ef65e13caf6f4d61d24bc041f333cce1d106d8eb09947f157",
   "data/sources/related-gemini.jsonl": "f9a60f1fd93b1f23719dd13ba1f61998d3cf8190c6e64a0f73228c6c08ffa0a7",
   "data/sources/examples.jsonl": "e10d140775c9db5c08573409007a7dbc6ff2e6cb4a182f81cf2a70db29dbc275",
-  "data/sources/corrections.jsonl": "7963d96a2f85020bbcb3fa534332bce7006024d671210375eafd95cec7b729d1",
+  "data/sources/corrections.jsonl": "40e4084ca9031351fff806577f822c3ac26ae9f748ddb3f9c61cab354963c13f",
   "data/sources/heteronyms.json": "55f6ba87375d0803453eb6dfd3fdb6b195bb4e3ba541cdad00a777698783698e",
   "data/sources/own-words.txt": "63c57158776a8dbb64f38ae3177020035941caade55e6a7ccbbf349eac3e8def"
 }
