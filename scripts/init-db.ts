@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
+import { dictionary as CMU } from 'cmu-pronouncing-dictionary';
 import { DictionaryEntry } from '../src/lib/types';
 import { normalizeHindi } from '../src/lib/hindi';
 import { HINDI_STOPWORDS, hinglishKey, romanize } from '../src/lib/hinglish';
@@ -20,6 +21,7 @@ import { ExampleRow, toExampleDbRows } from './lib/examples';
 import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrections } from './lib/corrections';
 import { GeminiRow, findRelated, mergeGeminiLinks } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
+import { speller } from './phonetics';
 import { copyPublished } from './duel/build-copy';
 
 const EXAMPLES_REAL_FILE = path.join(SOURCES_DIR, 'examples.jsonl');
@@ -99,7 +101,7 @@ export function collectEntries(): { entries: SourceEntry[]; duplicates: string[]
 
   const pinnedInputs = ['data/sources/closed-class-words.jsonl', 'data/sources/infl.txt'];
   const glossFile = path.join(SOURCES_DIR, 'hindi-glosses.jsonl');
-  if (fs.existsSync(glossFile)) pinnedInputs.push('data/sources/hindi-glosses.jsonl');
+  if (fs.existsSync(glossFile)) pinnedInputs.push('data/sources/hindi-glosses.jsonl', 'data/sources/heteronyms.json');
   if (fs.existsSync(RELATED_GEMINI_FILE)) pinnedInputs.push('data/sources/related-gemini.jsonl');
   // examples.jsonl is pinned like the others; an EXAMPLES_FILE override (test fixtures) is not.
   if (fs.existsSync(EXAMPLES_REAL_FILE) && !process.env.EXAMPLES_FILE) pinnedInputs.push('data/sources/examples.jsonl');
@@ -120,11 +122,21 @@ export function collectEntries(): { entries: SourceEntry[]; duplicates: string[]
   let generated = 0;
   if (fs.existsSync(glossFile)) {
     const glosses = fs.readFileSync(glossFile, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as GeneratedGloss);
+    const fresh = new Map<string, SourceEntry>();
     for (const g of glosses) {
       const entry = toPhase4Entry(g);
-      if (!entry || merged.has(entry.normalized)) continue;
-      validate(entry, 'phase-4 gloss');
-      merged.set(entry.normalized, entry);
+      if (entry && !merged.has(entry.normalized) && !fresh.has(entry.normalized)) fresh.set(entry.normalized, entry);
+    }
+    // How a word is said is spelled out here, from its sounds in CMUdict and its letters (scripts/phonetics.ts). A row's own
+    // pronunciation serves only the words CMUdict doesn't have.
+    const say = speller({
+      cmu: CMU, heteronyms: JSON.parse(fs.readFileSync(path.join(SOURCES_DIR, 'heteronyms.json'), 'utf8')),
+      written: new Map([...merged.values()].map((e) => [e.normalized, e.pronunciation_deva])), words: new Set([...merged.keys(), ...fresh.keys()]),
+    });
+    for (const entry of fresh.values()) {
+      const spoken = { ...entry, pronunciation_deva: say(entry.normalized, entry.pos, entry.pronunciation_deva) ?? entry.pronunciation_deva };
+      validate(spoken, 'phase-4 gloss');
+      merged.set(entry.normalized, spoken);
       generated++;
     }
   }

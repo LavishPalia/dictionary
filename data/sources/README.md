@@ -50,9 +50,12 @@ On Windows the database can't be replaced while `npm run dev` has it open, so st
 
 ## Phase 3: pronunciation and inflection lookup
 
-`scripts/phonetics.ts` converts CMUdict ARPAbet phonemes to a Devanagari pronunciation approximation. When a word is
-listed in `heteronyms.json`, the POS-specific pronunciation takes precedence over CMUdict's default. Editorial
-pronunciations remain the source of truth and are regression-checked without being rewritten.
+`build:data` writes each generated word's pronunciation in Devanagari with `scripts/phonetics.ts`: from its sounds in
+CMUdict and, where those leave a choice, from its letters (कैबिन, पॉकेट), with a word made of two kept whole (नोटबुक).
+`scripts/lib/hindi-spellings.ts` holds the words Hindi has long written its own way (पुलिस, होटल); add a word there when
+the rules get it wrong. `heteronyms.json` gives the sounds by part of speech where a spelling has two (*wind*). The
+`pronunciation_deva` in `hindi-glosses.jsonl` is used only for words CMUdict doesn't have. Hand-written entries keep their
+own pronunciations, and are the yardstick in `npm run test:phonetics`.
 
 During `build:data`, AGID inflected forms are linked to matching printed lemmas in `forms`. Exact headwords take
 precedence; a matching inflection appears as a search result for its lemma, and `/word/<inflection>` redirects to
