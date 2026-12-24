@@ -224,52 +224,72 @@ function prefixUpperBound(prefix: string): string {
 }
 
 const MAX_HINGLISH = 4;
-// A noun with one of these after it is still the whole meaning: प्यार करना (love) is प्यार, as a verb.
-const LIGHT_VERBS = ['करना', 'होना'];
+// A word with one of these after it is still the whole meaning: प्यार करना (love) is प्यार, as a verb; भरा हुआ, भरा.
+const LIGHT_VERBS = ['करना', 'होना', 'हुआ'];
 // Words commoner than this rank before rarer ones that spell the query more exactly.
 const COMMON_RANK = 5000;
 
 /**
  * Hindi typed in English letters ("chhod" → छोड़ना). Best first: the query spells a whole Hindi meaning, then a word
  * in one, then the start of a meaning, then the start of a word (only for keys of three letters or more); then the
- * closest spelling (then with the aspirate h's as typed), the closest in length, and the commonest word.
+ * closest spelling (then with nothing against what was typed, as spellingDistance's `exact`), the closest in length, and
+ * the commonest word.
  */
-function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
+function hinglishMatches(q: string) {
   const key = hinglishKey(q);
   // Three of a letter in a row (zzzzqx) is never Hindi, though folding would shrink it to something that matches.
   if (q.length < 3 || key.length < 2 || /(.)\1\1/.test(q)) return [];
-  // The word itself and the verb (key + ना) always; longer words that start with the key, up to a limit (kr has
+  // The word itself and the verb (its stem + ना) always; longer words that start with the key, up to a limit (kr has
   // thousands), only for keys of three letters or more.
+  const verbKey = hinglishKey(`${q}na`);
   const rows = db().prepare(`
     SELECT h.key AS hkey, h.hi AS matched_hi, h.whole, e.* FROM hinglish h JOIN entries e ON e.id = h.entry_id
     WHERE h.key IN (?, ?)
     UNION
     SELECT * FROM (SELECT h.key AS hkey, h.hi AS matched_hi, h.whole, e.* FROM hinglish h JOIN entries e ON e.id = h.entry_id
       WHERE ? >= 3 AND h.key > ? AND h.key < ? LIMIT 2000)
-  `).all(key, `${key}n`, key.length, key, `${key}\u{10FFFF}`) as Array<HindiSearchRow & { hkey: string; matched_hi: string; whole: number }>;
+  `).all(key, verbKey, key.length, key, `${key}\u{10FFFF}`) as Array<HindiSearchRow & { hkey: string; matched_hi: string; whole: number }>;
   // A verb is often typed as its stem (chhod for छोड़ना), so stem + ना counts as an exact match. A word followed only by
   // a light verb (प्यार करना) counts as a whole meaning, when the query spells that word whole (neend is not निंदा करना).
+  const stem = (r: { hkey: string; matched_hi: string }) => r.hkey !== key && r.hkey === verbKey && r.matched_hi.endsWith('ना');
   const senses = (r: HindiSearchRow) => r.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim());
   const whole = (r: HindiSearchRow & { matched_hi: string; whole: number }) =>
     r.whole || (spellsWhole(q, r.matched_hi) && senses(r).some((m) => LIGHT_VERBS.some((v) => m === `${r.matched_hi} ${v}`)));
   const tier = (r: HindiSearchRow & { hkey: string; matched_hi: string; whole: number }) =>
-    (r.hkey === key || r.hkey === `${key}n` ? 0 : 2) + (whole(r) ? 0 : 1);
+    (r.hkey === key || stem(r) ? 0 : 2) + (whole(r) ? 0 : 1);
   // Then common words first, and among them the one the query spells whole (pyaar: प्यार before प्यारा).
   const common = (r: HindiSearchRow) => ((r.freq_rank ?? Infinity) <= COMMON_RANK ? 0 : 1);
   // A verb found through its stem ranks just behind a word spelled exactly (chor: चोर before छोड़ना).
-  const length = (r: { hkey: string }) => (r.hkey === `${key}n` ? key.length + 0.5 : r.hkey.length);
+  const length = (r: { hkey: string; matched_hi: string }) => (stem(r) ? key.length + 0.5 : r.hkey.length);
   const scored = rows
     // A two-letter key (oont → ut) is too loose to match one word inside a phrase (उठा हुआ); only a whole meaning.
     .filter((r) => key.length >= 3 || (tier(r) === 0))
-    .map((r) => ({ ...r, distance: spellingDistance(q, r.matched_hi), exact: spellingDistance(q, r.matched_hi, true) ?? 99, full: spellsWhole(q, r.matched_hi) ? 0 : 1 }))
-    .filter((r): r is typeof r & { distance: number } => r.distance !== null && (key.length >= 3 || r.distance === 0));
+    .map((r) => ({ ...r, tier: tier(r), distance: spellingDistance(q, r.matched_hi), full: spellsWhole(q, r.matched_hi) ? 0 : 1,
+      exact: (spellingDistance(q, r.matched_hi, true) ?? 99) + (stem(r) ? 0.5 : 0) }))
+    .filter((r): r is typeof r & { distance: number } => r.distance !== null && (key.length >= 3 || (r.distance === 0 && r.exact < 99)));
   const best = new Map<string, (typeof scored)[number]>();
-  for (const r of scored.sort((a, b) => tier(a) - tier(b) || a.distance - b.distance || a.exact - b.exact || length(a) - length(b)
+  for (const r of scored.sort((a, b) => a.tier - b.tier || a.distance - b.distance || a.exact - b.exact || length(a) - length(b)
     || common(a) - common(b) || a.full - b.full || b.whole - a.whole
     || (a.freq_rank ?? Infinity) - (b.freq_rank ?? Infinity) || (a.normalized < b.normalized ? -1 : 1))) {
     if (!best.has(r.normalized)) best.set(r.normalized, r);
   }
-  return [...best.values()].slice(0, MAX_HINGLISH);
+  return [...best.values()];
+}
+
+// The ending of a plural or a feminine form, and of the word it comes from: ladke लड़का, acchi अच्छा, ladkiyan लड़की,
+// kitaben किताब.
+const FORM_ENDINGS: Array<[RegExp, string]> = [[/([^aeiou])(?:e|ee|i)$/, '$1a'], [/iya+n$/, 'i'], [/([^aeiou])ei?n$/, '$1']];
+
+/** The Hinglish results for a query. When it spells no meaning, but is a form of one, that one comes first. */
+function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
+  const found = hinglishMatches(q);
+  const form = FORM_ENDINGS.find(([ending]) => ending.test(q));
+  const spelled = (r: (typeof found)[number]) => r.tier === 0 && r.full === 0 && r.distance === 0 && r.exact < 1;
+  // Many English words go on after an -en (paren…), so that ending counts only when none of the book's does.
+  const english = () => db().prepare('SELECT 1 FROM entries WHERE normalized > ? AND normalized < ?').get(q, `${q}\u{10FFFF}`);
+  if (!form || found.some(spelled) || (q.endsWith('n') && english())) return found.slice(0, MAX_HINGLISH);
+  const words = hinglishMatches(q.replace(form[0], form[1])).filter(spelled);
+  return [...words, ...found.filter((r) => !words.some((w) => w.id === r.id))].slice(0, MAX_HINGLISH);
 }
 
 /**

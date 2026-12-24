@@ -12,7 +12,7 @@ import Database from 'better-sqlite3';
 import { dictionary as CMU } from 'cmu-pronouncing-dictionary';
 import { DictionaryEntry } from '../src/lib/types';
 import { normalizeHindi } from '../src/lib/hindi';
-import { HINDI_STOPWORDS, hinglishKey, romanize } from '../src/lib/hinglish';
+import { HINDI_STOPWORDS, hinglishKeys } from '../src/lib/hinglish';
 import { SEED_ENTRIES } from './seed-entries';
 import { COMPANION_PAGES } from './companion-entries';
 import { EXPANDED_PAGES } from './expanded-entries';
@@ -362,15 +362,15 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
       for (const r of related) insertRelated.run(r);
       for (const x of examples) insertExample.run(x);
       for (const e of laid) {
-        for (const meaning of e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim()).filter(Boolean)) {
+        for (const meaning of e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim())) {
+          if (!meaning || meaning.startsWith('-')) continue; // -गा (will) is an ending
+          for (const key of hinglishKeys(meaning)) insertHinglish.run(key, e.id, meaning, 1);
           const words = meaning.split(/\s+/);
-          const phraseKeys = (words.length === 1 ? romanize(meaning) : words.map(romanize).reduce<string[]>(
-            (acc, forms) => acc.flatMap((a) => forms.map((f) => a + f)), ['']));
-          for (const r of phraseKeys) { const key = hinglishKey(r); if (key.length >= 2) insertHinglish.run(key, e.id, meaning, 1); }
           if (words.length === 1) continue;
+          const after = words.length === 2 && ['के', 'की', 'से', 'को'].includes(words[0]); // के बिना (without) is बिना
           for (const word of words) {
             if (HINDI_STOPWORDS.has(word)) continue;
-            for (const r of romanize(word)) { const key = hinglishKey(r); if (key.length >= 2) insertHinglish.run(key, e.id, word, 0); }
+            for (const key of hinglishKeys(word)) insertHinglish.run(key, e.id, word, after ? 1 : 0);
           }
         }
       }
