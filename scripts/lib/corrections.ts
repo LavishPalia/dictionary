@@ -68,6 +68,7 @@ export function validateCorrection(c: Correction): string | null {
     if (problem) return `example: ${problem}`;
   }
   if (c.related) {
+    for (const key of Object.keys(c.related)) if (key !== 'similar' && key !== 'opposite') return `related: unknown list "${key}"`;
     const { similar = [], opposite = [] } = c.related, all = [...similar, ...opposite];
     if (similar.length > MAX_SIMILAR || opposite.length > MAX_OPPOSITE) return `related: at most ${MAX_SIMILAR} similar and ${MAX_OPPOSITE} opposite words`;
     if (all.some((w) => w !== w.trim().toLowerCase())) return 'related words must be trimmed lower case';
