@@ -6,8 +6,9 @@ import fs from 'fs';
 import { run, sleep, BASE } from './duel/browser-harness.mjs';
 
 const FIXTURE = 'scripts/fixtures/book-page-baseline.json';
-// The owner's two phone pages (spec §4.3), of different heights at 412 px: 2440 is the taller.
-const SHORT = 2439, TALL = 2440;
+const base = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+// Two phone pages in a row, the second the taller one at 412 px (spec §4.3), and the first word on the short one.
+const { short: SHORT, tall: TALL, word: WORD } = base.pages as { short: number; tall: number; word: string };
 const QUIET_TOURS = { seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true };
 const settings = (lighting: string, speed = 'realistic', motion = 'full') => ({ speed, sounds: true, lighting, ...(motion === 'full' ? {} : { motion }) });
 const P412 = { width: 412, height: 915, mobile: true };
@@ -130,7 +131,7 @@ await run('Phone page turn', async (t: any) => {
     pill.copies.length === 2 && pill.copies.every((c: any) => c.text === `"p.\u00a0"${c.page}"\u00a0▾"` && Math.abs(c.w - pill.live[c.page]) < 0.5), pill);
 
   // ── A turn onto a shorter page: the old page doesn't show under the copy (spec §5b, pages of different heights) ──
-  // 2440 is 656 px tall at 412 px and 2441 is 592: the copy underneath is shorter than the live page it lies over.
+  // The page after TALL is a line or more shorter: the copy underneath is shorter than the live page it lies over.
   await load(TALL);
   const shorter = await evaluate(`(async () => {
     const live = document.querySelector('#mobile-page');
@@ -260,7 +261,7 @@ await run('Phone page turn', async (t: any) => {
   await tap(rail.x, rail.y); // E
   const railed = await waitFor(`document.querySelector('#book-title').textContent !== 'Page ${SHORT + 1}'`, 5000);
   await sleep(300);
-  await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'seem');
+  await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(WORD)});
     input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await waitFor(`Boolean(document.querySelector('#lookup-panel[data-state="open"] [role="option"]'))`, 8000);
   await evaluate(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click(); true`);
@@ -269,8 +270,7 @@ await run('Phone page turn', async (t: any) => {
   check('jumps don\'t turn: Go to page, the A–Z rail and a search result never mount a stage',
     wentTo && railed && searched && !(await evaluate(`window.__mo.disconnect(); window.__staged`)), { wentTo, railed, searched });
 
-  // ── Pages of different heights: 2439 → 2440 → 2439 ──
-  const base = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  // ── Pages of different heights: SHORT → TALL → SHORT ──
   const hShort = base.phone['412x915'][SHORT].page.h, hTall = base.phone['412x915'][TALL].page.h;
   await load(SHORT);
   for (const [label, to] of [['Next page', TALL], ['Previous page', SHORT]] as const) {
