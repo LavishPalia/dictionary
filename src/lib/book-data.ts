@@ -6,7 +6,7 @@ import { BookMeta, BookPage, DictionaryEntry } from './types';
 import { damerauLevenshtein } from './search-distance';
 import { normalizeHindi } from './hindi';
 import { hinglishKey, spellingDistance, spellsWhole } from './hinglish';
-import { tokenize, pickWord, capitalisedShare, UNCOMMON_RANK, type SentenceAnalysis, type SentenceToken } from './sentence';
+import { tokenize, pickWord, plainWord, capitalisedShare, UNCOMMON_RANK, type SentenceAnalysis, type SentenceToken } from './sentence';
 
 const DB_FILE = path.join(process.cwd(), 'data', 'dictionary.db');
 
@@ -314,7 +314,8 @@ function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
  * pronunciation, ranked by hindiMatchTier and then by word frequency.
  */
 export function searchWords(query: string, limit: number = 8): SearchResult[] {
-  const q = query.toLowerCase().trim();
+  // A pasted word may stand in quotes or have a stop or comma after it (etc., "happy,").
+  const q = DEVANAGARI.test(query) ? query.toLowerCase().trim() : plainWord(query).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
   if (!q) return [];
 
   const seen = new Set<string>();
@@ -376,7 +377,7 @@ export function searchWords(query: string, limit: number = 8): SearchResult[] {
 export function nearSpellings(word: string, limit: number): SearchResult[] {
   // A typo scan is intentionally the final fallback. Restrict the pool by initial letter and
   // a narrow length window so the JS distance calculation stays cheap on the full dictionary.
-  const q = word.toLowerCase().trim();
+  const q = plainWord(word).trim();
   if (q.length < 3 || q.length > 48 || limit < 1 || !/^[a-z]/.test(q)) return [];
   const lengthSlack = q.length > 6 ? 2 : 1;
   const minLength = Math.max(1, q.length - lengthSlack);

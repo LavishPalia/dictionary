@@ -15,7 +15,12 @@ email e-mail e-mails e-mailed e-mailing · x-ray x-rays x-rayed x-raying · moth
 son-in-law sons-in-law · daughter-in-law daughters-in-law · brother-in-law brothers-in-law · sister-in-law sisters-in-law
 campus campi · palazzo palazzi · soprano soprani · embolus emboli · succubus succubi · volvulus volvuli · cornea corneae · areola areolae
 mucosa mucosae · reticulum reticula · hematoma hematomata · pneumothorax pneumothoraces · snarky snarkier snarkiest · bendy bendier bendiest
-hoppy hoppier hoppiest · pouty poutier poutiest · punky punkier punkiest · witchy witchier witchiest`.trim().split(/ · |\n/).map((group) => group.split(' '));
+hoppy hoppier hoppiest · pouty poutier poutiest · punky punkier punkiest · witchy witchier witchiest
+radicalize radicalise radicalises radicalised radicalising · demonetization demonetize demonetise demonetized demonetised · nonmetal non-metal non-metals
+wicketkeeper wicket-keeper wicket-keepers · non-alignment nonalignment non-aligned nonaligned · chapati chapatti chapathi chapattis · diwali divali deepavali
+ayurveda ayurved ayurvedic · bifocals bifocal · login logins log-in log-ins · podcast podcasts podcasting · vlog vlogs vlogger vloggers vlogging
+chatbot chatbots · emoji emojis · hashtag hashtags · inbox inboxes · marksheet marksheets · screenshot screenshots · selfie selfies
+smartphone smartphones · username usernames · webinar webinars`.trim().split(/ · |\n/).map((group) => group.split(' '));
 
 /** Pairs that only look like one word: butter is not "more but", and an eagre is a tide. */
 const UNRELATED = new Set(`

@@ -24,6 +24,7 @@ alleged
 allied
 alluring
 alternating
+amalgamated
 amazed
 amazing
 amends
@@ -33,6 +34,8 @@ anguished
 animated
 annoyed
 annoying
+appalled
+appalling
 appealing
 arched
 arching
@@ -215,10 +218,12 @@ decreased
 deformed
 delighted
 demeaning
+depraved
 depressed
 depressing
 deserter
 deserving
+desiccated
 despairing
 detailed
 devastating
@@ -239,6 +244,7 @@ discontented
 discouraging
 discriminating
 diseased
+disenfranchised
 disgraced
 disgusted
 disgusting
@@ -249,6 +255,7 @@ disordered
 disoriented
 disparaging
 displeased
+disquieting
 dissenting
 distinguished
 distorted
@@ -298,6 +305,8 @@ esteemed
 etching
 exacting
 exalted
+exasperated
+exasperating
 excited
 exciting
 exhausting
@@ -392,6 +401,7 @@ grouping
 grudging
 guiding
 hacker
+hallowed
 halting
 handicapped
 handwriting
@@ -422,6 +432,7 @@ icing
 illuminating
 imaging
 imported
+impoverished
 incised
 inclined
 including
@@ -445,6 +456,8 @@ intimidating
 intoxicating
 intriguing
 inverted
+invigorated
+invigorating
 inwards
 ironing
 irritating
@@ -533,12 +546,14 @@ nourishing
 nursing
 obliging
 obsessed
+occluded
 onwards
 opener
 opening
 opposing
 oppressed
 orphaned
+oscillating
 ours
 outdoors
 outing
@@ -612,6 +627,7 @@ projecting
 prolonged
 promising
 prompter
+protracted
 protruding
 pruning
 publishing
@@ -635,6 +651,7 @@ reasoning
 reckoning
 recorder
 recording
+recurring
 recycling
 redeeming
 refined
@@ -686,6 +703,7 @@ scared
 scented
 scheduling
 schooling
+scintillating
 scissors
 scorer
 scrambled
@@ -697,6 +715,7 @@ searing
 seasoned
 seasoning
 seating
+secluded
 seer
 sewing
 shaded
@@ -803,6 +822,7 @@ tamer
 tanned
 tantalizing
 tasting
+teeming
 teenager
 tempting
 tenner

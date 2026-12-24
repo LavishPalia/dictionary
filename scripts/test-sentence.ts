@@ -38,6 +38,8 @@ check('midCap names', mc('Rose') && mc('Mark') && !mc('We') && !mc('Then'));
 check('WhatsApp markup', tokenize('Word of the day: *ubiquitous*').some((t) => t.key === 'ubiquitous'));
 check('over-long word is not a word', tokenize('x'.repeat(101))[0].key === null);
 check('curly apostrophe folded', tokenize('it’s Bob’s').filter((t) => t.key).map((t) => t.key).join() === 'it,bob');
+check('an accented word is one word, without its accents', tokenize('His blasé Résumé, vis-à-vis hers').filter((t) => t.key).map((t) => t.key).join() === 'his,blase,resume,vis-a-vis,hers',
+  tokenize('His blasé Résumé, vis-à-vis hers').map((t) => t.key).join());
 check('a hyphenated word of the book is one word', tokenize("My mother-in-law's X-ray, well-known").filter((t) => t.key).map((t) => t.key).join() === 'my,mother-in-law,x-ray,well,known');
 
 // pickWord
