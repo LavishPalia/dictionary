@@ -3,39 +3,39 @@
 // words that look the same (polish, turkey, mosaic, lent) stay as they are unless a phrase or an entry settles them.
 
 const NAMES = `
-Adolf Adventist Afghan Afghanistan Africa African Africans Alaska Alaskan Albania Albanian Algeria Algerian Algonquian Alsatian Altair
-America American Americanism Americans Americas Amish Antarctic Antares Antichrist Apache Appaloosa Aquila Arab Arabia Arabian Arabic Arabs Aramaic
-Argentina Argentine Arizona Armenia Armenian Aryan Asia Asian Asians Asiatic Athenian Athens Atlantic Aussie Australia Australian Australians
-ATM Austria Austrian Aztec Babylon Babylonian Bali Balinese Baltic Bantu Baptist Barbary Basque Bavaria Bavarian Bedouin Belgian Belgium Benadryl Berber
-Bible Bigfoot Bluebeard BMW Boer Bolivia Bolivian Bolshevik Bolsheviks Bolshevism Bonaparte Bordeaux Brahma Brazil Brazilian Britain British Britisher
-Buddha Buddhism Buddhist Buddhists Bulgaria Bulgarian Burberry Burmese Cajun California Californian Callisto Cambodia Cambodian Cambrian Canada
-Canadian Cantonese Canuck Caribbean Carl Carnivora Castanea Castilian Catalan Catalonia Catholic Catholicism Catholics Caucasian Celt Celtic Celts
-Cenozoic Cherokee Chevrolet Chicano Chile Chilean China Chinese Choctaw Christ Christendom Christian Christianity Christians Christmas
-Christopher CIA Colombia Colombian Colosseum Columbian Columbus Constantinople Copernican CPU Cornish Cornishman Cornwall Cossack Cree Cretaceous Croatia Croatian
-Cuba Cuban Cygnus Cyrillic Czech Czechoslovakian Dane Danish Darwin Darwinian Darwinism Delhi Demerol Denmark Deuteronomy Dictaphone
-Dilantin DJ DNA Dominican Dramamine Dutch Dutchman Easter Egypt Egyptian Egyptians Egyptology Elizabethan England English Englishman Englishwoman
-Ephesian Ephesus Episcopalian Eskimo Esperanto Estonia Estonian Ethiopia Ethiopian Etruscan Eucharist Eurasia Eurasian Europe European Europeans
-FBI Filipino Finland Finn Finnish Flemish Florence Florentine Florida Formica France Franciscan Freemason Freemasonry Freemasons Freon French Frenchman Frenchwoman
-Freud Freudian Frisbee Gaelic Galilean Gemini Georgian German Germanic Germans Germany GPS Grecian Greece Greek Greeks Greenland Guatemala
-Guatemalan Haiti Haitian Halloween Hanukkah Hasidic Hasidim Hawaii Hawaiian Hebe Hebrew Hebrews Hesperus Highlander Himalayan Hindi Hindu Hinduism
-Hindus Hindustani Hippocrates Hippocratic Hispanic Hitler Hittite Holstein Hoosier Hopi Hungarian Hungary Iberia Iceland Icelandic India
-Indian Indiana Indians Interpol IQ Iran Iraq Iraqi Ireland Irish Irishman Islam Islamic Israel Israeli Israelites Italian Italians Italy
-Jamaica Jamaican Japan Japanese Java Javanese Jeffersonian Jesuit Jesus Jew Jewess Jewish Jews Judaism Jung Jungian Junker Karl Kenya
-Kenyan Kleenex Koran Korea Korean Laos Laotian Latin Latino Latvia Latvian Lebanese Lebanon Leviticus Libya Libyan Lithuania Lithuanian London Londoner
-Louisiana Lucite Luddite Luther Lutheran Madagascar Magi Magyar Malay Malayan Malaysia Malaysian Malta Maltese Manchurian Maori Maquis Martian Marx Marxism
-Marxist Masonic Mayan Mediterranean Mercurochrome Merovingian Mesozoic Methodist Mexican Mexico Micmac Minotaur Mongol Mongolia Mongolian Moonie Moorish Moors
-Mormon Mormons Moroccan Morse Mountie Muhammad Muslim Muslims Myanmar Naples Napoleon Napoleonic Nazi Nazis Nazism Neapolitan Nepal Netherlands
-Nicaragua Nicaraguan Nigeria Nigerian Nordic Norse Norway Norwegian Novocain Nubia Nubian Olympic Olympics Ouija Pacific Paiute Pakistan
-Pakistani Palestinian Paleozoic Panama Panamanian Parcheesi Paris Parisian Parmesan Passover Pekingese Pentecostal Pentothal Persian Peru Peruvian
-Philippine Philippines Pithecanthropus Pleiades Poland Pollux Polynesia Polynesian Pomeranian Portugal Portuguese Protestant Protestants Prussia
-Prussian Purim Pygmalion Pyrenees Quaker Ramadan Rastafarian RNA Rockies Roman Romania Romanian Romans Rome Rorschach Rottweiler Rubicon Rumanian
-Russia Russian Russians Sabbath Sahara Samaritan Samoan Saracen Satan Satanism Satanist Saturday Saxon Saxons Scandinavia Scandinavian Scientology
-Scorpius Scot Scotchman Scotland Scots Scotsman Scottish Seder Seminole Semitic Senegal Senegalese Serbia Serbian Shakespearean Sheetrock Sherpa Shia Shinto
-Shiraz Siamese Siberia Siberian Sicilian Sigmund Sikh Sikhs Sioux Slavic Socrates Socratic SOS Soviet Soviets Spain Spaniard Spanish Stygian
-Styrofoam Sudan Sudanese Sumerian Sunday Svengali Swahili Sweden Swedish Swiss Switzerland Syrian Tahitian Taiwan Taiwanese Taoist
-Tasmanian Taurus Teflon Tellus Templar Teutonic Teutons Texan Texas Thai Thailand Thanatos Thermidor Tiber Tibet Tibetan TNT Tory Trappist Trojan
-Troy Tuareg Turk Turkish Tuscan TV UFO Ukraine Ukrainian Unitarian Unix USA Valium Valkyrie Venetian Venezuela Venezuelan Venice Victorian Vienna Viennese
-Vietnam Vietnamese Viking VIP Virginia Virginian Wales Welsh Welshman Whig Xmas Yankee Yiddish Yugoslav Yugoslavia Yugoslavian Yuletide Zealand Zulu
+Adolf Adventist Afghan Afghanistan Africa African Africans Alaska Alaskan Albania Albanian Algeria Algerian Algonquian Alsatian Altair America American
+Americanism Americans Americas Amish Antarctic Antares Antichrist Apache Appaloosa April Aquila Arab Arabia Arabian Arabic Arabs Aramaic Argentina
+Argentine Arizona Armenia Armenian Aryan Asia Asian Asians Asiatic Athenian Athens Atlantic ATM Aussie Australia Australian Australians Austria Austrian
+Ayurveda Aztec Babylon Babylonian Bali Balinese Baltic Bantu Baptist Barbary Basque Bavaria Bavarian Bedouin Belgian Belgium Benadryl Berber Bible Bigfoot
+Bluebeard Bluetooth BMW Boer Bolivia Bolivian Bolshevik Bolsheviks Bolshevism Bonaparte Bordeaux Brahma Brazil Brazilian Britain British Britisher Buddha
+Buddhism Buddhist Buddhists Bulgaria Bulgarian Burberry Burmese Cajun California Californian Callisto Cambodia Cambodian Cambrian Canada Canadian Cantonese
+Canuck Caribbean Carl Carnivora Castanea Castilian Catalan Catalonia Catholic Catholicism Catholics Caucasian Celt Celtic Celts Cenozoic Cherokee Chevrolet
+Chicano Chile Chilean China Chinese Choctaw Christ Christendom Christian Christianity Christians Christmas Christopher CIA Colombia Colombian Colosseum
+Columbian Columbus Constantinople Copernican Cornish Cornishman Cornwall Cossack CPU Cree Cretaceous Croatia Croatian Cuba Cuban Cygnus Cyrillic Czech
+Czechoslovakian Dane Danish Darwin Darwinian Darwinism December Delhi Demerol Denmark Deuteronomy Dictaphone Dilantin Diwali DJ DNA Dominican Dramamine
+Dutch Dutchman Easter Egypt Egyptian Egyptians Egyptology Eid Elizabethan England English Englishman Englishwoman Ephesian Ephesus Episcopalian Eskimo
+Esperanto Estonia Estonian Ethiopia Ethiopian Etruscan Eucharist Eurasia Eurasian Europe European Europeans FBI February Filipino Finland Finn Finnish
+Flemish Florence Florentine Florida Formica France Franciscan Freemason Freemasonry Freemasons French Frenchman Frenchwoman Freon Freud Freudian Friday
+Frisbee Gaelic Galilean Gemini Georgian German Germanic Germans Germany GPS Grecian Greece Greek Greeks Greenland Guatemala Guatemalan Haiti Haitian
+Halloween Hanukkah Hasidic Hasidim Hawaii Hawaiian Hebe Hebrew Hebrews Hesperus Highlander Himalayan Hindi Hindu Hinduism Hindus Hindustani Hippocrates
+Hippocratic Hispanic Hitler Hittite Holi Holstein Hoosier Hopi Hungarian Hungary Iberia Iceland Icelandic India Indian Indiana Indians Interpol IQ Iran
+Iraq Iraqi Ireland Irish Irishman Islam Islamic Israel Israeli Israelites Italian Italians Italy Jamaica Jamaican January Japan Japanese Java Javanese
+Jeffersonian Jesuit Jesus Jew Jewess Jewish Jews Judaism July June Jung Jungian Junker Karl Kenya Kenyan Kleenex Koran Korea Korean Laos Laotian Latin
+Latino Latvia Latvian Lebanese Lebanon Leviticus Libya Libyan Lithuania Lithuanian London Londoner Louisiana Lucite Luddite Luther Lutheran Madagascar Magi
+Magyar Malay Malayan Malaysia Malaysian Malta Maltese Manchurian Maori Maquis Martian Marx Marxism Marxist Masonic Mayan Mediterranean Mercurochrome
+Merovingian Mesozoic Methodist Mexican Mexico Micmac Minotaur Monday Mongol Mongolia Mongolian Moonie Moorish Moors Mormon Mormons Moroccan Morse Mountie
+Muhammad Muslim Muslims Myanmar Naples Napoleon Napoleonic Nazi Nazis Nazism Neapolitan Nepal Netherlands Nicaragua Nicaraguan Nigeria Nigerian Nordic
+Norse Norway Norwegian November Novocain Nubia Nubian October Olympic Olympics Ouija Pacific Paiute Pakistan Pakistani Paleozoic Palestinian Panama
+Panamanian Parcheesi Paris Parisian Parmesan Passover Pekingese Pentecostal Pentothal Persian Peru Peruvian Philippine Philippines Pithecanthropus Pleiades
+Poland Pollux Polynesia Polynesian Pomeranian Portugal Portuguese Protestant Protestants Prussia Prussian Purim Pygmalion Pyrenees Quaker Ramadan
+Rastafarian RNA Rockies Roman Romania Romanian Romans Rome Rorschach Rottweiler Rubicon Rumanian Russia Russian Russians Sabbath Sahara Samaritan Samoan
+Saracen Satan Satanism Satanist Saturday Saxon Saxons Scandinavia Scandinavian Scientology Scorpius Scot Scotchman Scotland Scots Scotsman Scottish Seder
+Seminole Semitic Senegal Senegalese September Serbia Serbian Shakespearean Sheetrock Sherpa Shia Shinto Shiraz Siamese Siberia Siberian Sicilian Sigmund
+Sikh Sikhs Sioux Slavic Socrates Socratic SOS Soviet Soviets Spain Spaniard Spanish Stygian Styrofoam Sudan Sudanese Sumerian Sunday Svengali Swahili
+Sweden Swedish Swiss Switzerland Syrian Tahitian Taiwan Taiwanese Taoist Tasmanian Taurus Teflon Tellus Templar Teutonic Teutons Texan Texas Thai Thailand
+Thanatos Thermidor Thursday Tiber Tibet Tibetan TNT Tory Trappist Trojan Troy Tuareg Tuesday Turk Turkish Tuscan TV UFO Ukraine Ukrainian Unitarian Unix
+USA Valium Valkyrie Venetian Venezuela Venezuelan Venice Victorian Vienna Viennese Vietnam Vietnamese Viking VIP Virginia Virginian Wales Wednesday Welsh
+Welshman Whig Xmas Yankee Yiddish Yugoslav Yugoslavia Yugoslavian Yuletide Zealand Zulu
 `.trim().split(/\s+/);
 
 const PHRASES = `
@@ -53,7 +53,7 @@ const ONLY_IN: Record<string, string[]> = { turkey: ['turk', 'turkish'], polish:
 
 /** Headwords printed as a name or in capitals, though the same letters mean something else inside a sentence ("he led her"). */
 const HEADWORDS = `
-AC Anglo Brit CC CD Chevy Corinthian Cr Cu CV DOS ESE ESP FM Gothic GP Guinea HP HQ ID Ido Jr KO LAN LED Lent LP Mayflower MC MD MP Mr Mrs Ms OK PAC PC pH Porte PR PS
+AC Anglo August Brit CC CD Chevy Corinthian Cr Cu CV DOS ESE ESP FM Gothic GP Guinea HP HQ ID Ido Jr KO LAN LED Lent LP Mayflower MC MD MP Mr Mrs Ms OK PAC PC pH Porte PR PS
 ROM Scotch STD SW TB Thanksgiving VD WAC Yahoo
 `.trim().split(/\s+/);
 

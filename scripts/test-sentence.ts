@@ -38,6 +38,7 @@ check('midCap names', mc('Rose') && mc('Mark') && !mc('We') && !mc('Then'));
 check('WhatsApp markup', tokenize('Word of the day: *ubiquitous*').some((t) => t.key === 'ubiquitous'));
 check('over-long word is not a word', tokenize('x'.repeat(101))[0].key === null);
 check('curly apostrophe folded', tokenize('it’s Bob’s').filter((t) => t.key).map((t) => t.key).join() === 'it,bob');
+check('a hyphenated word of the book is one word', tokenize("My mother-in-law's X-ray, well-known").filter((t) => t.key).map((t) => t.key).join() === 'my,mother-in-law,x-ray,well,known');
 
 // pickWord
 const plan = { index: 0, key: 'plan', rank: 900, midCap: false };

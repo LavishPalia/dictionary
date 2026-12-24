@@ -70,7 +70,7 @@ check('at most four Hinglish results', ['ka', 'kar', 'pan', 'sam', 'man'].every(
 // D8: a word the query spells whole beats one it only starts; "X करना" counts as the meaning X.
 const firstHing = (q: string) => hing(q)[0]?.normalized;
 check('pyaar → love first (प्यार करना), pyar too', firstHing('pyaar') === 'love' && firstHing('pyar') === 'love', hing('pyaar').map((r) => r.normalized));
-check('pyaara → darling first (प्यारा)', firstHing('pyaara') === 'darling', hing('pyaara').map((r) => r.normalized));
+check('pyaara → dear first (प्यारा)', firstHing('pyaara') === 'dear', hing('pyaara').map((r) => r.normalized));
 check('chhod still → leave first (छोड़ना, not छोड़ देना)', firstHing('chhod') === 'leave', hing('chhod').map((r) => r.normalized));
 check('maaph finds forgive (माफ़ करना)', hing('maaph').some((r) => r.normalized === 'forgive'), hing('maaph').map((r) => r.normalized));
 check('nouns lead their verbs: dard → pain', firstHing('dard') === 'pain', hing('dard').map((r) => r.normalized));

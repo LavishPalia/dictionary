@@ -300,7 +300,7 @@ function spell(w: string, pronunciation: string): string {
       continue;
     }
     const last = units[units.length - 1], join = next && !isVowel(next) ? !apart(w, all, i) : true;
-    if (p === 'N' && i === 1 && all[0].stress !== 1 && /^un(?!der|cle|t(il|o))/.test(w) && all[0].p === 'AH') { units.push('न', '|'); continue; } // unexpected अनएक्सपेक्टेड
+    if (p === 'N' && i === 1 && all[0].stress !== 1 && /^un(?!der|cle|t(il|o)$)/.test(w) && all[0].p === 'AH') { units.push('न', '|'); continue; } // unexpected अनएक्सपेक्टेड
     if (p === 'NG' || (p === 'N' && next && join && (/^(T|D|CH|JH|TH|DH|SH)$/.test(next.p) && next.by !== 'ed' || (at === 3 && /^trans/.test(w))))) {
       units.push(last === 'ऑ' || !(last in SIGN) ? 'न' : 'ं');
       if (p === 'NG' && next?.p === 'K' && all[i + 2]?.p === 'TH') i++; // length लेंथ
@@ -375,7 +375,7 @@ function tidy(word: string, spelling: string): string {
     .replace(/िअ|ीअ(?=[रलसनम])/g, 'िय').replace(/ेअ(?=र)/g, 'ेय').replace(/ाइज(?=(्ड|र|िंग|ेशन)?$)/, 'ाइज़');
   if (!/[jg]/.test(word)) s = s.replace(/ज(?!़)/g, 'ज़');
   if (/^wh/.test(word)) s = s.replace(/^व(?!्ह)/, 'व्ह');
-  if (/^un(?!der|cle|til|to|gu|ct)/.test(word)) s = s.replace(/^अ(ं|न्)(?=[क-ह])/, 'अन');
+  if (/^un(?!der|cle|(til|to)$|gu|ct)/.test(word)) s = s.replace(/^अ(ं|न्)(?=[क-ह])/, 'अन');
   if (/abl[ey]$/.test(word)) s = s.replace(/([क-मर-ह]़?)(बली?)$/, '$1े$2');
   if (/ism$/.test(word)) s = s.replace(/(ज़?|स)्?म$/, 'ज़्म');
   return s;

@@ -10,7 +10,8 @@ const TO_AMERICAN: [RegExp, string][] = [
 
 /** Spellings and forms that neither those rules nor AGID reach. */
 const OTHER: Record<string, string> = {
-  cannot: 'can', saree: 'sari', gaol: 'jail', groundnut: 'peanut', aubergine: 'eggplant',
+  cannot: 'can', saree: 'sari', gaol: 'jail', groundnut: 'peanut', aubergine: 'eggplant', verandah: 'veranda', litchi: 'lychee',
+  burqa: 'burka', 'e-mail': 'email', 'wi-fi': 'wifi', 'x-rays': 'x-ray',
 };
 
 /** Pairs that only look like one word: butter is not "more but", and an eagre is a tide. */

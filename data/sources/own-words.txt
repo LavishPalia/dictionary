@@ -69,6 +69,7 @@ beginning
 begotten
 beguiling
 bellied
+berserker
 besides
 best
 better
@@ -76,6 +77,7 @@ bewildered
 bewitched
 biased
 bidding
+billing
 binding
 bit
 blackened
@@ -92,6 +94,7 @@ blunted
 boarding
 boating
 bombing
+bonding
 boner
 booking
 bootlegger
@@ -339,6 +342,7 @@ forgiving
 forked
 forwarding
 forwards
+fostering
 founding
 frayed
 freckled
@@ -347,6 +351,8 @@ frenzied
 fried
 frightened
 frightening
+frosted
+frosting
 frozen
 frustrating
 frying
@@ -661,6 +667,7 @@ rocker
 roofing
 rose
 rousing
+roving
 rowing
 ruffled
 ruling
@@ -752,6 +759,7 @@ squatter
 staffer
 staging
 stapler
+starker
 startling
 starving
 steamer
@@ -868,6 +876,7 @@ whistling
 whitewashed
 whiting
 whopping
+wicked
 widowed
 wildcatter
 willing

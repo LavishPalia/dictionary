@@ -24,7 +24,7 @@ const british = missing('colour color · honour honor · analyse analyze · orga
 check('a British spelling leads to the American headword', british.length === 0, british);
 const inflectedBritish = missing('colours color · honoured honor · analysed analyze · neighbours neighbor · recognising recognize');
 check('so do the inflected forms of a British spelling', inflectedBritish.length === 0, inflectedBritish);
-const indian = missing('saree sari · sarees sari · groundnut peanut · aubergine eggplant · gaol jail · cannot can');
+const indian = missing('saree sari · sarees sari · litchi lychee · verandah veranda · burqa burka · e-mail email · wi-fi wifi · x-rays x-ray · groundnut peanut · aubergine eggplant · gaol jail · cannot can');
 check('other names of the same thing lead to it', indian.length === 0, indian);
 
 const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize · ' +

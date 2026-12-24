@@ -108,26 +108,59 @@ const pairKey = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
  * changed (corrections.jsonl) may need a line here: its Gemini words were chosen for the old sense.
  */
 const OTHER_SENSE = new Set(`
+  arc: spark
   ass: backside bottom buns seat stern
+  batsman: batter slugger
+  batter: hitter slugger
   beaver: beard whiskers
+  blunt: candid diplomatic forthright frank outspoken
   buns: backside bottom buttocks derriere hindquarters keister prat seat stern tush
+  capsicum: pepper
   chaser: pursuer
+  cob: hazelnut
   cock: faucet hammer valve
+  cub: greenhorn laddie rookie
+  darkened: old young
   dating: calculation
   elements: storm weather
   eyes: perspective view
   figure: fig
+  fox: dodger
+  frost: icing
+  glossary: gloss
   gulp: blow
+  haggard: worn
+  hamlet: crossroads
+  hardy: audacious dauntless intrepid
+  hitter: slugger
   hoops: basketball
+  interjection: ejaculation
+  iris: flag
+  jack: laborer labourer mariner seaman
   leaflet: cusp
+  logarithm: log
   mint: deal lot mass mountain pile
   mole: agent informer mol spy
+  nil: cipher zip
+  patty: cake
+  porter: doorman
+  potter: thrower
+  quadrilateral: quadrangle
   regrets: acceptance
+  rhombus: diamond
+  rove: drift ramble
+  sandy: blond blonde flaxen
   screw: jailer
+  spite: venom
+  stark: conditional unconditional
   tank: vest
+  thorn: irritant sticker
   undigested: understood
   unintentional: fashioned intentional
+  untouched: empty full
+  victor: master
   visionary: airy impractical windy
+  vista: aspect
 `.trim().split('\n').flatMap((line) => {
   const [word, others] = line.trim().split(': ');
   return others.split(' ').map((other) => pairKey(word, other));
