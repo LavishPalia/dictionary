@@ -33,7 +33,7 @@ export function GuideCard({ line, onSkip }: { line: GuideLine; onSkip: () => voi
           <p className="coach-hi" lang="hi">{pictured(line.hi)}</p>
         </div>
       </div>
-      <button type="button" id="duel-guide-skip" aria-label="Skip to today’s duel" onClick={onSkip}>Skip</button>
+      <button type="button" id="duel-guide-skip" aria-label="Skip the first duel" onClick={onSkip}>Skip</button>
     </div>
   );
 }
