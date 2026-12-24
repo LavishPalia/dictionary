@@ -1,4 +1,6 @@
-import { analyseSentence, nearSpellings, searchWords } from '../src/lib/book-data';
+import fs from 'fs';
+import vm from 'vm';
+import { analyseSentence, listHeadwords, nearSpellings, searchWords } from '../src/lib/book-data';
 import { cleanShared, tokenize, pickWord, capitalisedShare } from '../src/lib/sentence';
 
 let failures = 0;
@@ -40,7 +42,22 @@ check('over-long word is not a word', tokenize('x'.repeat(101))[0].key === null)
 check('curly apostrophe folded', tokenize('it’s Bob’s').filter((t) => t.key).map((t) => t.key).join() === 'it,bob');
 check('an accented word is one word, without its accents', tokenize('His blasé Résumé, vis-à-vis hers').filter((t) => t.key).map((t) => t.key).join() === 'his,blase,resume,vis-a-vis,hers',
   tokenize('His blasé Résumé, vis-à-vis hers').map((t) => t.key).join());
-check('a hyphenated word of the book is one word', tokenize("My mother-in-law's X-ray, well-known").filter((t) => t.key).map((t) => t.key).join() === 'my,mother-in-law,x-ray,well,known');
+const keys = (text: string) => tokenize(text).flatMap((t) => t.key ?? []).join();
+check('a hyphenated word of the book is one word', keys("My mother-in-law's X-ray, well-known") === 'my,mother-in-law,x-ray,well,known');
+check('and not the start of a longer one', keys('Non-metallic non-metals, log-into log-ins, X-rayed') === 'non,metallic,non-metals,log,into,log-ins,x-rayed', keys('Non-metallic non-metals, log-into log-ins, X-rayed'));
+const split = listHeadwords().filter((w) => /^[a-z'-]+$/i.test(w) && keys(w) !== w.toLowerCase());
+check('every one-word headword is one word of a sentence', split.length === 0, split.join(' '));
+
+// Without a connection the service worker reads sentences with its own copy of these functions.
+{
+  const worker: Record<string, unknown> = { self: { location: { origin: 'https://x.app' }, addEventListener: () => {} }, URL, Request: class {}, console };
+  vm.runInNewContext(`${fs.readFileSync('public/sw.js', 'utf8')}\nthis.copy = { cleanShared, tokenize, capitalisedShare };`, worker);
+  const copy = worker.copy as { cleanShared: (text: string, url: string) => unknown; tokenize: typeof tokenize; capitalisedShare: typeof capitalisedShare };
+  const texts = ["My mother-in-law's X-ray, well-known. Then Mark left", 'His blasé Résumé, vis-à-vis hers', 'Non-metallic non-metals, log-into log-ins, X-rayed', 'it’s Bob’s: *ubiquitous*',
+    'RBI HIKES REPO RATE AMID INFLATION', 'see https://ex.com/x\n\n and  this ', 'https://ex.com', '  ', 'x'.repeat(101), Array.from({ length: 45 }, (_, i) => `w${i}`).join(' ')];
+  const differ = texts.filter((text) => !same(copy.tokenize(text), tokenize(text)) || !same(copy.cleanShared(text, ''), cleanShared({ text })) || copy.capitalisedShare(tokenize(text)) !== capitalisedShare(tokenize(text)));
+  check('the offline copy in public/sw.js reads them the same', differ.length === 0, differ.join(' | '));
+}
 
 // pickWord
 const plan = { index: 0, key: 'plan', rank: 900, midCap: false };
