@@ -26,6 +26,8 @@ const inflectedBritish = missing('colours color · honoured honor · analysed an
 check('so do the inflected forms of a British spelling', inflectedBritish.length === 0, inflectedBritish);
 const indian = missing('saree sari · sarees sari · litchi lychee · verandah veranda · burqa burka · e-mail email · wi-fi wifi · x-rays x-ray · groundnut peanut · aubergine eggplant · gaol jail · cannot can');
 check('other names of the same thing lead to it', indian.length === 0, indian);
+const hyphened = missing('mothers-in-law mother-in-law · brothers-in-law brother-in-law · e-mails email · e-mailed email · x-rayed x-ray · emboli embolus · snarkier snarky');
+check('forms that the word lists leave out lead to their word', hyphened.length === 0, hyphened);
 
 const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize · ' +
   'butter but · offer off · evening even · liver live · customer custom · goa goon · caves cafe · united unit · cared car · dining din · rating rat · hoping hop · pulled pul');

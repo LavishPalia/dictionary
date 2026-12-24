@@ -8,11 +8,14 @@ const TO_AMERICAN: [RegExp, string][] = [
   [/^oe|ae|oe/, 'e'], [/l(?=(ful|ment)$)|l$/, 'll'], [/ll(?=(en|ing|ed|er|or|ous|ery)$)/, 'l'], [/ph(?=[ua]r)/, 'f'], [/^sc(?=e)|sc(?=y$)/, 'sk'], [/gement$/, 'gment'], [/([aeiou])s(?=y$)/, '$1z'],
 ];
 
-/** Spellings and forms that neither those rules nor AGID reach. */
-const OTHER: Record<string, string> = {
-  cannot: 'can', saree: 'sari', gaol: 'jail', groundnut: 'peanut', aubergine: 'eggplant', verandah: 'veranda', litchi: 'lychee',
-  burqa: 'burka', 'e-mail': 'email', 'wi-fi': 'wifi', 'x-rays': 'x-ray',
-};
+/** A headword, then the spellings and forms of it that neither those rules nor AGID reach. */
+const OTHER = `
+can cannot · sari saree · jail gaol · peanut groundnut · eggplant aubergine · veranda verandah · lychee litchi · burka burqa · wifi wi-fi
+email e-mail e-mails e-mailed e-mailing · x-ray x-rays x-rayed x-raying · mother-in-law mothers-in-law · father-in-law fathers-in-law
+son-in-law sons-in-law · daughter-in-law daughters-in-law · brother-in-law brothers-in-law · sister-in-law sisters-in-law
+campus campi · palazzo palazzi · soprano soprani · embolus emboli · succubus succubi · volvulus volvuli · cornea corneae · areola areolae
+mucosa mucosae · reticulum reticula · hematoma hematomata · pneumothorax pneumothoraces · snarky snarkier snarkiest · bendy bendier bendiest
+hoppy hoppier hoppiest · pouty poutier poutiest · punky punkier punkiest · witchy witchier witchiest`.trim().split(/ · |\n/).map((group) => group.split(' '));
 
 /** Pairs that only look like one word: butter is not "more but", and an eagre is a tide. */
 const UNRELATED = new Set(`
@@ -49,6 +52,6 @@ export function wordLinks(book: { has(word: string): boolean }, agid: AgidData, 
       addSpelling(other, word);
     }
   }
-  for (const [word, headword] of Object.entries(OTHER)) addSpelling(word, headword);
+  for (const [headword, ...words] of OTHER) for (const word of words) addSpelling(word, headword);
   return links;
 }

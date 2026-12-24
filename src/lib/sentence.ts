@@ -44,7 +44,7 @@ export interface Token {
 }
 
 // The hyphenated words that the book has are one word.
-const WORD_RE = /(?:[a-z]+-in-law|x-rays?|e-mail|wi-fi|[a-z]+)(?:['’][a-z]+)*/gi;
+const WORD_RE = /(?:[a-z]+-in-law|(?:x-ray|e-mail)(?:s|ed|ing)?|wi-fi|[a-z]+)(?:['’][a-z]+)*/gi;
 
 /** Words are letters with inner apostrophes; ’ is folded to '; a trailing 's is dropped from the key. */
 export function tokenize(text: string): Token[] {

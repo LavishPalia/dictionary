@@ -92,6 +92,8 @@ function pickFrom(text: string, ranks: Record<string, number>) {
   check('words that only look like forms of commoner ones stay themselves', own === 'please offer the stranger better butter this evening', own);
   const forms = leads('She left and said the players found caves');
   check('forms still lead to their word', forms === 'she leave and say the player find cave', forms);
+  const hyphened = leads('Both mothers-in-law e-mailed the X-rays');
+  check('so do forms with a hyphen', hyphened === 'both mother-in-law email the x-ray', hyphened);
   check('exact non-form headword maps to itself', tr.tokens.find((t) => t.text === 'government')?.headword === 'government');
   const z = analyseSentence('Ram met Zxqv today', false);
   check('Zxqv has no headword', z.tokens.find((t) => t.text === 'Zxqv')?.headword === undefined);
