@@ -301,7 +301,8 @@ function spell(w: string, pronunciation: string): string {
     }
     const last = units[units.length - 1], join = next && !isVowel(next) ? !apart(w, all, i) : true;
     if (p === 'N' && i === 1 && all[0].stress !== 1 && /^un(?!der|cle|t(il|o)$)/.test(w) && all[0].p === 'AH') { units.push('न', '|'); continue; } // unexpected अनएक्सपेक्टेड
-    if (p === 'NG' || (p === 'N' && next && join && (/^(T|D|CH|JH|TH|DH|SH)$/.test(next.p) && next.by !== 'ed' || (at === 3 && /^trans/.test(w))))) {
+    // Not in a plural or a past form: बोन्स, ओपन्ड.
+    if (p === 'NG' || (p === 'N' && next && join && /^(T|D|CH|JH|TH|DH|SH|S|Z|ZH)$/.test(next.p) && next.by !== 'ed' && !(next.p === 'Z' && next.by === 's' && !all[i + 2]))) {
       units.push(last === 'ऑ' || !(last in SIGN) ? 'न' : 'ं');
       if (p === 'NG' && next?.p === 'K' && all[i + 2]?.p === 'TH') i++; // length लेंथ
       else if (p === 'NG' && next?.p !== 'K' && next?.p !== 'G') units.push('ग', ...(next && !isVowel(next) && all.slice(i + 1).some(isVowel) && by === 'ng' ? ['|'] : []));
@@ -368,9 +369,15 @@ const bare = (pronunciation: string) => pronunciation.replace(/\d/g, '');
 /** The sounds as they count when a word is taken apart: CMUdict wavers between some of them. */
 const even = (pronunciation: string) => bare(pronunciation).replace(/\bAO\b/g, 'AA').replace(/\bIY R\b/g, 'IH R').replace(/\b(AY|AW) ER\b/g, '$1 R');
 
+/** What every spelling in the book has in common, the hand-written ones too: फ़ for f, डांस and लाइसेंस for ns (but कॉन्सर्ट, बोन्स). */
+export function house(word: string, spelling: string): string {
+  const plural = /ne?s$/.test(word);
+  return spelling.normalize('NFC').replace(/फ(?!़)/g, 'फ़').replace(plural ? /(?<![ॉऑ])न्(?=[सज]़?.)/g : /(?<![ॉऑ])न्(?=स|ज़)/g, 'ं');
+}
+
 /** A spelling from somewhere else, in the book's own hand: no hyphens, फ़ for f, ज़ for z, अंडर not अन्डर, व्ह for wh. */
 function tidy(word: string, spelling: string): string {
-  let s = spelling.normalize('NFC').replace(/्?-|[.\s\u200c\u200d]/g, '').replace(/ॅ/g, 'ै').replace(/ऍ/g, 'ऐ').replace(/ौ/g, 'ॉ').replace(/औ/g, 'ऑ').replace(/फ(?!़)/g, 'फ़')
+  let s = house(word, spelling.replace(/्?-|[.\s\u200c\u200d]/g, '')).replace(/ॅ/g, 'ै').replace(/ऍ/g, 'ऐ').replace(/ौ/g, 'ॉ').replace(/औ/g, 'ऑ')
     .replace(/([^ॉ]|^)[नणञ]्(?=[चछजटठडढतथदध](?!़)|श)/g, '$1ं').replace(/्$/, '')
     .replace(/िअ|ीअ(?=[रलसनम])/g, 'िय').replace(/ेअ(?=र)/g, 'ेय').replace(/ाइज(?=(्ड|र|िंग|ेशन)?$)/, 'ाइज़');
   if (!/[jg]/.test(word)) s = s.replace(/ज(?!़)/g, 'ज़');

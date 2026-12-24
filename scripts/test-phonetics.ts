@@ -13,7 +13,8 @@ const book = new Map(entries.map((e) => [e.normalized, e.pronunciation_deva]));
 const EXPECTED = `
 work वर्क · girl गर्ल · first फ़र्स्ट · king किंग · chair चेयर · school स्कूल · love लव · worm वर्म · year ईयर · sure श्योर · story स्टोरी
 wheel व्हील · whist व्हिस्ट · vision विज़न · question क्वेश्चन · usual यूज़ुअल · fluctuate फ़्लक्चुएट · length लेंथ · trust ट्रस्ट
-after आफ्टर · class क्लास · dance डान्स · cat कैट · active ऐक्टिव
+after आफ़्टर · class क्लास · dance डांस · cat कैट · active ऐक्टिव · faith फ़ेथ · leaf लीफ़
+license लाइसेंस · agency एजेंसी · install इंस्टॉल · concert कॉन्सर्ट · response रिस्पॉन्स · bones बोन्स · frenzy फ़्रेंज़ी · cloverleaf क्लोवरलीफ़
 cabin कैबिन · pocket पॉकेट · melody मेलोडी · biology बायोलॉजी · popular पॉपुलर · fireman फ़ायरमैन · official ऑफ़िशियल · efficient इफ़िशिएंट
 finished फ़िनिश्ट · mixed मिक्स्ट · wanted वॉन्टेड · opened ओपन्ड · steroid स्टेरॉयड · avoid अवॉइड
 partner पार्टनर · unusual अनयूज़ुअल · mishap मिसहैप · history हिस्ट्री · interact इंटरऐक्ट · transitional ट्रांसिशनल

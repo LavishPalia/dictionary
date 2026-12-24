@@ -40,8 +40,8 @@ check('Hindi with Latin letters fails', validateCorrection({ normalized: 'trust'
 check('a definition may start with a name, but not with any other capital', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Japanese rolls of cold rice.' } }) === null
   && validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Rolls of cold rice.' } }) !== null);
 check('a definition with a name in lower case fails', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'a japanese dish of cold rice.' } }) !== null);
-check('an added word can say how common it is, a fixed one cannot', validateCorrection({ ...add, rank: 9000 }) === null
-  && validateCorrection({ ...add, rank: 0 }) !== null && validateCorrection({ normalized: 'trust', note: 'x', rank: 5, entry: { pos: 'v. t.' } }) !== null);
+check('a correction can say how common a word is, from 1', validateCorrection({ ...add, rank: 9000 }) === null
+  && validateCorrection({ ...add, rank: 0 }) !== null && validateCorrection({ normalized: 'mango', note: 'x', rank: 900 }) === null);
 check('an added word missing a field fails', validateCorrection({ ...add, entry: { ...add.entry, meaning_hi: undefined } }) !== null);
 check('a correction without a note fails', validateCorrection({ normalized: 'trust', note: '', entry: { pos: 'v. t.' } }) !== null);
 
