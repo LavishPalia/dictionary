@@ -121,9 +121,9 @@ const rules = ruleClues();
   check('acceptClue accepts SCAR / "Mark left by a wound"', acceptClue('scar', clue('scar', 'Mark left by a wound')) === null);
 
   check('rule-built clues for COLD include "Opposite of hot"', rules.some(c => c.word === 'cold' && c.text === 'Opposite of hot'));
-  const wnOpp = new Set((dictionary().prepare(`select e.normalized || '|' || t.normalized k from related r join entries e on e.id = r.entry_id
-    join entries t on t.id = r.related_id where r.kind = 'opposite' and r.source = 'wordnet'`).all() as { k: string }[]).map(r => r.k));
-  const geminiOpp = rules.filter(c => c.text?.startsWith('Opposite of ') && !wnOpp.has(`${c.word}|${c.text.slice(12)}`));
+  const checkedOpp = new Set((dictionary().prepare(`select e.normalized || '|' || t.normalized k from related r join entries e on e.id = r.entry_id
+    join entries t on t.id = r.related_id where r.kind = 'opposite' and r.source != 'gemini'`).all() as { k: string }[]).map(r => r.k));
+  const geminiOpp = rules.filter(c => c.text?.startsWith('Opposite of ') && !checkedOpp.has(`${c.word}|${c.text.slice(12)}`));
   check('no rule-built opposite comes from Gemini data', geminiOpp.length === 0, geminiOpp.slice(0, 3).map(c => `${c.word}: ${c.text}`));
   const bid = rules.find(c => c.word === 'bid' && c.kind === 'picmath');
   check('picture maths makes BID from BIRD minus R', bid?.math === '−r' && bid.img === '1f426', bid);
