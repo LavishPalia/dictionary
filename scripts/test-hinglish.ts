@@ -53,6 +53,8 @@ const spellings: Array<[string, string[]]> = [
   ['बहुत', ['bahut', 'bohot']],
   ['नौकरी', ['naukri', 'nokri']],
   ['तैयार', ['taiyar', 'taiyaar', 'tayyar']],
+  ['कुआँ', ['kuan', 'kuwan']],
+  ['सूअर', ['suar', 'suwar']],
 ];
 for (const [hindi, typed] of spellings) {
   const keys = hinglishKeys(hindi);
@@ -135,5 +137,22 @@ for (const line of fs.readFileSync('scripts/fixtures/hinglish-spellings.txt', 'u
 }
 check(`${typed} everyday spellings find their word`, missed.length === 0, missed);
 check(`${first} of them first (at least 95%)`, first >= typed * 0.95);
+
+// What a reader means by them ("darwaza door"; where there are more English words, any will do). That English word is
+// always among the results, and mostly the first.
+const answers = fs.readFileSync('scripts/fixtures/hinglish-answers.txt', 'utf8').trim().split(/\r?\n/).map((line) => line.split(' '))
+  .map(([way, words]) => ({ way, words: words.split(','), found: hing(way).map((r) => r.normalized) }));
+const unanswered = answers.filter((a) => !a.words.some((w) => a.found.includes(w))).map((a) => [a.way, a.words, a.found]);
+check(`${answers.length} everyday words find the English word meant`, unanswered.length === 0, unanswered);
+const answered = answers.filter((a) => a.words.includes(a.found[0])).length;
+check(`${answered} of them first (at least 85%)`, answered >= answers.length * 0.85);
+// Words that once found something else: a typed z against a printed ज, an h that was not typed, a doubled letter.
+const pinned = 'darwaza door · kamzor weak · mazboot strong · vazan weight · raaz secret · saat seven · gadha donkey · muh mouth · mehngi expensive · elaichi cardamom · dekho see · jao go · kuwan well'
+  .split(' · ').map((pair) => pair.split(' ')).filter(([way, word]) => firstHing(way) !== word).map(([way]) => [way, firstHing(way)]);
+check('the commonest meaning is first: darwaza door, saat seven, mehngi expensive…', pinned.length === 0, pinned);
+// One spelling, two Hindi words, or a word and a form of another: both are there.
+const both = 'dal team lentil · aam general mango · nayi new barber · moti pearl fat · kali bud black · beti daughter son · suno hear listen'
+  .split(' · ').map((group) => group.split(' ')).filter(([way, ...words]) => !words.every((w) => hing(way).some((r) => r.normalized === w))).map(([way]) => [way, hing(way).map((r) => r.normalized)]);
+check('a spelling of two words finds both: nayi new and barber, moti pearl and fat', both.length === 0, both);
 if (failures) { console.error(`\n${failures} Hinglish check(s) failed.`); process.exit(1); }
 console.log('Hinglish checks passed.');

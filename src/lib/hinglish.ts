@@ -5,7 +5,7 @@
 // vowels (chahiye/chahie), the h of aspirates and sh (chh/ch/c, kh/k, dh/d), doubled letters, a nasal before a
 // consonant (hansna/hasna, lamba), and the short "a" inside words (samajhna, samajhana). Hindi words that people write
 // in more than one way get a key for each: ड़ and ढ़ (chhodna, chhorna), a silent अ (janwar, janavar), ँ (munh, muh), and
-// the ends of चाय (chai, chaay) and गाँव (gaon, gaanv).
+// the ends of चाय (chai, chaay) and गाँव (gaon, gaanv), and the w heard in कुआँ (kuan, kuwan).
 // Shared by the database build (scripts/init-db.ts), the server search (src/lib/book-data.ts) and My words
 // (src/lib/saved-search.ts). Queries come in lower case.
 
@@ -32,7 +32,7 @@ const NUKTA = '़';
 /** Common spellings of a word (without its nukta) that no rule gives. */
 const ALSO: Record<string, string[]> = {
   'क्यों': ['kyU~'], 'क्योंकि': ['kyU~ki'], 'बहुत': ['bahot', 'bohot', 'bohut'], 'वह': ['voh'], 'इंतजार': ['intezAr'],
-  'जन्म': ['janam'], 'आखिरी': ['AkhrI'], 'सिंह': ['singh'], 'पढना': ['padnA'], 'नया': ['naI'],
+  'जन्म': ['janam'], 'आखिरी': ['AkhrI'], 'सिंह': ['singh'], 'पढना': ['padnA'], 'नया': ['naI'], 'छह': ['chhe'], 'कैसे': ['kaisA', 'kaisI'], 'इलायची': ['elAichI', 'ilAichI'], 'फायदा': ['fAidA'], 'जायका': ['zAikA'],
 };
 
 /** A Devanagari word as pairs: a consonant (or none) and the vowel after it (or none). Other characters are dropped. */
@@ -80,6 +80,7 @@ export function romanize(text: string, inner: 'said' | 'every' | 'none' = 'said'
     const forms = [...new Set([form, inner === 'said' ? write(false) : form])];
     if (/Aya$/.test(form)) forms.push(form.replace(/ya$/, 'i'));
     if (/A~?va$/.test(form)) forms.push(form.replace(/(~?)va$/, 'o$1'));
+    if (/[uU][aA]/.test(form)) forms.push(form.replace(/([uU])(?=[aA])/, '$1v')); // कुआँ: kuan, kuwan
     return [...forms, ...(ALSO[word.normalize('NFD').replace(/़/g, '')] ?? [])];
   }).reduce<string[]>((acc, forms) => acc.flatMap((a) => forms.map((f) => a + f)), ['']);
 }
@@ -108,10 +109,8 @@ export function hinglishKey(text: string): string {
   const fold = hinglishFold(text);
   // A nasal before a consonant (हँसना: hansna / hasna, अंदर: andar / adar, लंबा: lamba), then the short a inside words
   // (samajhna / samajhana).
-  const s = fold.replace(/n(?=[bcdfgjklmpqrstvxyz])|m(?=[bpf])/g, '').replace(/(?!^)a/g, '');
-  // Doubled letters (pakka / paka), unless that leaves only one (laal, maa).
-  const key = s.replace(/(.)\1+/g, '$1');
-  return key.length > 1 ? key : s.length > 1 ? s : fold;
+  const key = fold.replace(/n(?=[bcdfgjklmpqrstvxyz])|m(?=[bpf])/g, '').replace(/(?!^)a/g, '');
+  return key.length > 1 ? key : fold; // maa
 }
 
 /** Every key a Hindi word or phrase is found by. */
@@ -127,30 +126,37 @@ const SILENT_END = /([aeiouAIU]~?(?:[a-zR]h?|chh|cH))a$/;
 // What tells close words apart: long vowels, aspirates, ai and au, z, doubled consonants, chh (छ, as cH) and ch.
 const asTyped = (text: string) => tidy(text).replace(/chh/g, 'cH').replace(/ch(?=c[hH])/g, 'c');
 const isNasal = (s: string, i: number) => /^(?:n[bcdfgjklmpqrstvxyzR]|m[bpf])/.test(s.slice(i, i + 2));
+// The book prints many a ज़ without its dot (बाजार), so a typed z fits any ज, except where ज makes another everyday word:
+// राज is reign, राज़ secret; जंग war, ज़ंग rust.
+const NOT_Z = /(?:^| )(?:राजा?|जंग|जीना|सजा)(?= |$)/;
 
 /**
  * How closely a query spells the start of a Hindi word or phrase, once the key has matched: the number of letters
  * one side has and the other leaves out (an unwritten a, a nasal before a consonant), or null if a vowel differs.
  * A final a typed by the reader is a real vowel (khana is खाना, not the start of कानून). With `exact`, whatever the
  * reader spelled out must be there too: aa, ee and oo are long (maarna is मारना, not मरना), an h is an aspirate (baat is
- * बात, not भात), chh is छ, z is ज़, a doubled letter is doubled (patta is पत्ता, not पता). What they left out costs little or
- * nothing.
+ * बात, not भात), chh is छ, z is not the ज of राज, a doubled letter is doubled (patta is पत्ता, not पता). What they left out
+ * costs little or nothing.
  */
 export function spellingDistance(query: string, hindi: string, exact = false): number | null {
   const q = exact ? asTyped(query) : hinglishFold(query);
+  const notZ = NOT_Z.test(hindi);
   // What a typed letter costs for the Hindi one: 0 the same, null another letter.
   const letter = (typed: string, h: string): number | null => {
     if (typed === h || (/[AIU]/.test(h) && typed.toUpperCase() === h) || (typed === 'j' && h === 'z')) return 0;
+    if (typed === 'z' && h === 'j') return notZ ? null : 0;
     if (h === 'R') return typed === 'd' ? 0 : typed === 'r' ? (exact ? 0.5 : 0) : null; // mor is मोर, then मोड़
     return typed === 'h' && h === 'H' ? 0.5 : null; // chota छोटा
   };
+  // The Hindi word goes on: with the h of an aspirate, or a nasal, that was not typed (saat is सात, then साथ; daya दया, then दायाँ).
+  const left = (typed: string, h: string | undefined) => (!exact ? 0 : h === 'h' && /[bcdgjkptR]/.test(typed) ? 0.5 : h === '~' ? 0.25 : 0);
   let best: number | null = null;
   for (const form of romanize(hindi)) {
     const h = exact ? asTyped(form).replace(SILENT_END, '$1') : hinglishFold(form);
     // Fewest skips aligning all of q with a prefix of h.
     const memo = new Map<string, number | null>();
     const align = (i: number, j: number): number | null => {
-      if (i === q.length) return 0;
+      if (i === q.length) return left(q[i - 1], h[j]);
       const id = `${i},${j}`;
       if (memo.has(id)) return memo.get(id)!;
       let res: number | null = null;
@@ -162,9 +168,10 @@ export function spellingDistance(query: string, hindi: string, exact = false): n
         // tidy() writes n before p, b or f as m, on one side only when the other has an अ there: manpasand मनपसंद.
         if (/[nm]/.test(q[i]) && (h[j] === '~' || (/[nm]/.test(h[j]) && (isNasal(q, i) || isNasal(h, j))))) consider(align(i + 1, j + 1), 0);
         if (h[j] === 'a') consider(align(i, j + 1), 1);
-        if (exact && h[j] === h[j + 1]) consider(align(i, j + 1), 0); // pathar पत्थर
+        if (exact && h[j] === h[j + 1]) consider(align(i, j + 1), h[j] !== 'c' && h[j + 2] === 'h' ? 0.25 : 0); // bacha बच्चा; gadha गधा, then गड्ढा
       }
       if (q[i] === 'a' && (i < q.length - 1 || (exact && j === h.length))) consider(align(i + 1, j), 1);
+      if (exact && i === q.length - 1 && q[i] === q[i - 1]) consider(align(i + 1, j), 0.5); // darr डर
       if (isNasal(q, i)) consider(align(i + 1, j), 1);
       if (isNasal(h, j)) consider(align(i, j + 1), 1);
       memo.set(id, res);
@@ -188,4 +195,4 @@ export function spellsWhole(query: string, hindi: string): boolean {
 }
 
 /** Little words inside Hindi meanings that are not worth matching on their own. */
-export const HINDI_STOPWORDS = new Set(['के', 'की', 'का', 'को', 'में', 'से', 'पर', 'है', 'और', 'या', 'एक', 'कि', 'ना', 'न']);
+export const HINDI_STOPWORDS = new Set(['के', 'की', 'का', 'को', 'में', 'से', 'पर', 'है', 'और', 'या', 'एक', 'कि', 'ना', 'न', 'हुआ', 'हुई', 'हुए']);

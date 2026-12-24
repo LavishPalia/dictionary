@@ -22,7 +22,8 @@ import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrectio
 import { GeminiRow, findRelated, mergeGeminiLinks, wnPosesOf } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
 import { wordLinks } from './lib/word-links';
-import { speller } from './phonetics';
+import { HINDI_SPELLINGS } from './lib/hindi-spellings';
+import { house, speller } from './phonetics';
 import { copyPublished } from './duel/build-copy';
 
 const EXAMPLES_REAL_FILE = path.join(SOURCES_DIR, 'examples.jsonl');
@@ -119,6 +120,7 @@ export function collectEntries(): { entries: SourceEntry[]; duplicates: string[]
     if (merged.has(e.normalized)) overrides.push(e.normalized);
     merged.set(e.normalized, e);
   }
+  for (const e of merged.values()) e.pronunciation_deva = HINDI_SPELLINGS[e.normalized] ?? house(e.normalized, e.pronunciation_deva);
 
   let generated = 0;
   if (fs.existsSync(glossFile)) {
@@ -296,7 +298,7 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     if (!freqRank.has(lemma)) freqRank.set(lemma, rank);
   }
   const corrections = loadCorrections();
-  for (const { normalized, rank } of corrections) if (rank && !freqRank.has(normalized)) freqRank.set(normalized, rank);
+  for (const { normalized, rank } of corrections) if (rank) freqRank.set(normalized, rank);
   const entryByWord = new Map(laid.map((e) => [e.normalized, e]));
   const wordnet = new WordNet();
   const wordnetLinks = findRelated(wordnet, new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
@@ -362,9 +364,10 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
       for (const r of related) insertRelated.run(r);
       for (const x of examples) insertExample.run(x);
       for (const e of laid) {
-        for (const meaning of e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim())) {
-          if (!meaning || meaning.startsWith('-')) continue; // -गा (will) is an ending
-          for (const key of hinglishKeys(meaning)) insertHinglish.run(key, e.id, meaning, 1);
+        const meanings = e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim()).filter((m) => m && !m.startsWith('-')); // -गा (will) is an ending
+        // Whole meanings first: in "काम करना; काम" काम is one, and not only a word in another.
+        for (const meaning of meanings) for (const key of hinglishKeys(meaning)) insertHinglish.run(key, e.id, meaning, 1);
+        for (const meaning of meanings) {
           const words = meaning.split(/\s+/);
           if (words.length === 1) continue;
           const after = words.length === 2 && ['के', 'की', 'से', 'को'].includes(words[0]); // के बिना (without) is बिना
