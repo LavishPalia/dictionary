@@ -236,6 +236,8 @@ CREATE TABLE related (
   source TEXT NOT NULL DEFAULT 'wordnet' CHECK (source IN ('wordnet', 'gemini', 'hand')),
   PRIMARY KEY (entry_id, kind, rank)
 );
+-- Review also asks which words list this one.
+CREATE INDEX idx_related_to ON related(related_id, kind);
 
 -- One example sentence per word (data/sources/examples.jsonl). The blank is a character span of en; exact = 1 when
 -- the span is the headword itself (so the card can hide it), 0 when it is an inflected form.
