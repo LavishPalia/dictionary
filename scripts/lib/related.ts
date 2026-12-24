@@ -122,8 +122,10 @@ const OTHER_SENSE = new Set(`
   cub: greenhorn laddie rookie
   darkened: old young
   dating: calculation
+  devolution: evolution
   elements: storm weather
   eyes: perspective view
+  felicitous: inept
   figure: fig
   fox: dodger
   frost: icing
@@ -134,14 +136,17 @@ const OTHER_SENSE = new Set(`
   hardy: audacious dauntless intrepid
   hitter: slugger
   hoops: basketball
+  impious: sanctimonious
   interjection: ejaculation
   iris: flag
+  irresolute: bent
   jack: laborer labourer mariner seaman
   leaflet: cusp
   logarithm: log
   mint: deal lot mass mountain pile
   mole: agent informer mol spy
   nil: cipher zip
+  overanxious: secure
   patty: cake
   porter: doorman
   potter: thrower
@@ -166,7 +171,7 @@ const OTHER_SENSE = new Set(`
   return others.split(' ').map((other) => pairKey(word, other));
 }));
 
-export type RelatedSource = 'wordnet' | 'gemini';
+export type RelatedSource = 'wordnet' | 'gemini' | 'hand';
 export interface SourcedLink { word: string; source: RelatedSource }
 export interface SourcedRelated { similar: SourcedLink[]; opposite: SourcedLink[] }
 /** One line of data/sources/related-gemini.jsonl. */
@@ -224,4 +229,51 @@ export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[
   // Drop entries that ended up empty (a skipped link can leave one behind).
   for (const [word, l] of out) if (!l.similar.length && !l.opposite.length) out.delete(word);
   return out;
+}
+
+/**
+ * Puts the lists written by hand (`related` in corrections.jsonl) in place of the generated ones. They speak for both
+ * sides: another word keeps its link to such a word only if the hand-written list has it too. But a list that gives some
+ * opposites need not give them all: WordNet's stay on the other words (imprisoned: free, whose own list says paid, costly).
+ * An opposite works both ways, like Gemini's, unless the other word has its own list, or this word is too rare to show
+ * there. It goes before Gemini's, and takes the place of one in a full list.
+ */
+export function applyHandLinks(links: Map<string, SourcedRelated>, hand: Map<string, Partial<Related>>, isEntry: (word: string) => boolean, rank: Map<string, number>,
+  samePos: (a: string, b: string) => boolean): void {
+  const KINDS = ['similar', 'opposite'] as const;
+  for (const [word, l] of links) {
+    l.similar = l.similar.filter((x) => !hand.has(x.word) || hand.get(x.word)!.similar?.includes(word));
+    l.opposite = l.opposite.filter((x) => {
+      const list = hand.get(x.word);
+      return !list || list.opposite?.includes(word) || (x.source === 'wordnet' && list.opposite?.length && !list.similar?.includes(word));
+    });
+  }
+  for (const [word, lists] of hand) {
+    const sourced = { similar: [] as SourcedLink[], opposite: [] as SourcedLink[] };
+    for (const kind of KINDS) {
+      for (const other of lists[kind] ?? []) {
+        const fail = (why: string) => { throw new Error(`corrections.jsonl: "${word}": the ${kind} word "${other}" ${why}`); };
+        if (!isEntry(other)) fail('is not in the book');
+        if (!samePos(word, other)) fail('is another part of speech');
+        if (hand.get(other)?.[kind === 'similar' ? 'opposite' : 'similar']?.includes(word)) fail(`calls "${word}" the reverse`);
+        sourced[kind].push({ word: other, source: 'hand' });
+      }
+    }
+    links.set(word, sourced);
+  }
+  for (const [word, { opposite }] of hand) {
+    if ((rank.get(word) ?? Infinity) > GEMINI_RARE_RANK) continue;
+    for (const other of opposite ?? []) {
+      const l = links.get(other) ?? { similar: [], opposite: [] };
+      if (hand.has(other) || l.opposite.some((x) => x.word === word)) continue;
+      const gemini = l.opposite.findIndex((x) => x.source === 'gemini'); // the first of Gemini's: they are last
+      if (l.opposite.length >= MAX_OPPOSITE) {
+        if (gemini < 0) continue;
+        l.opposite.pop();
+      }
+      l.opposite.splice(gemini < 0 ? l.opposite.length : gemini, 0, { word, source: 'hand' });
+      links.set(other, l);
+    }
+  }
+  for (const [word, l] of links) if (!l.similar.length && !l.opposite.length) links.delete(word);
 }

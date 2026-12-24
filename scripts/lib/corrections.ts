@@ -1,16 +1,17 @@
 // Hand-made corrections (data/sources/corrections.jsonl), applied by the build after every generated layer, so they
 // survive regenerating the glosses or examples. One row per word:
-//   { normalized, note, entry?: { field: value, … }, add?: true, rank?: n, example?: { en, hi } }
+//   { normalized, note, entry?: { field: value, … }, add?: true, rank?: n, example?: { en, hi }, related?: { similar, opposite } }
 // `entry` fixes fields of a word in the book; with `add: true` it is a whole new word. `rank` says how common the word is
 // (1 = the most common of all): for a new word, or one that American word counts call rarer than it is here (mango).
-// `example` replaces the word's example sentence. Mistakes (a word not in the book, a bad label, Latin letters in the
-// Hindi, a name in lower case) stop the build.
+// `example` replaces the word's example sentence, `related` its similar and opposite words. Mistakes (a word not in the
+// book, a bad label, Latin letters in the Hindi, a name in lower case) stop the build.
 import fs from 'fs';
 import path from 'path';
 import { SOURCES_DIR } from './lexicon';
 import { MAX_DEF, MAX_HI, charLen, OTHER_SCRIPT } from './gloss';
 import { findWord, validateExample, type ExampleRow } from './examples';
 import { isName, withCapitals } from './names';
+import { MAX_OPPOSITE, MAX_SIMILAR, type Related } from './related';
 import type { DictionaryEntry } from '../../src/lib/types';
 
 export const CORRECTIONS_FILE = path.join(SOURCES_DIR, 'corrections.jsonl');
@@ -28,6 +29,8 @@ export interface Correction {
   rank?: number;
   entry?: Partial<Record<EntryField, string>>;
   example?: { en: string; hi: string };
+  /** The similar and opposite words to print, best first, in place of the generated ones. */
+  related?: Partial<Related>;
 }
 
 type Entry = Omit<DictionaryEntry, 'id' | 'page_number' | 'column' | 'position_in_column'> & { reviewed: 0 | 1 };
@@ -41,7 +44,7 @@ export function loadCorrections(file = CORRECTIONS_FILE): Correction[] {
 export function validateCorrection(c: Correction): string | null {
   if (!c.normalized || c.normalized !== c.normalized.trim().toLowerCase()) return 'normalized must be trimmed lower case';
   if (!c.note?.trim()) return 'note is required';
-  if (!c.entry && !c.example && !c.rank) return 'nothing to correct';
+  if (!c.entry && !c.example && !c.rank && !c.related) return 'nothing to correct';
   const e = c.entry ?? {};
   for (const key of Object.keys(e)) if (!ENTRY_FIELDS.includes(key as EntryField)) return `unknown entry field "${key}"`;
   if (c.add && ENTRY_FIELDS.some((f) => !e[f]?.trim())) return 'an added word needs headword, pos, pronunciation_deva, definition_en and meaning_hi';
@@ -63,6 +66,13 @@ export function validateCorrection(c: Correction): string | null {
     const problem = validateExample({ headword: c.normalized, normalized: c.normalized, pos: '', definition_en: '', meaning_hi: '', forms: [] },
       { headword: c.normalized, example_en: c.example.en, example_hi: c.example.hi });
     if (problem) return `example: ${problem}`;
+  }
+  if (c.related) {
+    for (const key of Object.keys(c.related)) if (key !== 'similar' && key !== 'opposite') return `related: unknown list "${key}"`;
+    const { similar = [], opposite = [] } = c.related, all = [...similar, ...opposite];
+    if (similar.length > MAX_SIMILAR || opposite.length > MAX_OPPOSITE) return `related: at most ${MAX_SIMILAR} similar and ${MAX_OPPOSITE} opposite words`;
+    if (all.some((w) => w !== w.trim().toLowerCase())) return 'related words must be trimmed lower case';
+    if (new Set([c.normalized, ...all]).size !== all.length + 1) return 'related: a word is given twice';
   }
   return null;
 }

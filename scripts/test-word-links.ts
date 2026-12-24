@@ -2,6 +2,7 @@
 // other spellings, and pairs that only look alike.
 // Usage: npm run test:word-links   (after npm run build:data)
 import Database from 'better-sqlite3';
+import { searchWords } from '../src/lib/book-data';
 import { DB_PATH } from './init-db';
 
 let failures = 0;
@@ -26,12 +27,19 @@ const inflectedBritish = missing('colours color · honoured honor · analysed an
 check('so do the inflected forms of a British spelling', inflectedBritish.length === 0, inflectedBritish);
 const indian = missing('saree sari · sarees sari · litchi lychee · verandah veranda · burqa burka · e-mail email · wi-fi wifi · x-rays x-ray · groundnut peanut · aubergine eggplant · gaol jail · cannot can');
 check('other names of the same thing lead to it', indian.length === 0, indian);
+const indianSpellings = missing('demonetisation demonetization · demonetised demonetization · radicalised radicalize · globalisation globalization · privatise privatize · non-metal nonmetal · wicket-keeper wicketkeeper · chapatti chapati · selfies selfie · hashtags hashtag');
+check('the exam and everyday words answer to their British and Indian spellings and plurals', indianSpellings.length === 0, indianSpellings);
 const hyphened = missing('mothers-in-law mother-in-law · brothers-in-law brother-in-law · e-mails email · e-mailed email · x-rayed x-ray · emboli embolus · snarkier snarky');
 check('forms that the word lists leave out lead to their word', hyphened.length === 0, hyphened);
 
 const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize · ' +
   'butter but · offer off · evening even · liver live · customer custom · goa goon · caves cafe · united unit · cared car · dining din · rating rat · hoping hop · pulled pul');
 check('a word that only looks like a form of another does not lead to it', lookalikes.length === 0, lookalikes);
+
+const first = (query: string) => searchWords(query, 5)[0]?.normalized;
+const typed = [['café', 'cafe'], ['blasé', 'blase'], ['vis-à-vis', 'vis-a-vis'], ['naïveté', 'naivete'], ['etc.', 'etc'], ['happy,', 'happy'], ['“happy”', 'happy'], ['(happy)', 'happy'], ['X-Ray', 'x-ray']]
+  .filter(([query, word]) => first(query) !== word).map(([query]) => `${query} → ${first(query)}`);
+check('accents, and marks around a word, do not hide it from search', typed.length === 0, typed);
 
 // "own" headwords keep their link (search shows "meet" under "meeting"), but a sentence explains them as themselves.
 const isOwn = db.prepare('SELECT count(*) n, sum(own) own FROM forms WHERE normalized_form = ?');

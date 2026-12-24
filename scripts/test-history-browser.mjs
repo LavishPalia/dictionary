@@ -230,7 +230,7 @@ async function main() {
       w = otherTitle ? await find(otherTitle.toLowerCase()) : null;
       check(`${sizeName}: tapping another shared word records it too`, Boolean(other) && w?.source === 'share', { other, otherTitle, w });
       const raw = await evaluate(`localStorage.getItem('panna_history') || ''`);
-      check(`${sizeName}: share sentence records shown words, not the sentence`, raw.length > 0 && !raw.includes('the ostensible reason') && !raw.includes('ostensible'), raw.slice(0, 200));
+      check(`${sizeName}: share sentence records shown words, not the sentence`, raw.length > 0 && !raw.includes('the ostensible reason') && !raw.includes('reason'), raw.slice(0, 200));
 
       // ── Migration ──
       await evaluate(`localStorage.setItem('panna_recent_searches', JSON.stringify([{ headword: 'Heal', page: 40 }])); localStorage.removeItem('panna_history'); true`);
