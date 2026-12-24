@@ -1,0 +1,37 @@
+/* A newcomer's first look (src/lib/first-visit.ts, src/components/shell/useFirstLook.ts): a word card is open, and the
+   search box is lit above the dimmed page, ready to use. */
+
+/* On a first visit to the front page, set before first paint: Today stays unpainted until the app has swapped to the book. */
+html[data-first-visit] #today-screen { visibility: hidden; }
+
+/* data-first-look is on while the first card is on screen. The header gives up its own layer, so that the box alone comes
+   up over the scrim (900, ui.css); beside the box, a press still reaches the scrim. */
+html[data-first-look] .app-header { z-index: auto; }
+html[data-first-look] .app-search { position: relative; z-index: 901; pointer-events: none; }
+html[data-first-look] .app-lookup {
+  pointer-events: auto; border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgba(201, 162, 74, 0.6), 0 0 26px 4px rgba(201, 162, 74, 0.4);
+}
+
+/* The card leaves the box clear: under it on phones and tablets (where it sits at the foot of the screen, not in the
+   middle), beside it on wider screens. */
+@media (max-width: 1023px) {
+  html[data-first-look] #word-drawer-backdrop { align-items: flex-end; }
+  html[data-first-look] #word-sheet {
+    max-height: min(88vh, calc(100vh - 84px)); max-height: min(88vh, calc(100dvh - 84px));
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+  }
+}
+
+.word-first-label { margin: 0 0 2px; font: 15px var(--font-fell-sc); letter-spacing: 0.03em; color: var(--crimson); }
+.word-first-label [lang='hi'] { font: 15px var(--font-deva); letter-spacing: 0; }
+/* In every card, shown only in a first one: so a shared link's card has it from the first paint, before the app is awake. */
+.word-first-note { display: none; }
+html[data-first-look] .word-first-note {
+  display: block; width: 100%; padding: 9px 12px; text-align: left; cursor: pointer;
+  border: 1px dotted var(--sepia); border-radius: var(--radius-md); background: color-mix(in srgb, var(--wash) 35%, transparent);
+  font: 16px/1.4 var(--font-fell); color: var(--ink);
+}
+.word-first-note [lang='hi'] { display: block; font: 16px/1.5 var(--font-deva); color: var(--crimson); }
+.word-first-note:focus-visible { outline: 2px solid var(--brass-on-paper); outline-offset: 2px; }
+html[data-first-look] .word-first-note + .word-actions { margin-top: 10px; }

@@ -1,8 +1,4 @@
-/* A first visit and the offer dock (src/components/shell/OfferDock.tsx). */
-
-/* Set before first paint on a first visit to the front page (src/lib/first-visit.ts): Today stays unpainted until
-   the app has swapped to the book. */
-html[data-first-visit] #today-screen { visibility: hidden; }
+/* The offer dock (src/components/shell/OfferDock.tsx). */
 
 /* One card at a time, over the screen: bottom right on desktop, above the bottom bar on phones. */
 .offer-dock {

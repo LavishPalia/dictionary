@@ -1,12 +1,12 @@
-// The one card the offer dock shows, if any: the first-visit hint, then the bookplate (after the first lookup), then
-// installing Panna (after the second lookup, once the bookplate offer has its answer; once more a week after a
-// "Not now", then never). Never two at once.
+// The one card the offer dock shows, if any: the bookplate (after the first lookup), then installing Panna (after the
+// second lookup, once the bookplate offer has its answer; once more a week after a "Not now", then never). Never two at
+// once, and in the first session (first-visit.ts) nothing before the third lookup: a newcomer is left to look words up.
 
-export type Offer = 'hint' | 'bookplate' | 'install';
+export type Offer = 'bookplate' | 'install';
 
 export interface OfferState {
-  /** The first-visit "tap any word" card is up. */
-  hint: boolean;
+  /** Panna was first opened on this device just now (inFirstSession). */
+  firstSession: boolean;
   /** Lookups ever recorded on this device (src/lib/history.ts). */
   lookups: number;
   /** A bookplate is written. */
@@ -21,7 +21,7 @@ export interface OfferState {
 export const INSTALL_AGAIN_AFTER = 7 * 24 * 60 * 60 * 1000;
 
 export function nextOffer(s: OfferState): Offer | null {
-  if (s.hint) return 'hint';
+  if (s.firstSession && s.lookups < 3) return null;
   if (s.lookups >= 1 && !s.plate && !s.bookplateDone) return 'bookplate';
   const { possible, times, lastAt } = s.install;
   const due = times === 0 || (times === 1 && lastAt !== null && s.now - lastAt >= INSTALL_AGAIN_AFTER);
