@@ -467,10 +467,10 @@ export interface QuizCard {
 const toOption = (r: EntryRow): QuizOption =>
   ({ headword: r.headword, normalized: r.normalized, pos: r.pos, meaning_hi: r.meaning_hi, definition_en: r.definition_en });
 
-function relatedRows(entryId: string, kind: 'similar' | 'opposite', source?: 'wordnet' | 'gemini'): HindiSearchRow[] {
+/** `checked` leaves out Gemini's. */
+function relatedRows(entryId: string, kind: 'similar' | 'opposite', checked = false): HindiSearchRow[] {
   return db().prepare(`SELECT e.* FROM related r JOIN entries e ON e.id = r.related_id
-    WHERE r.entry_id = ? AND r.kind = ? ${source ? 'AND r.source = ?' : ''} ORDER BY r.rank`)
-    .all(...(source ? [entryId, kind, source] : [entryId, kind])) as HindiSearchRow[];
+    WHERE r.entry_id = ? AND r.kind = ? ${checked ? "AND r.source != 'gemini'" : ''} ORDER BY r.rank`).all(entryId, kind) as HindiSearchRow[];
 }
 
 /**
@@ -480,11 +480,10 @@ function relatedRows(entryId: string, kind: 'similar' | 'opposite', source?: 'wo
  */
 function oppositeQuestion(row: HindiSearchRow, nearest: HindiSearchRow[], random: () => number): QuizCard['opposite'] {
   // Gemini opposites stay out of Review until the native review of data/sources/RELATED_GEMINI_REVIEW.csv: the right
-  // answer is always a WordNet opposite. Every opposite (either source) is still kept out of the wrong options.
+  // answer is always one of WordNet's or one written by hand. Every opposite is still kept out of the wrong options.
   const opposites = relatedRows(row.id, 'opposite');
-  const wordnetOpposites = relatedRows(row.id, 'opposite', 'wordnet');
-  if (!wordnetOpposites.length) return undefined;
-  const answer = wordnetOpposites[0];
+  const [answer] = relatedRows(row.id, 'opposite', true);
+  if (!answer) return undefined;
   const excluded = new Set([row.normalized, ...opposites.flatMap((o) => [o.normalized, ...relatedRows(o.id, 'similar').map((s) => s.normalized)])]);
   const picked: HindiSearchRow[] = [];
   const similar = relatedRows(row.id, 'similar');

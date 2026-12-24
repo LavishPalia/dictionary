@@ -43,6 +43,9 @@ check('a definition with a name in lower case fails', validateCorrection({ norma
 check('a correction can say how common a word is, from 1', validateCorrection({ ...add, rank: 9000 }) === null
   && validateCorrection({ ...add, rank: 0 }) !== null && validateCorrection({ normalized: 'mango', note: 'x', rank: 900 }) === null);
 check('an added word missing a field fails', validateCorrection({ ...add, entry: { ...add.entry, meaning_hi: undefined } }) !== null);
+const related = (similar: string[], opposite: string[] = []) => validateCorrection({ normalized: 'trust', note: 'x', related: { similar, opposite } });
+check('a correction can give the similar and opposite words, at most 5 and 3, each once', related(['rely', 'believe'], ['doubt']) === null && related([]) === null
+  && related(['a', 'b', 'c', 'd', 'e', 'f']) !== null && related([], ['a', 'b', 'c', 'd']) !== null && related(['doubt'], ['doubt']) !== null && related(['trust']) !== null && related(['Rely']) !== null);
 check('a correction without a note fails', validateCorrection({ normalized: 'trust', note: '', entry: { pos: 'v. t.' } }) !== null);
 
 // Example fixes replace the generated row and work out the blank.

@@ -10,9 +10,9 @@ const all = (db.prepare('SELECT normalized FROM entries').all() as { normalized:
 let failures = 0;
 const fail = (msg: string) => { failures++; if (failures <= 10) console.error(`✗ ${msg}`); };
 let samePos = 0, total = 0, oppositeCards = 0, blankCards = 0;
-const related = (word: string, kind: 'similar' | 'opposite', source?: 'wordnet') => (db.prepare(`SELECT t.normalized FROM related r
+const related = (word: string, kind: 'similar' | 'opposite', checked = false) => (db.prepare(`SELECT t.normalized FROM related r
   JOIN entries e ON e.id = r.entry_id JOIN entries t ON t.id = r.related_id WHERE e.normalized = ? AND r.kind = ?
-  ${source ? "AND r.source = 'wordnet'" : ''} ORDER BY r.rank`)
+  ${checked ? "AND r.source != 'gemini'" : ''} ORDER BY r.rank`)
   .all(word, kind) as { normalized: string }[]).map((r) => r.normalized);
 for (let i = 0; i < all.length; i += 20) {
   for (const card of getQuizCards(all.slice(i, i + 20), random)) {
@@ -44,18 +44,18 @@ for (let i = 0; i < all.length; i += 20) {
     // Gemini opposites stay out of Review: the right answer is always a WordNet opposite, and a word with only Gemini
     // opposites gets no opposite card.
     const opposites = related(entry.normalized, 'opposite');
-    const wordnetOpposites = related(entry.normalized, 'opposite', 'wordnet');
-    if (wordnetOpposites.length && card.opposite) {
+    const checkedOpposites = related(entry.normalized, 'opposite', true);
+    if (checkedOpposites.length && card.opposite) {
       oppositeCards++;
       const { answer, distractors: wrong } = card.opposite;
-      if (answer.normalized !== wordnetOpposites[0]) fail(`${entry.headword}: opposite answer ${answer.headword}, expected WordNet opposite ${wordnetOpposites[0]}`);
+      if (answer.normalized !== checkedOpposites[0]) fail(`${entry.headword}: opposite answer ${answer.headword}, expected ${checkedOpposites[0]}`);
       if (wrong.length !== 3 || new Set(wrong.map((d) => d.normalized)).size !== 3) fail(`${entry.headword}: opposite card needs three distinct wrong options`);
       const banned = new Set([entry.normalized, answer.normalized, ...opposites.flatMap((o) => [o, ...related(o, 'similar')])]);
       for (const d of wrong) if (banned.has(d.normalized)) fail(`${entry.headword}: "${d.headword}" is not clearly wrong as its opposite`);
     } else if (card.opposite) fail(`${entry.headword}: opposite card without a WordNet opposite`);
   }
 }
-const withOpposite = (db.prepare(`SELECT count(DISTINCT entry_id) n FROM related WHERE kind = 'opposite' AND source = 'wordnet'`).get() as { n: number }).n;
+const withOpposite = (db.prepare(`SELECT count(DISTINCT entry_id) n FROM related WHERE kind = 'opposite' AND source != 'gemini'`).get() as { n: number }).n;
 console.log(`${oppositeCards} of ${withOpposite} words with a WordNet opposite get an opposite card.`);
 if (oppositeCards < withOpposite * 0.9) fail(`only ${oppositeCards} of ${withOpposite} words with a WordNet opposite get an opposite card`);
 console.log(`${blankCards} words have a fill-in-the-blank example.`);
