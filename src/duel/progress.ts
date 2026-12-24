@@ -24,6 +24,17 @@ export const RESULTS_KEY = 'panna_duel_results';
 export const SEEN_KEY = 'panna_duel_seen';
 export const gameKey = (date: string) => `panna_duel_game:${date}`;
 
+/**
+ * The first duel: a small board of its own, played with a guide (/play/game/first). It stands where a date would, and
+ * wins nothing: no star, no streak, no score sent.
+ */
+export const FIRST = 'first';
+/** Its puzzle, as a save names it (data/duel/first.json). */
+export const FIRST_KEY = 'first.v1';
+/** { coach, tips }: whether the first duel was finished or skipped, and which later tips have been read. */
+export const GUIDE_KEY = 'panna_duel_guide';
+export const guideDone = (raw: unknown): boolean => (raw as { coach?: unknown } | null)?.coach === true;
+
 /** The stored results, without anything malformed. Never throws. */
 export function readResults(raw: unknown): DuelResult[] {
   if (!Array.isArray(raw)) return [];

@@ -88,11 +88,13 @@ async function main() {
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/duel/*' }] });
 
     const setSize = (s) => send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
-    /** Today with the given storage (cleared first); the Duel card is awaited unless none is expected. */
+    // Someone new to the game is offered their first duel; everyone else, the day's.
+    const known = { panna_duel_guide: { coach: true, tips: [] } }, someoneNew = { panna_duel_guide: null };
+    /** Today with the given storage (cleared first), for someone who knows the game; the Duel card is awaited unless none is expected. */
     const today = async (store = {}, { card = true } = {}) => {
       await send('Page.navigate', { url: `${BASE}/icon.svg` });
       await waitFor(`location.pathname === '/icon.svg' && document.readyState === 'complete'`);
-      await evaluate(`localStorage.clear(); localStorage.setItem('panna_visited', '1'); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join(' ')} true`);
+      await evaluate(`localStorage.clear(); localStorage.setItem('panna_visited', '1'); ${Object.entries({ ...known, ...store }).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join(' ')} true`);
       await send('Page.navigate', { url: `${BASE}/` });
       await waitFor(`Boolean(document.querySelector('#today-screen'))`, 20000);
       return card ? waitFor(`Boolean(document.querySelector('#today-duel'))`) : true;
@@ -159,6 +161,13 @@ async function main() {
     check('phone: a save from other rules → a new game, not Continue', (await button())?.text === 'Play today’s duel', await button());
     await today();
     check("phone: a scheduled day → today's puzzle", (await cardText()).includes('Today’s puzzle is ready') && (await button())?.text === 'Play today’s duel');
+    await today(someoneNew);
+    text = await cardText();
+    check('phone: someone new → their first duel, and what it is', text.includes('A two-minute word duel') && text.includes('Take turns with Professor Quill to fill a small crossword.')
+      && (await button())?.text === 'Play your first duel' && (await button())?.href === '/play/game/first', { text, b: await button() });
+    await today({ ...someoneNew, 'panna_duel_game:first': { ...save('first', 7, 2), log: [{ t: 'pass' }] } });
+    text = await cardText();
+    check('phone: …once under way, Continue and the score', text.includes('You lead 7 to 2') && (await button())?.text === 'Continue your first duel', { text, b: await button() });
     route(false);
 
     // ── Desktop ──
@@ -209,9 +218,10 @@ async function main() {
     const clean = (left) => left.marks.length === 0 && !left.style && left.entry === null && left.asked === null && left.named === 0 && left.anims === 0;
     const has = (frame, anim) => frame.anims.includes(anim);
     const mat = (s) => { const n = s?.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number); return n?.length === 6 ? { a: n[0], e: n[4], f: n[5] } : null; };
-    for (const [name, size, play] of [['desktop', { width: 1280, height: 800, mobile: false }, '#open-play-btn'], ['phone', { width: 412, height: 915, mobile: true }, '#nav-play-btn']]) {
+    const phone = { width: 412, height: 915, mobile: true };
+    for (const [name, size, play, who] of [['desktop', { width: 1280, height: 800, mobile: false }, '#open-play-btn', known], ['phone, someone new', phone, '#nav-play-btn', someoneNew], ['phone', phone, '#nav-play-btn', known]]) {
       await setSize(size);
-      await today({ panna_settings: { lighting: 'day' } });
+      await today({ panna_settings: { lighting: 'day' }, ...who });
       await sleep(800);
       consoleErrors.length = 0;
       const tiles = await evaluate(`(() => { const r = document.querySelector('#today-duel .today-duel-tiles').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);

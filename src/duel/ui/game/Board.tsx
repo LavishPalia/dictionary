@@ -7,8 +7,11 @@ import type { Stage } from '../fx/stage';
 import { Cell, type CellView } from './Cell';
 import { ClueCell } from './ClueCell';
 
-/** The 10 × 8 board: letter cells and clue cells, as a grid of rows for screen readers. */
-export function Board({ p, snap, ctl, stage, onCell }: { p: Puzzle; snap: Snapshot; ctl: GameController; stage: Stage; onCell: (cell: CellId) => void }) {
+/**
+ * The board (10 × 8 in a daily): letter cells and clue cells, as a grid of rows for screen readers.
+ * `guide`: the square the first duel's guide points to, which glows as a hinted one does.
+ */
+export function Board({ p, snap, ctl, stage, onCell, guide }: { p: Puzzle; snap: Snapshot; ctl: GameController; stage: Stage; onCell: (cell: CellId) => void; guide?: CellId }) {
   // Clue cell → the answers it clues, across first. Fixed for the puzzle.
   const cluesAt = useMemo(() => {
     const m = new Map<CellId, Slot[]>();
@@ -47,7 +50,7 @@ export function Board({ p, snap, ctl, stage, onCell }: { p: Puzzle; snap: Snapsh
       pending: pend ? snap.state.racks.you[pend.rackSlot] : null,
       ghost: ghostAt.get(c) ?? null,
       ghostIn: freshGhost.get(c) ?? null,
-      hint: hinted.has(c),
+      hint: hinted.has(c) || c === guide,
       hintDelay: hinted.get(c) ?? 0,
     };
   };
@@ -69,7 +72,7 @@ export function Board({ p, snap, ctl, stage, onCell }: { p: Puzzle; snap: Snapsh
   }
   return (
     <div className="duel-boardwrap" ref={(el) => stage.register('board', 'wrap', el)}>
-      <div role="grid" aria-label="The board" className={`duel-board${snap.wordMode ? ' wordmode' : ''}`}>{rows}</div>
+      <div role="grid" aria-label="The board" className={`duel-board${snap.wordMode ? ' wordmode' : ''}`} style={{ '--cols': p.cols } as React.CSSProperties}>{rows}</div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { CellId, Slot, SlotId } from '../../engine';
 import type { Stage } from '../fx/stage';
 
-const picSrc = (img: string) => `/duel/pics/${img}.svg`;
+export const picSrc = (img: string) => `/duel/pics/${img}.svg`;
 
 /** What one clue shows: words, or a picture with optional letter maths, plus the edge arrow. */
 export function ClueFace({ slot }: { slot: Slot }) {

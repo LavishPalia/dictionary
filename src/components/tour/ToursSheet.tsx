@@ -32,11 +32,11 @@ export function ToursSheet({ open, state, onClose, onStart, onTipsAgain, onTipsO
           </li>
         ))}
         <li>
-          <a className="tours-item" id="tour-start-duel" href="/play/game/today?guide=1">
+          <a className="tours-item" id="tour-start-duel" href="/play/game/first?fresh=1">
             <span className="tours-item-text">
               <span className="tours-item-title">Panna Duel</span>
-              <span className="tours-item-sub">Your first game, with tips · 4 steps</span>
-              <span className="tours-item-hi" lang="hi">खेल के पहले दौर के लिए सुझाव।</span>
+              <span className="tours-item-sub">Your first duel: a small board, with a guide · 2 minutes</span>
+              <span className="tours-item-hi" lang="hi">पहला खेल: छोटा बोर्ड, कदम-कदम पर मदद।</span>
             </span>
             <ChevronIcon />
           </a>

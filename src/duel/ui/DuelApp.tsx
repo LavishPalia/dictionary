@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Puzzle } from '../engine';
 import type { Platform } from '../platform/types';
+import { newcomer } from '../platform/web/entry';
 import { NotSaved } from '../platform/web/puzzles';
 import { screenTitle } from './announce';
 import { GameController } from './controller/controller';
@@ -12,7 +13,8 @@ import { setPerf } from './fx/perf';
 import { Stage } from './fx/stage';
 import { pickTier } from './fx/tier';
 import { GameScreen } from './game/GameScreen';
-import { gameKey } from '../progress';
+import { FIRST_SEED } from './guide/first';
+import { FIRST, gameKey } from '../progress';
 import { Home } from './home/Home';
 import { HowToPlay } from './how/HowToPlay';
 import { Ranks } from './ranks/Ranks';
@@ -46,15 +48,13 @@ function Game({ date, platform }: { date: string; platform: Platform }) {
       const stage = new Stage();
       const trace: string[] = [];
       const director = new WebDirector(p, stage, layer, platform, motion, flags.test ? trace : undefined);
-      // The guide is shown on a game in play, so a finished one makes way for a new deal; one under way is kept.
-      if (flags.guide && platform.storage.get<{ over?: boolean }>(gameKey(date))?.over) platform.storage.remove(gameKey(date));
       if (flags.fresh) {
         platform.storage.remove(gameKey(date));
         const q = new URLSearchParams(location.search);
         q.delete('fresh');
-        history.replaceState({ duelMoves: history.state?.duelMoves }, '', location.pathname + (q.size ? `?${q}` : ''));
+        history.replaceState(history.state, '', location.pathname + (q.size ? `?${q}` : ''));
       }
-      const ctl = new GameController(p, date, platform, director, { seed: flags.seed, practice });
+      const ctl = new GameController(p, date, platform, director, { seed: flags.seed ?? (date === FIRST ? FIRST_SEED : undefined), practice });
       if (flags.test) window.__duel = { snapshot: ctl.snapshot, puzzle: p, trace, platform };
       setGame({ p, practice, ctl, stage, layer, motion });
     }, (e) => { if (live) setFailed(e instanceof NotSaved ? 'not-saved' : 'load'); });
@@ -71,11 +71,11 @@ function Game({ date, platform }: { date: string; platform: Platform }) {
     );
   }
   if (!game) return <div className="duel-game" aria-busy="true" />;
-  return <GameScreen p={game.p} date={date} practice={game.practice} ctl={game.ctl} stage={game.stage} layer={game.layer} motion={game.motion} platform={platform} nav={nav} guide={flags.guide} tips={!flags.test || flags.guide} />;
+  return <GameScreen p={game.p} date={date} practice={game.practice} ctl={game.ctl} stage={game.stage} layer={game.layer} motion={game.motion} platform={platform} nav={nav} tips={!flags.test || flags.tips} asked={entry()?.asked} />;
 }
 
-/** What each history entry remembers: how many moves inside the Duel led here. */
-type Entry = { duelMoves?: number } | null;
+/** What each history entry remembers: how many moves inside the Duel led here, and the day asked for by someone new, who was led to the first duel instead. */
+type Entry = { duelMoves?: number; asked?: string } | null;
 const entry = () => history.state as Entry;
 
 /** The home's address while stepping back to the first entry, which may be a game opened directly: it becomes the home. */
@@ -85,7 +85,7 @@ let unwindingTo: string | null = null;
  * Moves within the Duel; the address's test flags stay on it. Going to the home unwinds every step that led here, so
  * system Back from there leaves the game rather than returning to a screen just closed.
  */
-function nav(path: string) {
+function nav(path: string, how?: 'replace') {
   const u = new URL(path, location.href);
   new URLSearchParams(location.search).forEach((v, k) => { if (k !== 'fresh' && k !== 'guide' && !u.searchParams.has(k)) u.searchParams.set(k, v); });
   const moves = entry()?.duelMoves ?? 0;
@@ -97,6 +97,8 @@ function nav(path: string) {
       return;
     }
     history.replaceState({ duelMoves: 0 }, '', to);
+  } else if (how === 'replace') {
+    history.replaceState({ duelMoves: moves }, '', to);
   } else {
     history.pushState({ duelMoves: moves + 1 }, '', to);
   }
@@ -172,6 +174,17 @@ export default function DuelApp({ platform }: { basePath: string; platform: Plat
       unwindingTo = null;
       const r = parsePath(location.pathname, istToday(new Date()));
       if ('redirect' in r) { history.replaceState({ duelMoves: history.state?.duelMoves }, '', r.redirect + location.search); return read(); }
+      if ('date' in r && r.date !== FIRST) {
+        // The first duel comes before any day for someone new to the game (and for an old link to the guide it replaced).
+        const flags = readFlags(location.search);
+        if (flags.guide || (!flags.test && newcomer(platform.storage, r.date))) {
+          const q = new URLSearchParams(location.search);
+          q.delete('guide');
+          if (flags.guide) q.set('fresh', '1');
+          history.replaceState({ duelMoves: history.state?.duelMoves, asked: r.date }, '', `/play/game/${FIRST}${q.size ? `?${q}` : ''}`);
+          return read();
+        }
+      }
       setRoute(r);
     };
     read();

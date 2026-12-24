@@ -15,8 +15,11 @@ const Icon = ({ k }: { k: keyof typeof ICONS }) => (
 /** A count badge; at 0 a green + that opens the top-up sheet. */
 const Badge = ({ n }: { n: number }) => (n > 0 ? <span className="n" aria-hidden="true">{n}</span> : <span className="n plus" aria-hidden="true">+</span>);
 
-/** Swap · Pass/Submit ✓ · Word · Hint. The row dims while a sequence plays. */
-export function ActionRow({ snap, ctl }: { snap: Snapshot; ctl: GameController }) {
+/**
+ * Swap · Pass/Submit ✓ · Word · Hint. The row dims while a sequence plays.
+ * `free`: Word and Hint cost nothing (the first duel), so they show no count. `next`: Submit is the thing to press now.
+ */
+export function ActionRow({ snap, ctl, free, next }: { snap: Snapshot; ctl: GameController; free: boolean; next: boolean }) {
   const has = snap.pending.length > 0;
   const bagEmpty = snap.state.bag.length === 0;
   const { hint, word } = snap.balance;
@@ -26,16 +29,16 @@ export function ActionRow({ snap, ctl }: { snap: Snapshot; ctl: GameController }
         aria-label={bagEmpty ? 'Swap: the bag is empty' : 'Swap'} onClick={() => { ctl.takeBackAll(); ctl.openSheet({ k: 'swap' }); }}>
         <Icon k="swap" />Swap
       </button>
-      <button type="button" className={`sub${has ? '' : ' pass'}`} data-act="submit" onClick={() => void ctl.submit()}>
+      <button type="button" className={`sub${has ? '' : ' pass'}${next ? ' next' : ''}`} data-act="submit" onClick={() => void ctl.submit()}>
         <span className="lbl" key={has ? 's' : 'p'}>{has ? 'Submit ✓' : 'Pass'}</span>
       </button>
       <button type="button" className={`ab${snap.wordMode ? ' on' : ''}`} data-act="word"
         onClick={() => (snap.wordMode ? ctl.exitWordMode() : ctl.enterWordMode())}>
-        <Icon k="word" /><Badge n={word} />Word<span className="duel-sr">, {word} left</span>
+        <Icon k="word" />{!free && <Badge n={word} />}Word{!free && <span className="duel-sr">, {word} left</span>}
       </button>
       <button type="button" className={`ab${snap.hintOn ? ' on' : ''}`} data-act="hint" onClick={() => void ctl.hint()}>
-        <Icon k="hint" /><Badge n={hint} />{snap.hintOn && <span className="tag" aria-hidden="true">On</span>}Hint
-        <span className="duel-sr">{snap.hintOn ? ', on' : `, ${hint} left`}</span>
+        <Icon k="hint" />{!free && <Badge n={hint} />}{snap.hintOn && <span className="tag" aria-hidden="true">On</span>}Hint
+        <span className="duel-sr">{snap.hintOn ? ', on' : free ? '' : `, ${hint} left`}</span>
       </button>
     </div>
   );
