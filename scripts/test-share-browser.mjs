@@ -37,8 +37,15 @@ await run('Share a word', async (t) => {
   await open(`/word/camel${TAGS}`, {});
   check('a first-time reader arriving on a word link sees the word card', await cardOpen());
   check('…and the first-visit swap to the book stays off (it is for the front page only)', !(await evaluate(`document.documentElement.hasAttribute('data-first-visit')`)));
+  // A newcomer's first look (test-first-visit-browser.mjs has the rest of it): the shared word is where they start.
+  const firstLook = () => evaluate(`({ lit: document.documentElement.hasAttribute('data-first-look'), note: document.querySelector('#word-first-note').getClientRects().length > 0, label: Boolean(document.querySelector('#word-first-label')), utm: location.search })`);
+  const newcomer = await firstLook();
+  check('…the search box is lit above the page, and the card says where to type another word', newcomer.lit && newcomer.note, newcomer);
+  check('…but doesn\'t call the shared word today\'s', !newcomer.label, newcomer);
   await open(`/word/camel?utm_source=share`, READER);
   check('/word/camel?utm_source=share opens the word too', await cardOpen());
+  const reader = await firstLook();
+  check('…and for someone who has used Panna before, the card is as it was: no note, no lit box', !reader.lit && !reader.note && !reader.label, reader);
 
   // ── The button ──
   const btn = await evaluate(`(() => { const b = document.querySelector('#share-word-btn'); const r = b.getBoundingClientRect();

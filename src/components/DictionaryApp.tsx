@@ -24,7 +24,7 @@ import { useDuelVisible } from '@/components/today/DuelCard';
 import { ReadingMenu } from '@/components/shell/ReadingMenu';
 import { BackupManager, lastBackupLabel, type BackupHandle } from '@/components/shell/BackupManager';
 import { LAST_BACKUP_KEY, isMarginNote, isSavedWord, keepValid } from '@/lib/backup';
-import { BookMeta, BookPage, DictionaryEntry, MarginNote, RelatedWord } from '@/lib/types';
+import { BookMeta, BookPage, DictionaryEntry, FirstWord, MarginNote, RelatedWord } from '@/lib/types';
 import { soundEngine } from '@/lib/audio';
 import { applyMotionChoice, LONG_JUMP_PAGES, MOTION_SCALE, motionLevel, overlaysShown, readMotionLevel, runTransition, transitionRunning, transitionSettled, useOsReducedMotion, useReducedMotion, viewTransitionsWork, visibleElement, watchTurn, isLite, type MotionLevel } from '@/lib/motion';
 import { clampGoal, readGoal, todaysWords } from '@/lib/today-words';
@@ -43,8 +43,9 @@ import type { LearnAction } from '@/lib/learn-content';
 import { iosShortcutLink } from '@/lib/ios-shortcut';
 import { readLaunch } from '@/lib/launch';
 import { browserBlocksCounting, markReady, pageview, setUsageCounts, startAnalytics, syncBookplate, track, usageCountsChosen } from '@/lib/analytics';
-import { VISITED_KEY } from '@/lib/first-visit';
-import { OfferDock, FirstVisitHint, sendOfferToMenu } from '@/components/shell/OfferDock';
+import { inFirstSession, isFirstVisit, VISITED_KEY } from '@/lib/first-visit';
+import { useFirstLook } from '@/components/shell/useFirstLook';
+import { OfferDock, sendOfferToMenu } from '@/components/shell/OfferDock';
 import { bookplateOfferDone, endBookplateOffer, loadBookplate, storeBookplate, unshareBookplate, type Bookplate } from '@/lib/bookplate';
 import { BookplateOffer, BookplateSheet } from '@/components/bookplate/Bookplate';
 import { InstallOffer } from '@/components/shell/InstallOffer';
@@ -840,6 +841,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     const visible = [leftPage, rightPage, singleMobilePage].flatMap(p => (p ? [...p.column1, ...p.column2] : []));
     const found = visible.find(e => e.normalized === norm);
     if (found) {
+      tours.markTipSeen('book');
       const page = [leftPage, rightPage, singleMobilePage].find(p => p && [...p.column1, ...p.column2].includes(found));
       recordEntry(found, 'book', page?.page_number ?? found.page_number ?? null);
       cardFromRef.current = 'tap';
@@ -1033,24 +1035,41 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     }
     show(target);
   };
-  // A first visit to the front page (src/lib/first-visit.ts; the head script marked it before first paint, and CSS
-  // keeps Today unpainted): show the book at its page 1 instead, in place of "/" (no history entry is added, so Back
-  // leaves rather than finding a Today), with the "tap any word" card over it. Before the first effects run, so the
-  // front page's Today is never counted as seen.
+  // A first visit (src/lib/first-visit.ts) is a first look: a word card, open, with the search box lit above it. On the
+  // front page (marked by the head script before first paint, and Today kept unpainted by CSS) the book takes Today's
+  // place, open at the day's word, in place of "/" (no history entry is added, so Back leaves rather than finding a
+  // Today). Before the first effects run, so the front page's Today is never counted as seen.
+  const openFirstWord = (first: FirstWord): boolean => {
+    const entry = first.pages?.flatMap(p => [...p.column1, ...p.column2]).find(e => e.normalized === first.word);
+    if (!entry) return false;
+    for (const page of first.pages) pageCacheRef.current.set(page.page_number, page);
+    setCacheVersion(v => v + 1);
+    setCurrentPage(first.pageNumber);
+    setTargetPage(first.pageNumber);
+    setHighlightedWord(entry.headword);
+    window.history.replaceState(stripSection(), '', `/page/${first.pageNumber}`);
+    notALookup(entry); // the reader hasn't asked for it
+    setActiveWordEntry(entry);
+    setShowWordDrawer(true);
+    return true;
+  };
+  const firstLook = useFirstLook(showWordDrawer, openFirstWord, handleCloseWordDrawer);
   const firstVisitRef = useRef(false);
-  const [firstVisitHint, setFirstVisitHint] = useState(false);
   useLayoutEffect(() => {
     const html = document.documentElement;
+    try {
+      if (isFirstVisit((key) => localStorage.getItem(key), window.location.search)) localStorage.setItem(VISITED_KEY, String(Date.now()));
+    } catch {}
+    if (initialEntry && html.hasAttribute('data-first-look')) { firstLook.onLink(initialEntry.normalized); return; }
     if (html.getAttribute('data-first-visit') !== '1') return;
     html.removeAttribute('data-first-visit');
     if (initialSection !== 'today') return;
     firstVisitRef.current = true;
-    try { localStorage.setItem(VISITED_KEY, '1'); } catch {}
     window.history.replaceState(stripSection(), '', `/page/${currentPage}`);
     sectionEntryRef.current = false;
     setHomeSection('book');
     setSection('book');
-    setFirstVisitHint(true);
+    firstLook.onFrontPage();
   // once, on mount
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1124,7 +1143,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const cardOpen = showWordDrawer && activeWordEntry !== null;
   useEffect(() => {
     if (!cardOpen) { cardFromRef.current = 'other'; return; } // set while the card was already open: not this open's
-    const from = cardFromRef.current;
+    const from = firstLook.look?.kind === 'today' ? 'first' : cardFromRef.current;
     cardFromRef.current = 'other';
     if (!tours.active) pageview('word', { from });
   }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1141,16 +1160,27 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, [firstScreenReady]); // eslint-disable-line react-hooks/exhaustive-deps
   // One-time tips, the first time each thing is used (never during a tour; the layer waits for its target).
+  // The book's waits for a newcomer's first word, and while the reader is in the search box; the card's isn't for the
+  // first card, whose note says what to do next.
+  const { look, waiting } = firstLook;
   useEffect(() => {
-    if (section !== 'book' || showWordDrawer || showMenu || !isBookOpen || firstVisitHint) return; // the first-visit card says it
-    const timer = setTimeout(() => offerTip('book'), 900);
-    return () => clearTimeout(timer);
-  }, [section, showWordDrawer, showMenu, isBookOpen, offerTip, firstVisitHint]);
+    if (section !== 'book' || showWordDrawer || showMenu || !isBookOpen || waiting) return;
+    const box = document.getElementById('lookup-input');
+    let timer = 0;
+    const soon = () => {
+      timer = window.setTimeout(() => {
+        if (box && document.activeElement === box) box.addEventListener('blur', soon, { once: true });
+        else offerTip('book');
+      }, 900);
+    };
+    soon();
+    return () => { window.clearTimeout(timer); box?.removeEventListener('blur', soon); };
+  }, [section, showWordDrawer, showMenu, isBookOpen, offerTip, waiting]);
   useEffect(() => {
-    if (!showWordDrawer) return;
+    if (!showWordDrawer || look) return;
     const timer = setTimeout(() => offerTip('word-card'), 500);
     return () => clearTimeout(timer);
-  }, [showWordDrawer, offerTip]);
+  }, [showWordDrawer, offerTip, look]);
   useEffect(() => {
     if (section === 'review') offerTip('review');
   }, [section, offerTip]);
@@ -1191,21 +1221,23 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // Opening it is remembered (Today then shows a small link instead of its card); wait for the saved state to load,
   // so this does not write over it.
   const { loaded: toursLoaded, markGuideOpened } = tours;
-  // ── The offer dock (src/lib/offers.ts): the first-visit card, then the bookplate after the first lookup, then
-  // installing after the second; one at a time, over any screen but Review and the study guide. ──
+  // ── The offer dock (src/lib/offers.ts): the bookplate after the first lookup, then installing after the second (in the
+  // first session, nothing until the third); one at a time, over any screen but Review and the study guide. ──
   const lookupCount = useMemo(() => history.reduce((n, w) => n + w.lookups.length, 0), [history]);
   // Bumped when an offer is answered, so the next one is worked out from storage again.
   const [offersAnswered, setOffersAnswered] = useState(0);
   const installPlatform: 'prompt' | 'ios' = offline.install ? 'prompt' : 'ios';
   const offer = useMemo<Offer | null>(() => {
     if (!savedLoaded || !toursLoaded || !bookplateLoaded) return null;
+    let visited: string | null = null;
+    try { visited = localStorage.getItem(VISITED_KEY); } catch {}
     return nextOffer({
-      hint: firstVisitHint, lookups: lookupCount, plate: Boolean(bookplate), bookplateDone: bookplateOfferDone(),
+      firstSession: inFirstSession(visited, Date.now()), lookups: lookupCount, plate: Boolean(bookplate), bookplateDone: bookplateOfferDone(),
       install: { possible: Boolean(offline.install) || offline.installHint === 'ios', ...readInstallOffer() }, now: Date.now(),
     });
   // offersAnswered: storage changed
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedLoaded, toursLoaded, bookplateLoaded, firstVisitHint, lookupCount, bookplate, offline.install, offline.installHint, offersAnswered]);
+  }, [savedLoaded, toursLoaded, bookplateLoaded, lookupCount, bookplate, offline.install, offline.installHint, offersAnswered]);
   const dockHidden = tours.active || tours.sheetOpen || showWordDrawer || showMenu || showBookplate || showCreditsModal || goToOpen
     || shareText !== null || section === 'review' || section === 'learn'
     || (section === 'today' && tours.showWelcome); // Today's own welcome card is up: one card at a time
@@ -1214,22 +1246,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   useEffect(() => {
     if (dockHidden || !offer || offersShownRef.current.has(offer)) return;
     offersShownRef.current.add(offer);
-    if (offer === 'hint') track('first_visit_hint', { action: 'shown' });
-    else if (offer === 'bookplate') track('bookplate_offer', { action: 'shown' });
+    if (offer === 'bookplate') track('bookplate_offer', { action: 'shown' });
     else track('install_offer', { action: 'shown', platform: installPlatform });
   }, [offer, dockHidden, installPlatform]);
-  // The first-visit card ends with Got it, the tour, or the first word looked up (it has done its job then).
-  const endFirstVisitHint = (action: 'dismiss' | 'tour' | 'used') => {
-    setFirstVisitHint(false);
-    track('first_visit_hint', { action });
-    tours.markTipSeen('book');
-    if (action === 'tour') tours.startTour('start');
-    else tours.dismissWelcome();
-  };
-  useEffect(() => {
-    if (firstVisitHint && lookupCount > 0) endFirstVisitHint('used');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lookupCount]);
   useEffect(() => {
     if (section === 'learn' && toursLoaded) markGuideOpened();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1320,6 +1339,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     const from = activeWordEntry;
     const found = await fetchWord(word.headword);
     if (!found) return;
+    firstLook.related();
     recordEntry(found.entry, 'other', found.pageNumber);
     if (from) {
       const back = wordTrail.at === from.normalized ? wordTrail.back : [];
@@ -1633,6 +1653,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
             onVoiceWord={handleVoiceWord}
             voiceReady={voiceReady}
             onVoiceReadyDone={() => setVoiceReady(false)}
+            onUse={firstLook.searchInstead}
           />
         }
         savedCount={savedCount}
@@ -1715,7 +1736,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           isPageBookmarked={isPageBookmarked}
           canPrev={canPrevMobile}
           canNext={canNextMobile}
-          turn={mobileTurn}
+          turn={firstLook.look ? 'instant' : mobileTurn} // under a newcomer's first card the book is at its word already: no jump from page 1
           turnMs={mobileTurnMs}
           onTurning={setPhoneTurning}
           onOpenGoTo={() => setGoToOpen(true)}
@@ -1824,7 +1845,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           onContinueReading={(page) => { showBookForNavigation(); setHighlightedWord(''); turnToPage(page); }}
           onOpenWord={(entry) => { recordEntry(entry, 'other'); cardFromRef.current = 'today'; openCard(entry, glideFrom('#today-word .today-word', entry.headword)); }}
           onToggleSave={handleToggleWordBookmark}
-          showWelcome={tours.showWelcome && !firstVisitHint}
+          showWelcome={tours.showWelcome}
           onTakeTour={() => tours.startTour('start')}
           onDismissWelcome={tours.dismissWelcome}
           guideOpened={tours.loaded ? tours.guideOpened : null}
@@ -1889,6 +1910,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         dataVersion={meta.data_version}
         heard={heardShown}
         onPickHeard={handlePickHeard}
+        firstLook={firstLook.look}
+        onSearchInstead={() => { firstLook.searchInstead?.(); document.getElementById('lookup-input')?.focus(); }}
+        onGone={firstLook.gone}
       />
 
       <SentenceSheet
@@ -1957,7 +1981,6 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       />
 
       <OfferDock offer={offer} hidden={dockHidden}>
-        {offer === 'hint' && <FirstVisitHint onTour={() => endFirstVisitHint('tour')} onDismiss={() => endFirstVisitHint('dismiss')} />}
         {offer === 'bookplate' && (
           <BookplateOffer
             onWrite={() => { track('bookplate_offer', { action: 'write' }); openBookplate('bookplate-write'); }}
