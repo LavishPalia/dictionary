@@ -1,8 +1,11 @@
-// A first visit: someone opening Panna's front page with nothing of Panna's on this device. They are shown the book,
-// not Today (docs/superpowers/specs/2026-11-15-first-visit-design.md). Existing readers always have one of the reader
-// keys below, so they are never treated as first-timers, even without the visited marker.
+// A first visit: someone opening Panna with nothing of Panna's on this device. They get a first look: a word card, open
+// over the book, with the search box bright above it. On the front page (which is Today for everyone else) it is the day's
+// hand-picked word (word-of-day.ts); on a shared link (/word/…) it is the word the link is for. Existing readers always
+// have one of the reader keys below, so they are never treated as first-timers, even without the visited marker.
+import type { FirstWord } from './types';
 
-/** Written on the first visit, so the next open of the front page shows Today. */
+/** Written on the first visit: its time, so the next open of the front page shows Today. (Until December 2026 it was only
+ *  '1', which reads as long ago.) */
 export const VISITED_KEY = 'panna_visited';
 /** What any reader who has used Panna on this device already has stored. */
 export const READER_KEYS = ['panna_tours', 'panna_saved_words', 'panna_history', 'panna_recent_searches', 'panna_last_page', 'panna_settings'] as const;
@@ -29,14 +32,16 @@ export function isFirstVisit(get: (key: string) => string | null, search: string
   }
 }
 
-/** Run from the document head before first paint: marks a first visit to the front page, so CSS keeps Today hidden
- * until the app has swapped to the book. The same rule as isFirstVisit, and never for a crawler. */
-export const FIRST_VISIT_PRE_PAINT = `(function(){try{
-if(location.pathname!=='/'||${CRAWLER}.test(navigator.userAgent))return;
-var q=new URLSearchParams(location.search),p=${JSON.stringify(LAUNCH_PARAMS)};
-for(var j=0;j<p.length;j++)if(q.has(p[j]))return;
-var s=localStorage;if(s.getItem(${JSON.stringify(VISITED_KEY)})!==null)return;
-var k=${JSON.stringify(READER_KEYS)};
-for(var i=0;i<k.length;i++){var v=s.getItem(k[i]);if(v!==null&&!(k[i]==='panna_saved_words'&&v==='[]'))return;}
-document.documentElement.setAttribute('data-first-visit','1');
-}catch(e){}})();`;
+/** How long a first visit counts as the first session: nothing is offered until its third lookup (offers.ts). */
+export const FIRST_SESSION = 4 * 60 * 60 * 1000;
+
+/** Whether the first visit (what VISITED_KEY holds) was just now. A clock set back since then doesn't count. */
+export function inFirstSession(visited: string | null, now: number): boolean {
+  const at = Number(visited);
+  return at > 0 && now >= at && now - at < FIRST_SESSION;
+}
+
+/** What the head script (first-visit-pre-paint.ts) asked for on a first visit to the front page: the day's word. `value`
+ *  is there once it has been answered: null if it couldn't be had. */
+export interface FirstWordAsk { promise: Promise<FirstWord | null>; value?: FirstWord | null }
+declare global { interface Window { __pannaFirstWord?: FirstWordAsk } }

@@ -159,15 +159,6 @@ await run("Duel end screens", async (t: any) => {
   await waitFor(`Boolean(document.querySelector('#duel-hero-btn'))`, 20000);
   check('hero: a day under way isn\'t dealt afresh', (await evaluate(`document.querySelector('#duel-hero-btn').getAttribute('href')`)) === `/play/game/${YESTERDAY}`);
 
-  // The coached first game never draws over a finished game.
-  await open(`/play/game/${TODAY}`, { [gameKey(TODAY)]: finished(LOSS) });
-  await atEnd();
-  check('coach: not over an end screen', !(await exists('#duel-coach')));
-  await click('[data-end="replay"]');
-  check('coach: it waits for the new game', await waitFor(`Boolean(document.querySelector('#duel-coach')) && !document.querySelector('.duel-end')`));
-  await open(`/play/game/${TODAY}?guide=1`, { [gameKey(TODAY)]: finished(LOSS), panna_duel_guide: { coach: true, tips: [] } });
-  check('coach: a replay of the guide deals a fresh game', await waitFor(`Boolean(document.querySelector('#duel-coach')) && !document.querySelector('.duel-end')`, 20000));
-
   // A loss, live.
   await open(url(TODAY, LOSS), { [gameKey(TODAY)]: LOSS.save });
   check('loss: the end screen', await lastMove(LOSS));

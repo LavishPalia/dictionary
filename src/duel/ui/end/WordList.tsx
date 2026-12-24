@@ -62,7 +62,7 @@ export function WordList({ p, state, panna, say }: { p: Puzzle; state: GameState
       )}
       {review.rest.length > 0 && (
         <>
-          <h3>The rest</h3>
+          {review.worth.length > 0 && <h3>The rest</h3>}
           <ul>{rest.map(s => row(s))}</ul>
           {!showAll && review.rest.length > SHOWN && (
             <button type="button" className="wl-more" onClick={() => setShowAll(true)}>Show all {review.rest.length} ›</button>

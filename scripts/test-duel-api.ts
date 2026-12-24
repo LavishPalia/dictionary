@@ -9,7 +9,7 @@ import { submitGame } from '../src/duel/server/games';
 import { BOT_NAMES, botsFor } from '../src/duel/server/housebots';
 import { guard } from '../src/duel/server/http';
 import { SCHEMA } from '../src/duel/server/schema';
-import { isBlockedName, registerPlayer, renamePlayer } from '../src/duel/server/players';
+import { forgetPlayer, isBlockedName, registerPlayer, renamePlayer } from '../src/duel/server/players';
 import { addWeeks, creditWeek, weekEnds, weekOf } from '../src/duel/week';
 import { loadPuzzle, playGame, reportOf } from './duel/play';
 import { testDb } from './duel/test-db';
@@ -242,6 +242,44 @@ async function testGames(db: TestDb) {
   check('it goes through an hour later', laterOn.status === 200);
 }
 
+async function testForget(db: TestDb) {
+  await db.clear();
+  const p = loadPuzzle(KEY);
+  const a = await newPlayer(), b = await newPlayer();
+  const forget = (headers: Record<string, string>) => forgetPlayer(post('/players/me', '', headers, 'DELETE'));
+  const countOf = async (table: string, who: { id: string }) =>
+    (await query<{ n: number }>(`select count(*)::int as n from ${table} where ${table === 'players' ? 'id' : 'player_id'} = $1::uuid`, [who.id]))[0].n;
+  for (const [who, seed] of [[a, 801], [b, 802]] as const) {
+    const played = await (await send(who, reportOf(KEY, TODAY, seed, playGame(p, seed), new Date(NOW.getTime() - 60_000)))).json();
+    check(`forget: ${who === a ? 'a' : 'b'} has a counted game to lose`, played.status === 'ok', played);
+  }
+  await renamePlayer(post('/players/me', { name: 'Gone Soon' }, bearer(a.id, a.token), 'PATCH'));
+  const renames = async () => (await query<{ n: number }>(`select count(*)::int as n from rate_events where key = $1`, [`rename:${a.id}`]))[0].n;
+
+  // ── Who may forget ──
+  const noAuth = await forget({});
+  const wrong = await forget(bearer(a.id, makeToken()));
+  check('forget needs the right token: none and a wrong one get 401', noAuth.status === 401 && wrong.status === 401
+    && (await noAuth.json()).error === 'unauthorized' && (await wrong.json()).error === 'unauthorized');
+  check('and nothing went', await countOf('players', a) === 1 && await countOf('games', a) === 1 && await countOf('weekly_totals', a) === 1 && await renames() === 1);
+
+  // ── Forgetting ──
+  const gone = await forget(bearer(a.id, a.token));
+  check('forget answers 204', gone.status === 204, gone.status);
+  check('forget deletes the player, their games and weekly totals',
+    await countOf('players', a) === 0 && await countOf('games', a) === 0 && await countOf('weekly_totals', a) === 0);
+  check('and their rename count', await renames() === 0);
+  check('another player\'s rows are untouched', await countOf('players', b) === 1 && await countOf('games', b) === 1 && await countOf('weekly_totals', b) === 1);
+  check('the old token no longer works', (await forget(bearer(a.id, a.token))).status === 401);
+
+  // ── Starting again ──
+  const fresh = { id: makeId(), token: makeToken() };
+  const again = await registerPlayer(post('/players', fresh));
+  const body = await again.json();
+  check('forgotten player can register again with a new id and gets a new name row',
+    again.status === 200 && body.created === true && typeof body.name === 'string' && await countOf('players', fresh) === 1, body);
+}
+
 async function testBoard(db: TestDb) {
   await db.clear();
   // ── House bots ──
@@ -369,6 +407,7 @@ async function main() {
 
   await testPlayers(db);
   await testGames(db);
+  await testForget(db);
   await testBoard(db);
 
   if (failures) { console.error(`\n${failures} failed`); process.exit(1); }

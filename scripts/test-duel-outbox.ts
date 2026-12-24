@@ -3,15 +3,16 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { collectDuel, restoreDuel } from '../src/duel/backup';
-import { OUTBOX_KEY, PLAYER_KEY, readOutbox, readPlayer, WEEK_KEY, withMe } from '../src/duel/net-rules';
+import { HELP_KEY } from '../src/duel/help-rules';
+import { BOARD_KEY, OUTBOX_KEY, PLAYER_KEY, readOutbox, readPlayer, REJECTED_KEY, WEEK_KEY, withMe } from '../src/duel/net-rules';
 import { webNet } from '../src/duel/platform/web/net';
 import { webPanna } from '../src/duel/platform/web/panna';
 import type { Storage } from '../src/duel/platform/types';
 import { getBoard, getMe } from '../src/duel/server/board';
 import { query, setDb } from '../src/duel/server/db';
 import { submitGame } from '../src/duel/server/games';
-import { registerPlayer, renamePlayer } from '../src/duel/server/players';
-import { istToday } from '../src/duel/progress';
+import { forgetPlayer, registerPlayer, renamePlayer } from '../src/duel/server/players';
+import { istToday, RESULTS_KEY } from '../src/duel/progress';
 import { weekOf } from '../src/duel/week';
 import { loadPuzzle, playGame, reportOf } from './duel/play';
 import { testDb } from './duel/test-db';
@@ -47,11 +48,11 @@ function server() {
       if (path.endsWith('/games')) seeds.push((JSON.parse(init.body as string) as { seed: number }).seed);
       const req = new Request(`http://t${path}`, { method, headers: init.headers, body: init.body as string | undefined });
       const res = path.endsWith('/players') ? await registerPlayer(req)
-        : path.endsWith('/players/me') ? await renamePlayer(req)
+        : path.endsWith('/players/me') ? await (method === 'DELETE' ? forgetPlayer(req) : renamePlayer(req))
           : path.endsWith('/games') ? await submitGame(req)
             : path.includes('/leaderboard/me') ? await getMe(req)
               : await getBoard(req);
-      if (s.mode === 'lose-reply' && path.endsWith('/games')) throw new TypeError('the reply was lost');
+      if (s.mode === 'lose-reply' && (path.endsWith('/games') || method === 'DELETE')) throw new TypeError('the reply was lost');
       return res;
     }) as typeof fetch,
   };
@@ -313,6 +314,170 @@ async function main() {
   const netC2 = webNet(phoneC, srv.fetch);
   await netC2.flush();
   check('a score unsent on the phone goes out as the backup\'s player', netC2.player()?.id === netA.player()?.id && await total() === before + unsentOnC.claimedScore && netC2.unsent().length === 0, await total());
+
+  // ── Deleting the leaderboard record ──
+  await db.clear();
+  st = memory(); srv = server(); net = webNet(st, srv.fetch);
+  net.enqueue(game(90));
+  await net.flush();
+  await net.board('this');
+  srv.mode = 'down';
+  net.enqueue(game(91)); // finished before the record goes, never sent
+  await net.flush();
+  srv.mode = 'up';
+  st.set(REJECTED_KEY, ['p0067.v1:1']);
+  const results = [{ date: today, puzzle: KEY, you: 50, quill: 40, at: new Date().toISOString() }];
+  st.set(RESULTS_KEY, results);
+  st.set(HELP_KEY, { hint: 3 });
+  const forgotten = net.player()!;
+  check('forget: there is a record and a queued game to lose', !!forgotten.name && unsent(st).length === 1 && st.has(WEEK_KEY) && st.has(BOARD_KEY));
+  const kept = JSON.stringify([...st.map]);
+  for (const [label, mode] of [['no connection', 'down'], ['the server down', 503]] as const) {
+    srv.mode = mode;
+    const r = await net.forget();
+    check(`forget, ${label}: not ok, and nothing on the device changes`, !r.ok && JSON.stringify([...st.map]) === kept, r);
+  }
+  srv.mode = 'up';
+  let told = 0;
+  const stop = net.subscribe(() => { told++; });
+  const done = await net.forget();
+  stop();
+  check('forget: ok', done.ok, done);
+  check('forget: the server has no record of the player', (await query<{ n: number }>('select count(*)::int as n from players where id = $1::uuid', [forgotten.id]))[0].n === 0);
+  check('forget: no player on the device, and the outbox is empty', net.player() === null && net.unsent().length === 0 && !st.has(PLAYER_KEY) && !st.has(OUTBOX_KEY));
+  check('forget: the week, board and refused list go', !st.has(WEEK_KEY) && !st.has(BOARD_KEY) && !st.has(REJECTED_KEY) && net.week() === null && net.lastBoard('this') === null);
+  check('forget: games, streak and hints on the device stay', JSON.stringify(st.get(RESULTS_KEY)) === JSON.stringify(results)
+    && (st.get(HELP_KEY) as { hint: number }).hint === 3);
+  check('forget: the screen is told', told > 0);
+  srv.seeds.length = 0;
+  net.enqueue(game(92));
+  await net.flush();
+  check('the next finished game registers a fresh identity', !!net.player()?.name && net.player()!.id !== forgotten.id, net.player());
+  check('and the old queue isn\'t sent', srv.seeds.join() === '92', srv.seeds);
+  {
+    // 401: the device's id and token match no record, so there is nothing left to delete.
+    await db.clear();
+    const store = memory(), srv = server(), net = webNet(store, srv.fetch);
+    net.enqueue(game(110));
+    await net.flush();
+    srv.mode = 401;
+    const r = await net.forget();
+    check('forget, 401: ok, the record is already gone', r.ok, r);
+    check('forget, 401: the device is cleared as on a delete', net.player() === null && !store.has(PLAYER_KEY) && !store.has(OUTBOX_KEY) && !store.has(WEEK_KEY), [...store.map.keys()]);
+  }
+  {
+    // The delete went through but its reply was lost; the retry gets 401.
+    await db.clear();
+    const store = memory(), srv = server(), net = webNet(store, srv.fetch);
+    net.enqueue(game(111));
+    await net.flush();
+    const gone = net.player()!;
+    srv.mode = 'down';
+    net.enqueue(game(112)); // unsent
+    await net.flush();
+    srv.mode = 'lose-reply';
+    const lost = await net.forget();
+    const players = async () => (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget, reply lost: not ok, though the server deleted the record', !lost.ok && await players() === 0 && net.player()?.id === gone.id, { lost, players: await players() });
+    srv.mode = 'up';
+    const retry = await net.forget();
+    check('forget, then the retry gets 401: ok', retry.ok, retry);
+    check('and the device is cleared', net.player() === null && net.unsent().length === 0 && !store.has(PLAYER_KEY) && !store.has(OUTBOX_KEY) && !store.has(WEEK_KEY) && !store.has(BOARD_KEY), [...store.map.keys()]);
+    srv.seeds.length = 0;
+    net.enqueue(game(113));
+    await net.flush();
+    check('the next finished game registers a new identity, and the old queue is not sent', !!net.player()?.name && net.player()!.id !== gone.id && srv.seeds.join() === '113', { player: net.player(), seeds: srv.seeds });
+  }
+  {
+    // Two tabs: the other one has just deleted the record, so this one has no player left. That is done, not an error.
+    await db.clear();
+    const store = memory(), srv = server(), one = webNet(store, srv.fetch), two = webNet(store, srv.fetch);
+    one.enqueue(game(114));
+    await one.flush();
+    const first = await one.forget();
+    await two.board('this'); // the second tab still shows the board, and keeps a copy of it
+    srv.log.length = 0;
+    let told = 0;
+    const stop = two.subscribe(() => { told++; });
+    const second = await two.forget();
+    stop();
+    check('forget in a second tab, after the first: ok, with nothing to ask the server', first.ok && second.ok && srv.log.length === 0, { first, second, log: srv.log });
+    check('and that tab is told, and its copies go too', told > 0 && [...store.map.keys()].length === 0, { told, keys: [...store.map.keys()] });
+  }
+  {
+    // The server made the player but the reply was lost, so the device has an identity with no name yet: still deleted.
+    await db.clear();
+    const store = memory(), srv = server(), net = webNet(store, srv.fetch);
+    net.enqueue(game(115));
+    await net.flush();
+    store.set(PLAYER_KEY, { ...net.player()!, name: null });
+    const r = await net.forget();
+    const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget with no name on the device yet: the server still deletes the player', r.ok && players === 0 && !store.has(PLAYER_KEY), { r, players });
+  }
+  {
+    // A game a full disk couldn't store is held in memory: forgetting drops it too.
+    const disk = memory();
+    const set = disk.set;
+    let full = false;
+    disk.set = (k, v) => { if (!(full && k === OUTBOX_KEY)) set(k, v); };
+    const srv = server();
+    const net = webNet(disk, srv.fetch);
+    net.enqueue(game(94));
+    await net.flush();
+    srv.mode = 'down';
+    full = true;
+    net.enqueue(game(95));
+    srv.mode = 'up';
+    const r = await net.forget();
+    full = false;
+    srv.seeds.length = 0;
+    net.enqueue(game(96));
+    await net.flush();
+    check('forget: a game held in memory isn\'t sent either', r.ok && srv.seeds.join() === '96', srv.seeds);
+  }
+  {
+    // Deleting while a game is on its way: the game can't make the record again behind it.
+    await db.clear();
+    const store = memory(), srv = server(), net = webNet(store, srv.fetch);
+    net.enqueue(game(97));
+    await net.flush();
+    net.enqueue(game(98)); // its send starts now
+    const r = await net.forget();
+    await net.flush();
+    const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget during a send: nothing is left on the server, or the device', r.ok && players === 0 && await rows() === 0 && net.player() === null, { players, games: await rows() });
+  }
+  {
+    // A send that starts while the delete is on its way (the connection came back): it waits for the delete.
+    await db.clear();
+    const store = memory(), srv = server();
+    const first = webNet(store, srv.fetch);
+    first.enqueue(game(99));
+    await first.flush();
+    srv.mode = 'down';
+    first.enqueue(game(100)); // unsent, so the send below has something to post
+    await first.flush();
+    srv.mode = 'up';
+    // The delete waits for a gate; a game posted meanwhile waits until the delete is done, so it would land after it.
+    let release!: () => void, deleted!: () => void;
+    const gate = new Promise<void>((r) => { release = r; }), raced = new Promise<void>((r) => { deleted = r; });
+    const gameWaits = (async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'DELETE') { await gate; const res = await srv.fetch(url, init); deleted(); return res; }
+      if (String(url).endsWith('/games')) await raced;
+      return srv.fetch(url, init);
+    }) as typeof fetch;
+    const racing = webNet(store, gameWaits);
+    const forgetting = racing.forget();
+    const sending = racing.flush();
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const r = await forgetting;
+    await sending;
+    const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget, then a send while the delete is on its way: the record stays gone', r.ok && players === 0 && await rows() === 0, { r, players, games: await rows() });
+    check('and the device stays cleared', !store.has(PLAYER_KEY) && !store.has(OUTBOX_KEY) && !store.has(WEEK_KEY), [...store.map.keys()]);
+  }
 
   // ── A full disk ──
   {

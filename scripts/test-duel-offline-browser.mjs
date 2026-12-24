@@ -14,7 +14,7 @@ await run('Duel offline', async (t) => {
   // ── A device that has only ever opened /play ──
   await go('/icon.svg');
   await waitFor(`location.pathname === '/icon.svg'`);
-  await evaluate(`localStorage.setItem('panna_duel_guide', JSON.stringify({ coach: true, tips: ['hint', 'word', 'swap', 'calendar'] })); true`);
+  await evaluate(`localStorage.setItem('panna_duel_guide', JSON.stringify({ coach: true, tips: ['clues', 'hint', 'word', 'swap', 'calendar'] })); true`);
   await go('/play');
   check('the home opens online', await waitFor(`Boolean(document.querySelector('#duel-hero'))`, 20000));
   check('opening only /play registers the service worker', await waitFor(`navigator.serviceWorker.getRegistration().then((r) => Boolean(r))`, 20000));
@@ -60,6 +60,12 @@ await run('Duel offline', async (t) => {
   check('offline: a turn is played, and Quill answers', await waitFor(`window.__duel.snapshot().state.log.length >= 1 && !window.__duel.snapshot().busy && window.__duel.snapshot().state.turn === 'you' && window.__duel.snapshot().state.scores.you > 0`, 40000));
   await go(`/play/game/${TODAY}?seed=7`);
   check('offline: the game continues after a reload', await waitFor(`window.__duel && window.__duel.snapshot().state.log.length >= 1`, 20000));
+
+  await go('/play/game/first');
+  check('offline: the first duel opens, with its guide', await waitFor(`${board} && document.querySelector('#duel-guide')?.dataset.k === 'tile'`, 20000), await evaluate('location.href + " " + document.body.innerText.slice(0, 200)'));
+  await sleep(500);
+  const firstPics = await evaluate(`[...document.querySelectorAll('.duel-clue img, #duel-guide img')].map((i) => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 }))`);
+  check('offline: …and its pictures', firstPics.length >= 4 && firstPics.every((p) => p.ok), firstPics);
 
   await go('/play/settings');
   check('offline: another address opens its screen', await waitFor(`Boolean(document.querySelector('#duel-settings'))`, 20000), await evaluate('location.href'));

@@ -50,14 +50,27 @@ export function checkPuzzle(p: Puzzle, c: CheckContext = defaultContext()): stri
   const problems = [...checkPuzzleShape(p)];
   if (p.rows !== LETTER_ROWS + 1 || p.cols !== LETTER_COLS + 1) problems.push(`board is ${p.rows} × ${p.cols}, not ${LETTER_ROWS + 1} × ${LETTER_COLS + 1}`);
   else problems.push(...boardProblems(p));
-
-  const seen = new Map<string, string>();
   for (const s of p.slots) {
-    const word = s.answer.toLowerCase(), at = `${s.id} ${s.answer}`;
     // A 9-letter down may only run down the first or the last letter column (the plan; CM's grids look like that).
     const col = s.cells[0] % p.cols;
     const okLength = (s.answer.length >= 1 && s.answer.length <= 7) || (s.dir === 'd' && s.answer.length === 9 && (col === 1 || col === p.cols - 1));
-    if (!okLength) problems.push(`${at}: ${s.answer.length} letters; answers are 1–7 letters, or a 9-letter down in the first or last column`);
+    if (!okLength) problems.push(`${s.id} ${s.answer}: ${s.answer.length} letters; answers are 1–7 letters, or a 9-letter down in the first or last column`);
+  }
+  return [...problems, ...contentProblems(p, c)];
+}
+
+/** Every problem with the first duel's small board (data/duel/first.json): a daily's clue rules, with one clue to a square. */
+export function firstProblems(p: Puzzle, c: CheckContext = defaultContext()): string[] {
+  const twice = p.slots.filter((s, i) => p.slots.findIndex(o => o.clueCell === s.clueCell) !== i).map(s => `clue square ${s.clueCell} holds two clues`);
+  return [...checkPuzzleShape(p), ...twice, ...contentProblems(p, c)];
+}
+
+/** What the answers, clues, pictures, senses and given letters obey on a board of any size. */
+function contentProblems(p: Puzzle, c: CheckContext): string[] {
+  const problems: string[] = [];
+  const seen = new Map<string, string>();
+  for (const s of p.slots) {
+    const word = s.answer.toLowerCase(), at = `${s.id} ${s.answer}`;
     if (word.length > 1) {
       if (seen.has(word)) problems.push(`${at}: answer appears twice (also ${seen.get(word)})`);
       seen.set(word, s.id);

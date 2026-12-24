@@ -4,7 +4,7 @@
 import { PHONE, run, sleep } from './duel/browser-harness.mjs';
 
 const GAME = '/play/game/2026-08-01'; // before the first scheduled date, so it plays the practice puzzle
-const GUIDE = { panna_duel_guide: { coach: true, tips: ['hint', 'word', 'swap', 'calendar'] } };
+const GUIDE = { panna_duel_guide: { coach: true, tips: ['clues', 'hint', 'word', 'swap', 'calendar'] } };
 const FILES = ['drop', 'wrong', 'rack', 'thud'];
 
 await run('Duel pace', async (t) => {

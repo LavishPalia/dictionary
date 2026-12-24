@@ -9,11 +9,10 @@
 // (see src/duel/server/games.ts). Stars, streak and hints stay separate on each device.
 import { HELP_KEY } from './help-rules';
 import { BOARD_KEY, isOutboxGame, mergeOutbox, OUTBOX_KEY, PLAYER_KEY, readOutbox, readPlayer, REJECTED_KEY, WEEK_KEY } from './net-rules';
-import { readResults, RESULTS_KEY, wonDays, type DuelResult } from './progress';
+import { GUIDE_KEY, readResults, RESULTS_KEY, wonDays, type DuelResult } from './progress';
 import { SETTINGS_KEY } from './settings';
 
 const PREFIX = 'panna_duel';
-const GUIDE_KEY = 'panna_duel_guide';
 const SEALS_KEY = 'panna_duel_home';
 
 type Values = Record<string, unknown>;

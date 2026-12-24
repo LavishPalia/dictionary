@@ -37,6 +37,13 @@ export interface BookPage {
   column2: DictionaryEntry[];
 }
 
+/** A newcomer's first word (/api/first-word/[n]): its page, and the spread it is on. The entry is on that page. */
+export interface FirstWord {
+  word: string; // normalized
+  pageNumber: number;
+  pages: BookPage[];
+}
+
 export interface ThumbIndexItem {
   letter: string;
   page_number: number;

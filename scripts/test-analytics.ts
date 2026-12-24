@@ -74,6 +74,11 @@ check('a bare path with a query is scrubbed', scrubUrl('/page/9?v=abc') === '/pa
 check('an outside referrer keeps only its address, not its search', scrubUrl('https://www.google.com/search?q=camel+meaning+in+hindi') === 'https://www.google.com/search');
 check('junk becomes empty, empty stays empty', scrubUrl('not a url') === '' && scrubUrl('') === '');
 check('PostHog keeps $direct (no referrer) as it is', scrubUrl('$direct') === '$direct');
+check('the Play app\'s android-app:// referrer keeps its scheme and package, not "null"',
+  scrubUrl('android-app://app.panna.dictionary/') === 'android-app://app.panna.dictionary'
+  && scrubUrl('android-app://com.google.android.gm/https/mail.google.com/x?q=1') === 'android-app://com.google.android.gm',
+  [scrubUrl('android-app://app.panna.dictionary/'), scrubUrl('android-app://com.google.android.gm/https/mail.google.com/x?q=1')]);
+check('a scheme with no host becomes empty', scrubUrl('mailto:someone@example.com') === '', scrubUrl('mailto:someone@example.com'));
 
 // ── Campaign tags ──
 check('the five utm tags are kept, in order, whatever order they came in',
