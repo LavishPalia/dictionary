@@ -91,5 +91,12 @@ go by it). `note` says why. The build stops at a mistake, and at a file whose ha
   *deal*) goes in `OTHER_SENSE` in `scripts/lib/related.ts`; a generated pair is dropped once the two words no longer
   share a part of speech.
 
+**Proofreading.** `npm run data:proofread` has Gemini read the built book, 200 entries at a time, and lists what it takes
+for a mistake. It changes nothing: a person goes through the list (`-- --list`), writes a decision for each word in
+`scratch/proofread/decisions.txt`, and `-- --apply` puts the accepted ones here. Every request hides a few known mistakes
+(`scripts/fixtures/known-mistakes.jsonl`) among the entries, and `-- --status` shows how many of them each model found.
+The free tier allows about 20 requests a day for each model, refused ones included, so a whole reading takes days; the
+script stops when the day's requests are gone and carries on where it was.
+
 Checks: `npm run test:corrections` (every row) and `npm run test:book-text` (the text of the whole book: "a" or "an",
 doubled words, capitals, broken letters).

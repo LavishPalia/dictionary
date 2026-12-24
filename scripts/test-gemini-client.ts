@@ -1,7 +1,7 @@
 // Checks the shared Gemini client (scripts/lib/gemini.ts) against a stubbed fetch; no network.
 // Usage: npx tsx scripts/test-gemini-client.ts
 process.env.GEMINI_BACKOFF_MS = '1'; // keep retry waits instant
-import { callGeminiJson, currentModel, DailyQuotaError, GEMINI_MODELS } from './lib/gemini';
+import { askGemini, callGeminiJson, currentModel, DailyQuotaError, GEMINI_MODELS } from './lib/gemini';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -62,6 +62,14 @@ async function main() {
   queue = [{ status: 429, body: { error: 'rate' } }, { status: 200, body: okBody([]) }];
   r = await callGeminiJson('KEY', req);
   check('other 429 is retried on the same model', calls.length === 2 && r.model === GEMINI_MODELS[1]);
+
+  // A single request is left to its caller to pace: no retry, no other model.
+  calls.length = 0;
+  queue = [{ status: 503, body: {} }, { status: 429, body: perDay }, { throws: 'fetch failed' }, { status: 200, body: okBody([{ a: 3 }]) }];
+  const once = async () => (await askGemini<{ a: number }>('KEY', 'gemini-x', req));
+  const kinds = [await once(), await once(), await once(), await once()];
+  check('one request says busy, out of quota or ok, once each', kinds.map((k) => k.kind).join() === 'busy,quota,busy,ok' && calls.length === 4, kinds);
+  check('and goes to the model it was given', [0, 1, 2, 3].every((i) => usedModel(i) === 'gemini-x'));
 
   // Every model out of daily quota.
   queue = GEMINI_MODELS.map(() => ({ status: 429, body: perDay }));
