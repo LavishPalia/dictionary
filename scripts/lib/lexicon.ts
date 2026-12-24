@@ -67,6 +67,9 @@ export function loadAgid(file = path.join(SOURCES_DIR, 'infl.txt')): AgidData {
         if (!variant || /\?/.test(variant) || /\s[2-9]\b/.test(variant)) continue;
         const form = variant.replace(/[~<!]/g, '').replace(/\s+[\d.]+$/, '').trim().toLowerCase(); // "leapt 0.1"
         if (!/^[a-z]+(-[a-z]+)*$/.test(form)) continue;
+        // AGID marks what only looks right: "< !" when the form belongs to another word ("din V: dined!<"), "~" for forms
+        // made up by rule, of which only plain plurals are real ("feelings", but not "goon N: goa~").
+        if (/[<!]/.test(variant) || (/~/.test(variant) && !form.endsWith('s'))) continue;
 
         if (!lemmaForms.has(lemma)) lemmaForms.set(lemma, new Map());
         const byPos = lemmaForms.get(lemma)!;

@@ -86,6 +86,11 @@ function pickFrom(text: string, ranks: Record<string, number>) {
   const tr = analyseSentence('The government tried to obfuscate the facts.', false);
   const trTok = tr.tokens.find((t) => t.text === 'tried');
   check('tried -> try, not uncommon', trTok?.headword === 'try' && !trTok.uncommon, JSON.stringify(trTok));
+  const leads = (text: string) => analyseSentence(text, false).tokens.flatMap((t) => t.headword ?? []).join(' ');
+  const own = leads('Please offer the stranger better butter this evening');
+  check('words that only look like forms of commoner ones stay themselves', own === 'please offer the stranger better butter this evening', own);
+  const forms = leads('She left and said the players found caves');
+  check('forms still lead to their word', forms === 'she leave and say the player find cave', forms);
   check('exact non-form headword maps to itself', tr.tokens.find((t) => t.text === 'government')?.headword === 'government');
   const z = analyseSentence('Ram met Zxqv today', false);
   check('Zxqv has no headword', z.tokens.find((t) => t.text === 'Zxqv')?.headword === undefined);

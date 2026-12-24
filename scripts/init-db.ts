@@ -220,6 +220,8 @@ CREATE TABLE forms (
   lemma_id TEXT NOT NULL REFERENCES entries(id),
   lemma_headword TEXT NOT NULL,
   page_number INTEGER NOT NULL,
+  -- 1 for a headword that is mainly a word of its own ("evening", also a form of "even"): in a sentence it means itself.
+  own INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (normalized_form, lemma_id)
 );
 
@@ -284,8 +286,9 @@ CREATE VIRTUAL TABLE entries_fts USING fts5(
 export function buildDatabase(outPath = DB_PATH): BuildReport {
   const { entries, duplicates, overrides, editorial, closed, generated, corrected } = collectEntries();
   const { laid, pages, thumbIndex } = layOut(entries);
-  verifyChecksums(['data/sources/infl.txt', 'data/sources/lemmas.jsonl']);
+  verifyChecksums(['data/sources/infl.txt', 'data/sources/lemmas.jsonl', 'data/sources/own-words.txt']);
   const agid = loadAgid();
+  const ownWords = new Set(fs.readFileSync(path.join(SOURCES_DIR, 'own-words.txt'), 'utf8').split(/\r?\n/));
   const freqRank = new Map<string, number>();
   for (const line of fs.readFileSync(path.join(SOURCES_DIR, 'lemmas.jsonl'), 'utf8').split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -332,8 +335,8 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     const insertPage = db.prepare(`INSERT INTO pages (page_number, guide_left, guide_right, first_headword,
       last_headword, footer_hints, entry_ids) VALUES (@page_number, @guide_left, @guide_right, @first_headword,
       @last_headword, @footer_hints, @entry_ids)`);
-    const insertForm = db.prepare(`INSERT OR IGNORE INTO forms (normalized_form, form, lemma_id, lemma_headword, page_number)
-      VALUES (?, ?, ?, ?, ?)`);
+    const insertForm = db.prepare(`INSERT OR IGNORE INTO forms (normalized_form, form, lemma_id, lemma_headword, page_number, own)
+      VALUES (?, ?, ?, ?, ?, ?)`);
     const insertMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)');
     const insertHinglish = db.prepare('INSERT OR IGNORE INTO hinglish (key, entry_id, hi, whole) VALUES (?, ?, ?, ?)');
     const insertRelated = db.prepare(`INSERT INTO related (entry_id, kind, rank, related_id, source)
@@ -369,7 +372,7 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
       }
       for (const [form, word] of wordLinks(entryByWord, agid, wordnet)) {
         const entry = entryByWord.get(word)!;
-        insertForm.run(form, form, entry.id, entry.headword, entry.page_number);
+        insertForm.run(form, form, entry.id, entry.headword, entry.page_number, ownWords.has(form) ? 1 : 0);
       }
       insertMeta.run('data_version', dataVersion);
       insertMeta.run('total_pages', String(pages.length));

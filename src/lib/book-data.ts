@@ -388,8 +388,9 @@ export function analyseSentence(text: string, truncated: boolean): SentenceAnaly
     }
     // Forms of every key (including keys that are also headwords): an inflected form like "tried" or "said" is
     // also an adjective headword, so take whichever reading is more common (null rank = rarest; tie = exact entry).
+    // "own" marks headwords such as "evening" and "butter", which are hardly ever a form of "even" or "but".
     const formRows = db().prepare(`SELECT e.*, f.normalized_form AS form_key FROM forms f JOIN entries e ON e.id = f.lemma_id
-      WHERE f.normalized_form IN (${keys.map(() => '?').join(',')}) ORDER BY e.normalized`)
+      WHERE f.own = 0 AND f.normalized_form IN (${keys.map(() => '?').join(',')}) ORDER BY e.normalized`)
       .all(...keys) as (Row & { form_key: string })[];
     const rankOf = (r: Row) => (r.freq_rank === null ? Infinity : r.freq_rank);
     for (const r of formRows) {

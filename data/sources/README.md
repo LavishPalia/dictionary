@@ -1,13 +1,14 @@
 # data/sources — committed inputs for the offline dictionary pipeline
 
 Everything the build needs is committed here. Third-party raw downloads live in `raw/` (git-ignored) and are
-only needed to regenerate `lemmas.jsonl`; re-fetch them with `bash scripts/fetch-sources.sh`.
+only needed to regenerate `lemmas.jsonl` and `own-words.txt`; re-fetch them with `bash scripts/fetch-sources.sh`.
 
 | File | What it is | Produced by | Licence / attribution |
 | --- | --- | --- | --- |
 | `infl.txt` | AGID inflection database (SCOWL project), lemma → inflected forms | downloaded, pinned | AGID: free use with copyright notice (Kevin Atkinson) |
 | `heteronyms.json` | POS-specific CMUdict phoneme overrides for common heteronyms | hand-curated | Project Panna; phoneme source CMUdict |
 | `lemmas.jsonl` | Ranked headword candidates: lemma, rank, dominant POS, printed POS label, WordNet/CMUdict presence. No raw counts. | `npm run data:lemmas` | derived from SUBTLEX-US (Brysbaert & New 2009; PoS: Brysbaert, New & Keuleers 2012) |
+| `own-words.txt` | Headwords that are also a form of another word but mainly a word of their own (*evening*, *butter*) | `npm run data:own-words` | derived from SUBTLEX-US |
 | `lemma-rejects.jsonl` | High-frequency words dropped as noise (no WordNet sense, not a SCOWL lemma) — for audit | `npm run data:lemmas` | — |
 | `coverage-stats.json` | Coverage of the lemma list by band (content vs function words, CMUdict gaps) | `npm run data:lemmas` | — |
 | `blocklist.txt` | Slurs and explicit vulgarity excluded from headwords | hand-written | Project Panna |
@@ -61,7 +62,9 @@ During `build:data`, words that lead to a printed headword without being one are
 (`scripts/lib/word-links.ts`): AGID's inflected forms, British spellings that share a WordNet sense with the headword
 (*colour* → *color*), and a few other names (*saree* → *sari*). Exact headwords take precedence; a matching form appears
 as a search result for its headword, and `/word/<form>` redirects to it. Forms with no printed headword are skipped, so
-a new entry brings its forms along. When a form leads to the wrong word, add the pair to `UNRELATED` there. Check:
+a new entry brings its forms along. When a form leads to the wrong word, add the pair to `UNRELATED` there. "Understand
+a sentence" takes the commoner of the two when a word is both a headword and a form (*left* → *leave*), except for the
+words in `own-words.txt`, which mean themselves; run `npm run data:own-words` after adding or removing entries. Check:
 `npm run test:word-links`.
 
 ## Phase 4: full lexicon

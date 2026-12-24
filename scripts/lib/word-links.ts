@@ -13,8 +13,17 @@ const OTHER: Record<string, string> = {
   cannot: 'can', saree: 'sari', gaol: 'jail', groundnut: 'peanut', aubergine: 'eggplant',
 };
 
-/** Pairs that only look like one word: inner is not "more in", and an eagre is a tide. */
-const UNRELATED = new Set(['inner in', 'outer out', 'porter port', 'canter cant', 'boa boon', 'moped mop', 'moped mope', 'bode bide', 'rove reeve', 'forest fore', 'interest inter', 'eagre eager', 'prise prize']);
+/** Pairs that only look like one word: butter is not "more but", and an eagre is a tide. */
+const UNRELATED = new Set(`
+after aft · archer arch · attached attache · blended blende · bode bide · bother both · bower bow · buffer buff · buster bust · butter but
+canter cant · canvassing canvas · carting carte · casting caste · chapped chap · cleansing cleans · creed cree · customer custom · docking doc
+eagre eager · easter east · evening even · feed fee · forest fore · galling gal · graven grave · grouper group · grueling gruel · gruelling gruel
+halter halt · hammer ham · hinder hind · his hi · hissing his · incoming income · inner in · inning inn · interest inter · lapsed laps · layer lay
+leased leas · liter lite · litter lit · liver live · matter mat · matter matte · milling mil · moped mope · muster must · news new
+number numb · offer off · offing off · opera opus · outer out · packed pac · packing pac · pants pant · passer passe · passing passe · picking pic
+pied pi · pied pie · plumber plumb · plumbing plumb · porter port · prise prize · rent rend · rove reeve · rugged rug · sacking sac · scatter scat
+shilling shill · skewer skew · soothing sooth · sos so · springer spring · stagger stag · stove stave · suited suite · taper tape · tried trie
+trigger trig · trying trie · weed wee · worsted worst`.trim().split(/ · |\n/));
 
 const POS: WnPos[] = ['n', 'v', 'a', 'r'];
 

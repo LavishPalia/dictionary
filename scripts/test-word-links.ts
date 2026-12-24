@@ -27,8 +27,17 @@ check('so do the inflected forms of a British spelling', inflectedBritish.length
 const indian = missing('saree sari · sarees sari · groundnut peanut · aubergine eggplant · gaol jail · cannot can');
 check('other names of the same thing lead to it', indian.length === 0, indian);
 
-const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize');
+const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize · ' +
+  'butter but · offer off · evening even · liver live · customer custom · goa goon · caves cafe · united unit · cared car · dining din · rating rat · hoping hop · pulled pul');
 check('a word that only looks like a form of another does not lead to it', lookalikes.length === 0, lookalikes);
+
+// "own" headwords keep their link (search shows "meet" under "meeting"), but a sentence explains them as themselves.
+const isOwn = db.prepare('SELECT count(*) n, sum(own) own FROM forms WHERE normalized_form = ?');
+const ownOf = (words: string) => words.split(' ').map((w) => ({ w, ...(isOwn.get(w) as { n: number; own: number }) }));
+const own = ownOf('meeting building player worker stranger tired better best most').filter((r) => !r.n || r.own !== r.n);
+check('a headword that is mainly a word of its own is marked so', own.length === 0, own);
+const borrowed = ownOf('left said found lost broken tried thought').filter((r) => !r.n || r.own);
+check('a headword that is mainly a form of another is not', borrowed.length === 0, borrowed);
 
 db.close();
 if (failures) { console.error(`\n${failures} word link check(s) failed`); process.exit(1); }

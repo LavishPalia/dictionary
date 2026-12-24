@@ -71,6 +71,7 @@
     "test:findable-http": "node scripts/test-findable-http.mjs",
     "snap": "node scripts/snap-views.mjs",
     "data:lemmas": "tsx scripts/build-lemma-list.ts",
+    "data:own-words": "tsx scripts/build-own-words.ts",
     "data:pilot": "tsx scripts/pilot-glosses.ts",
     "data:phase4": "tsx scripts/generate-hindi-glosses.ts",
     "data:examples": "tsx scripts/generate-examples.ts",
