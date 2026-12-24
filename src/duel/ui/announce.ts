@@ -1,6 +1,7 @@
 // What a screen reader hears: a turn in one sentence, since the motion can't be seen, and the name of each screen.
 import type { GameEvent, Puzzle, Who } from '../engine';
 import { dayMonth } from './dates';
+import { FIRST } from '../progress';
 import type { Route } from './router';
 
 const count = (n: number, one: string) => `${n} ${one}`;
@@ -25,7 +26,7 @@ export function turnSummary(p: Puzzle, who: Who, events: GameEvent[], before: Re
 
 /** The page title of a Duel screen. */
 export function screenTitle(route: Route): string {
-  if ('date' in route) return `${dayMonth(route.date)} · Panna Duel`;
+  if ('date' in route) return `${route.date === FIRST ? 'Your first duel' : dayMonth(route.date)} · Panna Duel`;
   if ('redirect' in route) return 'Panna Duel';
   const names: Partial<Record<typeof route.screen, string>> = { settings: 'Settings', how: 'How to play', ranks: 'Ranks' };
   const name = names[route.screen];

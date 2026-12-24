@@ -4,7 +4,7 @@
 import { apply, botTurn, newGame, replay, RULES_ID, type Action, type CellId, type GameEvent, type GameState, type Puzzle, type SlotId } from '../../engine';
 import type { Platform } from '../../platform/types';
 import { rewardsFor } from '../../help-rules';
-import { gameKey, istToday, readResults, RESULTS_KEY, streak, wonDays, type DuelResult } from '../../progress';
+import { FIRST, gameKey, istToday, readResults, RESULTS_KEY, streak, wonDays, type DuelResult } from '../../progress';
 import { nextEmpty, slotsThrough, wordCandidates } from './selectors';
 import type { Director, Pending, SavedGame, Sheet, Snapshot } from './types';
 
@@ -13,6 +13,8 @@ const HINT_ON_TOAST = 'Hint is on until you end this turn';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const isTurnEnd = (a: Action) => a.t === 'submit' || a.t === 'pass' || a.t === 'swap';
+/** How far a game got, as usage counts name it. Only counts: never a word, a letter or a square. */
+const MARKS = [['quarter', 0.25], ['half', 0.5], ['three_quarters', 0.75]] as const;
 
 /** Events up to the refill play before the new state shows; the refill, turn and game over after it. */
 function split(events: GameEvent[]): [GameEvent[], GameEvent[]] {
@@ -47,12 +49,16 @@ export class GameController {
   private readonly key: string;
 
   private readonly practice: boolean;
+  private readonly mode: 'first' | 'practice' | 'daily';
   private rewards: Snapshot['rewards'] = null;
+  /** A tile has been placed in this game's first turn (counted once, so it is saved). */
+  private touched = false;
 
-  /** `practice`: the date has no daily puzzle, so a finished game wins nothing. */
+  /** `practice`: the date has no daily puzzle (or it is the first duel), so a finished game wins nothing. */
   constructor(private p: Puzzle, private date: string, private platform: Platform, private director: Director, opts: { seed?: number; practice?: boolean } = {}) {
     this.key = gameKey(date);
-    this.practice = opts.practice ?? false;
+    this.practice = date === FIRST || (opts.practice ?? false);
+    this.mode = date === FIRST ? 'first' : this.practice ? 'practice' : 'daily';
     const state = this.restore() ?? this.fresh(opts.seed ?? randomSeed());
     this.snap = this.rest(state);
   }
@@ -69,9 +75,14 @@ export class GameController {
   private rest(state: GameState): Snapshot {
     return {
       state, pending: [], lifted: null, selected: null, zoom: null, lastQuill: state.lastQuill,
-      hintOn: hintIsOn(state.log), wordMode: false, sheet: null, busy: false, held: [], balance: this.platform.help.balance(), rewards: this.rewards,
+      hintOn: hintIsOn(state.log), wordMode: false, sheet: null, busy: false, judging: false, held: [], balance: this.platform.help.balance(), rewards: this.rewards,
     };
   }
+
+  private count(name: string, props: Record<string, string> = {}) { this.platform.track?.(name, { mode: this.mode, ...props }); }
+
+  /** In the first duel Hint and Word cost nothing: they are there to be tried. */
+  private get free() { return this.mode === 'first'; }
 
   // ── Saving ──
   private restore(): GameState | null {
@@ -84,6 +95,7 @@ export class GameController {
         || saved.rules !== RULES_ID || !Number.isInteger(saved.seed) || !Array.isArray(saved.log)) throw new Error('not a save');
       const state = replay(this.p, saved.seed, saved.log);
       this.startedAt = typeof saved.startedAt === 'string' ? saved.startedAt : this.startedAt;
+      this.touched = saved.touched === true;
       return state;
     } catch {
       this.director.toast(RESTORE_TOAST);
@@ -94,8 +106,10 @@ export class GameController {
   private fresh(seed: number): GameState {
     this.rewards = null;
     this.startedAt = new Date().toISOString();
+    this.touched = false;
     const state = newGame(this.p, seed);
     this.save(state);
+    this.count('duel_started');
     return state;
   }
 
@@ -103,7 +117,7 @@ export class GameController {
   private save(state: GameState, end: GameState = state) {
     const saved: SavedGame = {
       puzzleId: this.p.id, puzzleVersion: this.p.version, rules: RULES_ID, seed: state.seed, log: state.log, startedAt: this.startedAt,
-      score: { ...end.scores }, over: end.over, progress: this.progressOf(end),
+      score: { ...end.scores }, over: end.over, progress: this.progressOf(end), ...(this.touched && { touched: true }),
     };
     this.platform.storage.set(this.key, saved);
   }
@@ -165,6 +179,11 @@ export class GameController {
   place(rackSlot: number, cell: CellId): boolean {
     if (!this.canPlace(cell) || !this.inHand(rackSlot)) return false;
     this.publish({ pending: [...this.snap.pending, { cell, rackSlot }], lifted: null });
+    if (!this.touched && !this.snap.state.log.some(isTurnEnd)) {
+      this.touched = true;
+      this.save(this.snap.state);
+      this.count('duel_progress', { step: 'tile' });
+    }
     return true;
   }
 
@@ -281,7 +300,7 @@ export class GameController {
 
   enterWordMode() {
     if (this.locked) return;
-    if (this.platform.help.balance().word <= 0) { this.publish({ sheet: { k: 'help', want: 'word' }, wordMode: false }); return; }
+    if (!this.free && this.platform.help.balance().word <= 0) { this.publish({ sheet: { k: 'help', want: 'word' }, wordMode: false }); return; }
     this.publish({ wordMode: true, zoom: null });
   }
 
@@ -291,7 +310,7 @@ export class GameController {
   async hint() {
     if (this.locked) return;
     if (this.snap.hintOn) { this.director.toast(HINT_ON_TOAST); return; }
-    if (!this.platform.help.spend('hint')) { this.publish({ sheet: { k: 'help', want: 'hint' } }); return; }
+    if (!this.free && !this.platform.help.spend('hint')) { this.publish({ sheet: { k: 'help', want: 'hint' } }); return; }
     const { state } = apply(this.p, this.snap.state, { t: 'hint' });
     this.save(state);
     this.publish({ state, hintOn: true });
@@ -299,7 +318,7 @@ export class GameController {
 
   async reveal(slot: SlotId) {
     if (this.locked || !wordCandidates(this.p, this.snap.state).includes(slot)) return;
-    if (!this.platform.help.spend('word')) { this.publish({ sheet: { k: 'help', want: 'word' }, wordMode: false }); return; }
+    if (!this.free && !this.platform.help.spend('word')) { this.publish({ sheet: { k: 'help', want: 'word' }, wordMode: false }); return; }
     const { state, events } = apply(this.p, this.snap.state, { t: 'reveal', slot });
     this.save(state);
     this.publish({ state, busy: true, sheet: null, wordMode: false, selected: slot });
@@ -336,21 +355,24 @@ export class GameController {
     for (let s = you.state; !s.over && s.turn === 'quill'; s = quill[quill.length - 1].state) quill.push(botTurn(this.p, s));
     const end = quill[quill.length - 1] ?? you;
     this.save(you.state, end.state);
+    if (a.t === 'submit' && !this.snap.state.log.some(x => x.t === 'submit')) this.count('duel_progress', { step: 'submit' });
+    const from = this.progressOf(this.snap.state), to = this.progressOf(end.state);
+    for (const [step, at] of MARKS) if (from < at && to >= at) this.count('duel_progress', { step });
     if (end.state.over && !this.snap.state.over) {
       this.record(end.state);
       const { you, quill } = end.state.scores;
-      this.platform.track?.('duel_finished', { mode: this.practice ? 'practice' : 'daily', result: you > quill ? 'won' : you < quill ? 'lost' : 'tied' });
+      this.count('duel_finished', { result: you > quill ? 'won' : you < quill ? 'lost' : 'tied' });
     }
 
     this.lastTap = null;
-    this.publish({ busy: true, lastQuill: [], lifted: null, zoom: null, wordMode: false, sheet: null });
+    this.publish({ busy: true, judging: a.t === 'submit', lastQuill: [], lifted: null, zoom: null, wordMode: false, sheet: null });
     // Your new tiles (a refill, or a swap's) stay out of sight until Quill has moved, so the rack
     // never shows tiles you can't play yet.
     const dealt = newTiles(you.events);
     try {
       const [youNow, youAfter] = split(you.events);
       await this.director.resolve(youNow, 'you', this.snap);
-      this.publish({ state: you.state, pending: [], hintOn: false, held: dealt.slots });
+      this.publish({ state: you.state, pending: [], judging: false, hintOn: false, held: dealt.slots });
       await this.director.arrive(youAfter, 'you', this.snap);
 
       for (const q of quill) {
@@ -367,7 +389,7 @@ export class GameController {
     } catch {
       // A failed animation must never lock the game: the result below is already saved.
     } finally {
-      this.publish({ state: end.state, pending: [], hintOn: false, lastQuill: quill.length ? end.state.lastQuill : [], busy: false, held: [], rewards: this.rewards });
+      this.publish({ state: end.state, pending: [], judging: false, hintOn: false, lastQuill: quill.length ? end.state.lastQuill : [], busy: false, held: [], rewards: this.rewards });
     }
   }
 }

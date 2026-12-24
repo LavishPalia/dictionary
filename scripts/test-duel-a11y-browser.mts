@@ -9,7 +9,7 @@ import { playGame } from './duel/play';
 
 const P0 = JSON.parse(readFileSync('data/duel/puzzles/p0000.json', 'utf8')) as Puzzle;
 const TODAY = istDay();
-const QUIET = { panna_duel_guide: { coach: true, tips: ['hint', 'word', 'swap', 'calendar'] } };
+const QUIET = { panna_duel_guide: { coach: true, tips: ['clues', 'hint', 'word', 'swap', 'calendar'] } };
 const SMALL = { width: 320, height: 640, mobile: true }, MID = { width: 360, height: 740, mobile: true };
 
 const played = playGame(P0, 11);
@@ -21,6 +21,8 @@ await run('Duel accessibility', async (t: any) => {
   const game = `/play/game/${TODAY}?seed=11`;
   const screens: [string, string, string, Record<string, unknown>][] = [
     ['home', '/play?seed=1', '#duel-hero', QUIET],
+    ['home for someone new', '/play', '#duel-skip-first', {}],
+    ['first duel', '/play/game/first', '#duel-guide', {}],
     ['game', game, '.duel-board [data-cell]', QUIET],
     ['end', game, '.duel-end', { ...QUIET, [`panna_duel_game:${TODAY}`]: finished }],
     ['ranks', '/play/ranks?seed=1', '#duel-ranks', QUIET],

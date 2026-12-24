@@ -6,7 +6,7 @@ import { collectEntries } from './init-db';
 import { SOURCES_DIR, WordNet, loadCmu, pinChecksum, verifyChecksums, WnPos } from './lib/lexicon';
 import { BATCH_SIZE, charLen, currentModel, generateGlossBatch, loadApiKey, GlossRequest } from './lib/gloss';
 import { LemmaCandidate, generatedEntriesNeeded, selectPhase4Candidates } from './lib/phase4';
-import { pronunciationFor } from './phonetics';
+import { speller } from './phonetics';
 
 const TARGET_ENTRIES = Number(process.env.PHASE4_TARGET_ENTRIES || 25000);
 const MAX_REQUESTS = Number(process.env.PHASE4_MAX_REQUESTS || Number.POSITIVE_INFINITY);
@@ -107,9 +107,7 @@ async function main(): Promise<void> {
 
   const wn = new WordNet();
   const cmu = await loadCmu();
-  const heteronyms: Record<string, Record<string, string>> = JSON.parse(
-    fs.readFileSync(path.join(SOURCES_DIR, 'heteronyms.json'), 'utf8'),
-  );
+  const say = speller({ cmu, heteronyms: JSON.parse(fs.readFileSync(path.join(SOURCES_DIR, 'heteronyms.json'), 'utf8')) });
   const acceptedCount = () => [...progress.values()]
     .filter((r) => candidateWords.has(r.normalized) && r.ok && r.is_valid_headword).length;
   let requestsMade = 0;
@@ -147,7 +145,7 @@ async function main(): Promise<void> {
       const converted = result && outcome.ok && result.is_valid_headword
         ? (requests[i].needsPronunciation
           ? result.pronunciation_deva
-          : pronunciationFor(candidate.lemma, result.pos, cmu, heteronyms))
+          : say(candidate.lemma, result.pos))
         : undefined;
       const row: GeneratedRow = {
         rank: candidate.rank,

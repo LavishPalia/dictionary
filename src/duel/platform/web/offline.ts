@@ -4,7 +4,7 @@
 import type { Puzzle } from '../../engine';
 import { readResults, RESULTS_KEY, wonDays } from '../../progress';
 import type { PuzzleSource, Storage } from '../types';
-import { practice } from './puzzles';
+import { firstBoard, practice } from './puzzles';
 
 const DUEL_CACHE = 'panna-duel-v1';
 const SHELL_LIST = '/__panna/duel-shell';
@@ -43,7 +43,9 @@ async function saveShell(cache: Cache) {
   const html = await res.clone().text();
   const saved = await cache.match('/play');
   if (saved && await saved.text() === html) return; // this deploy is saved already
-  await practice(); // its chunk loads now, so the file list below has it: practice is what plays past the schedule
+  // Their chunks load now, so the file list below has them: practice is what plays past the schedule's end.
+  await practice();
+  await firstBoard();
   const loaded = [...performance.getEntriesByType('resource').map(e => e.name), ...[...document.scripts].map(s => s.src)]
     .flatMap(u => (u ? pathOf(u) ?? [] : []));
   if (!filesNamed(html).every(f => loaded.includes(f))) return;
@@ -63,7 +65,7 @@ export function webOffline(storage: Storage, puzzles: PuzzleSource, extraFiles: 
     const cache = await caches.open(DUEL_CACHE);
     await saveShell(cache);
     await saveMissing(cache, extraFiles());
-    await saveMissing(cache, picturesOf(await practice())); // it plays past the schedule's end, with no connection too
+    await saveMissing(cache, [...picturesOf(await firstBoard()), ...picturesOf(await practice())]); // these two play with no connection too
     const schedule = await puzzles.schedule();
     const won = wonDays(readResults(storage.get(RESULTS_KEY)));
     await cache.put('/duel/schedule.json', new Response(JSON.stringify(schedule), { headers: { 'Content-Type': 'application/json' } }));

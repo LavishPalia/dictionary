@@ -2,11 +2,12 @@
 // Never import this from a client component.
 import path from 'path';
 import Database from 'better-sqlite3';
-import { BookMeta, BookPage, DictionaryEntry } from './types';
+import { BookMeta, BookPage, DictionaryEntry, FirstWord } from './types';
 import { damerauLevenshtein } from './search-distance';
 import { normalizeHindi } from './hindi';
 import { hinglishKey, spellingDistance, spellsWhole } from './hinglish';
-import { tokenize, pickWord, capitalisedShare, UNCOMMON_RANK, type SentenceAnalysis, type SentenceToken } from './sentence';
+import { tokenize, pickWord, plainWord, capitalisedShare, UNCOMMON_RANK, type SentenceAnalysis, type SentenceToken } from './sentence';
+import { WORDS_OF_THE_DAY, wordOfDayIndex } from './word-of-day';
 
 const DB_FILE = path.join(process.cwd(), 'data', 'dictionary.db');
 
@@ -224,52 +225,88 @@ function prefixUpperBound(prefix: string): string {
 }
 
 const MAX_HINGLISH = 4;
-// A noun with one of these after it is still the whole meaning: प्यार करना (love) is प्यार, as a verb.
-const LIGHT_VERBS = ['करना', 'होना'];
+// A word with one of these after it is still the whole meaning: प्यार करना (love) is प्यार, as a verb; भरा हुआ, भरा.
+const LIGHT_VERBS = ['करना', 'होना', 'हुआ'];
 // Words commoner than this rank before rarer ones that spell the query more exactly.
 const COMMON_RANK = 5000;
+const isCommon = (r: HindiSearchRow) => (r.freq_rank ?? Infinity) <= COMMON_RANK;
 
 /**
  * Hindi typed in English letters ("chhod" → छोड़ना). Best first: the query spells a whole Hindi meaning, then a word
- * in one, then the start of a meaning, then the start of a word (only for keys of three letters or more); then the
- * closest spelling (then with the aspirate h's as typed), the closest in length, and the commonest word.
+ * in one, then the start of a meaning, then the start of a word (only for keys of three letters or more). Then the
+ * closest spelling: letters left out, then anything against what was typed (`exact`, in halves). Then the closest in
+ * length, common words before rare ones, the most exact, one the query spells whole (pyaar: प्यार before प्यारा), and the
+ * commonest word.
  */
-function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
+function hinglishMatches(q: string) {
   const key = hinglishKey(q);
   // Three of a letter in a row (zzzzqx) is never Hindi, though folding would shrink it to something that matches.
   if (q.length < 3 || key.length < 2 || /(.)\1\1/.test(q)) return [];
-  // The word itself and the verb (key + ना) always; longer words that start with the key, up to a limit (kr has
+  // The word itself and the verb (its stem + ना) always; longer words that start with the key, up to a limit (kr has
   // thousands), only for keys of three letters or more.
+  const verbKey = hinglishKey(`${q}na`);
   const rows = db().prepare(`
     SELECT h.key AS hkey, h.hi AS matched_hi, h.whole, e.* FROM hinglish h JOIN entries e ON e.id = h.entry_id
     WHERE h.key IN (?, ?)
     UNION
     SELECT * FROM (SELECT h.key AS hkey, h.hi AS matched_hi, h.whole, e.* FROM hinglish h JOIN entries e ON e.id = h.entry_id
       WHERE ? >= 3 AND h.key > ? AND h.key < ? LIMIT 2000)
-  `).all(key, `${key}n`, key.length, key, `${key}\u{10FFFF}`) as Array<HindiSearchRow & { hkey: string; matched_hi: string; whole: number }>;
+  `).all(key, verbKey, key.length, key, `${key}\u{10FFFF}`) as Array<HindiSearchRow & { hkey: string; matched_hi: string; whole: number }>;
   // A verb is often typed as its stem (chhod for छोड़ना), so stem + ना counts as an exact match. A word followed only by
   // a light verb (प्यार करना) counts as a whole meaning, when the query spells that word whole (neend is not निंदा करना).
+  const stem = (r: { hkey: string; matched_hi: string }) => r.hkey !== key && r.hkey === verbKey && /..ना$/.test(r.matched_hi)
+    && spellsWhole(q, r.matched_hi.slice(0, -2));
   const senses = (r: HindiSearchRow) => r.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim());
   const whole = (r: HindiSearchRow & { matched_hi: string; whole: number }) =>
     r.whole || (spellsWhole(q, r.matched_hi) && senses(r).some((m) => LIGHT_VERBS.some((v) => m === `${r.matched_hi} ${v}`)));
   const tier = (r: HindiSearchRow & { hkey: string; matched_hi: string; whole: number }) =>
-    (r.hkey === key || r.hkey === `${key}n` ? 0 : 2) + (whole(r) ? 0 : 1);
-  // Then common words first, and among them the one the query spells whole (pyaar: प्यार before प्यारा).
-  const common = (r: HindiSearchRow) => ((r.freq_rank ?? Infinity) <= COMMON_RANK ? 0 : 1);
-  // A verb found through its stem ranks just behind a word spelled exactly (chor: चोर before छोड़ना).
-  const length = (r: { hkey: string }) => (r.hkey === `${key}n` ? key.length + 0.5 : r.hkey.length);
+    (r.hkey === key || stem(r) ? 0 : 2) + (whole(r) ? 0 : 1);
+  const common = (r: HindiSearchRow) => (isCommon(r) ? 0 : 1);
+  // A rare verb found through its stem ranks behind a word spelled exactly (muh: मुँह before मुहाना); a common one is what the
+  // reader means (bata: बताना before बटा).
+  const behind = (r: HindiSearchRow & { hkey: string; matched_hi: string }) => (stem(r) && common(r) ? 0.5 : 0);
+  const length = (r: HindiSearchRow & { hkey: string; matched_hi: string }) => (stem(r) ? key.length + behind(r) : r.hkey.length);
   const scored = rows
     // A two-letter key (oont → ut) is too loose to match one word inside a phrase (उठा हुआ); only a whole meaning.
     .filter((r) => key.length >= 3 || (tier(r) === 0))
-    .map((r) => ({ ...r, distance: spellingDistance(q, r.matched_hi), exact: spellingDistance(q, r.matched_hi, true) ?? 99, full: spellsWhole(q, r.matched_hi) ? 0 : 1 }))
-    .filter((r): r is typeof r & { distance: number } => r.distance !== null && (key.length >= 3 || r.distance === 0));
+    .map((r) => ({ ...r, tier: tier(r), distance: spellingDistance(q, r.matched_hi), full: spellsWhole(q, r.matched_hi) ? 0 : 1,
+      exact: (spellingDistance(q, r.matched_hi, true) ?? 99) + behind(r) }))
+    .filter((r): r is typeof r & { distance: number } => r.distance !== null && (key.length >= 3 || (r.distance === 0 && r.exact < 99)));
   const best = new Map<string, (typeof scored)[number]>();
-  for (const r of scored.sort((a, b) => tier(a) - tier(b) || a.distance - b.distance || a.exact - b.exact || length(a) - length(b)
-    || common(a) - common(b) || a.full - b.full || b.whole - a.whole
+  const rough = (r: { exact: number }) => Math.floor(r.exact * 2);
+  for (const r of scored.sort((a, b) => a.tier - b.tier || a.distance - b.distance || rough(a) - rough(b) || length(a) - length(b)
+    || common(a) - common(b) || a.exact - b.exact || a.full - b.full || b.whole - a.whole
     || (a.freq_rank ?? Infinity) - (b.freq_rank ?? Infinity) || (a.normalized < b.normalized ? -1 : 1))) {
     if (!best.has(r.normalized)) best.set(r.normalized, r);
   }
-  return [...best.values()].slice(0, MAX_HINGLISH);
+  return [...best.values()];
+}
+
+// The ending of a plural, a feminine form or a command, and of the word it comes from: ladke लड़का, acchi अच्छा,
+// ladkiyan लड़की, kitaben किताब, suno सुनना.
+const FORM_ENDINGS: Array<[RegExp, string]> = [[/([^aeiou])(?:e|ee|i)$/, '$1a'], [/iya+n$/, 'i'], [/([^aeiou])ei?n$/, '$1'], [/y?o$/, 'na']];
+
+/**
+ * The Hinglish results for a query: the meanings it spells, then the word it is a form of, then what is only near it. So
+ * moti is मोती (pearl), then मोटा (fat). When it spells more than one Hindi word, the last place is kept for a common word
+ * the others leave out: nai is नया (new, fresh, modern), but also नाई (barber).
+ */
+function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
+  const found = hinglishMatches(q);
+  const spelled = (r: (typeof found)[number], slack = 0) => r.tier === 0 && r.full === 0 && r.distance <= slack && r.exact < 1 + slack;
+  const first = found.slice(0, MAX_HINGLISH), hindi = first.map((r) => normalizeHindi(r.matched_hi));
+  const twice = hindi.findLastIndex((h, i) => hindi.indexOf(h) < i);
+  const other = found.slice(MAX_HINGLISH).find((r) => spelled(r) && r.exact === 0 && isCommon(r) && !hindi.includes(normalizeHindi(r.matched_hi)));
+  if (other && twice >= 0) first.splice(twice, 1), first.push(other);
+  const sure = first.filter((r) => spelled(r));
+  const form = FORM_ENDINGS.find(([ending]) => ending.test(q));
+  // Many English words go on after an -en (paren…), so that ending counts only when none of the book's does.
+  const english = () => db().prepare('SELECT 1 FROM entries WHERE normalized > ? AND normalized < ?').get(q, `${q}\u{10FFFF}`);
+  if (!form || sure.length === MAX_HINGLISH || (q.endsWith('n') && english())) return first;
+  const words = hinglishMatches(q.replace(form[0], form[1]))
+    .filter((r) => (sure.length ? spelled(r) && r.exact === 0 : spelled(r, 1))); // mehngi: महँगा, with its अ typed or not
+  const both = [...sure, ...words, ...first];
+  return both.filter((r, i) => both.findIndex((x) => x.id === r.id) === i).slice(0, MAX_HINGLISH);
 }
 
 /**
@@ -278,7 +315,8 @@ function searchHinglish(q: string): Array<EntryRow & { matched_hi: string }> {
  * pronunciation, ranked by hindiMatchTier and then by word frequency.
  */
 export function searchWords(query: string, limit: number = 8): SearchResult[] {
-  const q = query.toLowerCase().trim();
+  // A pasted word may stand in quotes or have a stop or comma after it (etc., "happy,").
+  const q = DEVANAGARI.test(query) ? query.toLowerCase().trim() : plainWord(query).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
   if (!q) return [];
 
   const seen = new Set<string>();
@@ -340,7 +378,7 @@ export function searchWords(query: string, limit: number = 8): SearchResult[] {
 export function nearSpellings(word: string, limit: number): SearchResult[] {
   // A typo scan is intentionally the final fallback. Restrict the pool by initial letter and
   // a narrow length window so the JS distance calculation stays cheap on the full dictionary.
-  const q = word.toLowerCase().trim();
+  const q = plainWord(word).trim();
   if (q.length < 3 || q.length > 48 || limit < 1 || !/^[a-z]/.test(q)) return [];
   const lengthSlack = q.length > 6 ? 2 : 1;
   const minLength = Math.max(1, q.length - lengthSlack);
@@ -388,8 +426,9 @@ export function analyseSentence(text: string, truncated: boolean): SentenceAnaly
     }
     // Forms of every key (including keys that are also headwords): an inflected form like "tried" or "said" is
     // also an adjective headword, so take whichever reading is more common (null rank = rarest; tie = exact entry).
+    // "own" marks headwords such as "evening" and "butter", which are hardly ever a form of "even" or "but".
     const formRows = db().prepare(`SELECT e.*, f.normalized_form AS form_key FROM forms f JOIN entries e ON e.id = f.lemma_id
-      WHERE f.normalized_form IN (${keys.map(() => '?').join(',')}) ORDER BY e.normalized`)
+      WHERE f.own = 0 AND f.normalized_form IN (${keys.map(() => '?').join(',')}) ORDER BY e.normalized`)
       .all(...keys) as (Row & { form_key: string })[];
     const rankOf = (r: Row) => (r.freq_rank === null ? Infinity : r.freq_rank);
     for (const r of formRows) {
@@ -429,25 +468,34 @@ export interface QuizCard {
 const toOption = (r: EntryRow): QuizOption =>
   ({ headword: r.headword, normalized: r.normalized, pos: r.pos, meaning_hi: r.meaning_hi, definition_en: r.definition_en });
 
-function relatedRows(entryId: string, kind: 'similar' | 'opposite', source?: 'wordnet' | 'gemini'): HindiSearchRow[] {
+/** Ids of the words an entry is linked with, from either side: the ones it lists, and the ones that list it. */
+function linkedIds(entryId: string, kind: 'similar' | 'opposite'): string[] {
+  return (db().prepare(`SELECT related_id AS id FROM related WHERE entry_id = ? AND kind = ?
+    UNION SELECT entry_id FROM related WHERE related_id = ? AND kind = ?`).all(entryId, kind, entryId, kind) as { id: string }[]).map((r) => r.id);
+}
+
+/** `checked` leaves out Gemini's. */
+function relatedRows(entryId: string, kind: 'similar' | 'opposite', checked = false): HindiSearchRow[] {
   return db().prepare(`SELECT e.* FROM related r JOIN entries e ON e.id = r.related_id
-    WHERE r.entry_id = ? AND r.kind = ? ${source ? 'AND r.source = ?' : ''} ORDER BY r.rank`)
-    .all(...(source ? [entryId, kind, source] : [entryId, kind])) as HindiSearchRow[];
+    WHERE r.entry_id = ? AND r.kind = ? ${checked ? "AND r.source != 'gemini'" : ''} ORDER BY r.rank`).all(entryId, kind) as HindiSearchRow[];
 }
 
 /**
  * The opposite question for a word, or undefined if it has no opposite. Wrong options are the word's own similar
  * words first (tempting, and clearly not opposites), then words of the same type and frequency. None is another of
- * its opposites, or similar to one, so exactly one option is right.
+ * its opposites, similar to one, or the opposite of a word similar to it, whichever of the two lists the other, so
+ * exactly one option is right.
  */
 function oppositeQuestion(row: HindiSearchRow, nearest: HindiSearchRow[], random: () => number): QuizCard['opposite'] {
   // Gemini opposites stay out of Review until the native review of data/sources/RELATED_GEMINI_REVIEW.csv: the right
-  // answer is always a WordNet opposite. Every opposite (either source) is still kept out of the wrong options.
-  const opposites = relatedRows(row.id, 'opposite');
-  const wordnetOpposites = relatedRows(row.id, 'opposite', 'wordnet');
-  if (!wordnetOpposites.length) return undefined;
-  const answer = wordnetOpposites[0];
-  const excluded = new Set([row.normalized, ...opposites.flatMap((o) => [o.normalized, ...relatedRows(o.id, 'similar').map((s) => s.normalized)])]);
+  // answer is always one of WordNet's or one written by hand. Every opposite is still kept out of the wrong options.
+  const [answer] = relatedRows(row.id, 'opposite', true);
+  if (!answer) return undefined;
+  const excluded = new Set([
+    row.id,
+    ...linkedIds(row.id, 'opposite').flatMap((o) => [o, ...linkedIds(o, 'similar')]),
+    ...linkedIds(row.id, 'similar').flatMap((s) => linkedIds(s, 'opposite')),
+  ]);
   const picked: HindiSearchRow[] = [];
   const similar = relatedRows(row.id, 'similar');
   const fillers = nearest.slice(0, 12);
@@ -456,7 +504,7 @@ function oppositeQuestion(row: HindiSearchRow, nearest: HindiSearchRow[], random
     [fillers[i], fillers[j]] = [fillers[j], fillers[i]];
   }
   for (const c of [...similar, ...fillers]) {
-    if (picked.length < 3 && !excluded.has(c.normalized) && !picked.some((p) => p.normalized === c.normalized)) picked.push(c);
+    if (picked.length < 3 && !excluded.has(c.id) && !picked.some((p) => p.id === c.id)) picked.push(c);
   }
   return picked.length === 3 ? { answer: toOption(answer), distractors: picked.map(toOption) } : undefined;
 }
@@ -482,8 +530,8 @@ export function meaningInSentence(meaningSearch: string, hiSentence: string): bo
 
 /**
  * Review cards for saved words. Wrong options share the word's part of speech and are close to it in frequency
- * (so they look like real alternatives), and never share a Hindi meaning or meaning-word with it (so there is
- * exactly one right answer). `random` is injectable so tests can make the choice repeatable.
+ * (so they look like real alternatives), and are never similar to it or share a Hindi meaning or meaning-word with it
+ * (so there is exactly one right answer). `random` is injectable so tests can make the choice repeatable.
  */
 export function getQuizCards(headwords: string[], random: () => number = Math.random): QuizCard[] {
   const cards: QuizCard[] = [];
@@ -514,7 +562,8 @@ export function getQuizCards(headwords: string[], random: () => number = Math.ra
     // translated in it, and options stay lower case (a capital would show in a lower-case gap).
     const ex = db().prepare('SELECT hi FROM examples WHERE entry_id = ? AND exact = 1').get(row.id) as { hi: string } | undefined;
     const picked: HindiSearchRow[] = [];
-    const usable = (c: HindiSearchRow) => c.meaning_hi.trim()
+    const similar = new Set(linkedIds(row.id, 'similar'));
+    const usable = (c: HindiSearchRow) => c.meaning_hi.trim() && !similar.has(c.id)
       && (!ex || (c.headword === c.headword.toLowerCase() && !meaningInSentence(c.meaning_hi_search, ex.hi))) && c.definition_en.trim()
       && c.definition_en !== row.definition_en
       // Not a form of the word itself (accept/acceptance): in a fill-in-the-blank sentence it could fit too.
@@ -551,23 +600,16 @@ export function locateWords(words: string[]): Record<string, number> {
 // Grammar words (the, of, and…) make poor words of the day: learners know them, and they have no single meaning.
 export const GRAMMAR_POS = ['art.', 'prep.', 'pron.', 'det.', 'conj.', 'num.', 'interj.', 'aux. v.', 'modal v.'];
 
-/**
- * The word of the day for a date (YYYY-MM-DD): the same for everyone that day. Drawn from words outside the 1,500
- * most frequent (likely already known) that are not grammar words; falls back to any entry in a small book.
- */
+/** The word of the day for a date (YYYY-MM-DD): the same for everyone that day (src/lib/word-of-day.ts). */
 export function getWordOfDay(date: string): DictionaryEntry | null {
-  const candidates = db().prepare(`
-    SELECT normalized FROM entries
-    WHERE freq_rank > 1500 AND ${GRAMMAR_POS.map(() => 'pos NOT LIKE ?').join(' AND ')}
-    ORDER BY normalized
-  `).all(...GRAMMAR_POS.map((p) => `${p}%`)) as { normalized: string }[];
-  const pool = candidates.length ? candidates : (db().prepare('SELECT normalized FROM entries ORDER BY normalized').all() as { normalized: string }[]);
-  if (!pool.length) return null;
-  // FNV-1a hash of the date picks the same word all day, and a different one tomorrow.
-  let hash = 0x811c9dc5;
-  for (const ch of date) { hash ^= ch.charCodeAt(0); hash = Math.imul(hash, 0x01000193) >>> 0; }
-  const row = db().prepare('SELECT * FROM entries WHERE normalized = ?').get(pool[hash % pool.length].normalized) as EntryRow;
-  return withExamples(withRelated([toEntry(row)]))[0];
+  return getWordEntry(WORDS_OF_THE_DAY[wordOfDayIndex(date)]).entry;
+}
+
+/** A newcomer's first word, by its place in the list, with the spread it is on (its entry is on that page). */
+export function getFirstWord(index: number): FirstWord | null {
+  const word = Number.isInteger(index) ? WORDS_OF_THE_DAY[index] : undefined;
+  const { entry, pageNumber } = word === undefined ? { entry: null, pageNumber: null } : getWordEntry(word);
+  return entry && pageNumber ? { word: entry.normalized, pageNumber, pages: getSpreadPages(pageNumber) } : null;
 }
 
 /** Every headword with a word page, in book order (for the sitemaps). */

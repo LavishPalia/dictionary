@@ -1,3 +1,5 @@
+import { headwordWithCapitals, withCapitals } from './names';
+
 export interface LemmaCandidate {
   rank: number;
   lemma: string;
@@ -27,11 +29,11 @@ export function toPhase4Entry(gloss: GeneratedGloss): {
   if (!gloss.ok || !gloss.is_valid_headword || !gloss.pos || !gloss.pronunciation_deva || !gloss.definition_en || !gloss.meaning_hi) return null;
   const hasWordNet = gloss.has_wordnet;
   return {
-    headword: gloss.headword,
+    headword: headwordWithCapitals(gloss.headword),
     normalized: gloss.normalized,
     pos: gloss.pos,
     pronunciation_deva: gloss.pronunciation_deva,
-    definition_en: gloss.definition_en,
+    definition_en: withCapitals(gloss.definition_en, gloss.normalized),
     meaning_hi: gloss.meaning_hi,
     source: hasWordNet ? 'Panna machine-assisted from Princeton WordNet 3.1' : 'Panna machine-generated',
     license_attribution: hasWordNet

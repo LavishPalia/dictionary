@@ -37,7 +37,16 @@ check('adding a word already in the book fails', throws(() => applyEntryCorrecti
 check('an unknown POS label fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { pos: 'verb' } }) !== null);
 check('a definition over 140 characters fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { definition_en: `${'a'.repeat(141)}.` } }) !== null);
 check('Hindi with Latin letters fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { meaning_hi: 'भरोसा trust' } }) !== null);
+check('a definition may start with a name, but not with any other capital', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Japanese rolls of cold rice.' } }) === null
+  && validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Rolls of cold rice.' } }) !== null);
+check('a definition with a name in lower case fails', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'a japanese dish of cold rice.' } }) !== null);
+check('a correction can say how common a word is, from 1', validateCorrection({ ...add, rank: 9000 }) === null
+  && validateCorrection({ ...add, rank: 0 }) !== null && validateCorrection({ normalized: 'mango', note: 'x', rank: 900 }) === null);
 check('an added word missing a field fails', validateCorrection({ ...add, entry: { ...add.entry, meaning_hi: undefined } }) !== null);
+const related = (similar: string[], opposite: string[] = []) => validateCorrection({ normalized: 'trust', note: 'x', related: { similar, opposite } });
+check('a correction can give the similar and opposite words, at most 5 and 3, each once', related(['rely', 'believe'], ['doubt']) === null && related([]) === null
+  && related(['a', 'b', 'c', 'd', 'e', 'f']) !== null && related([], ['a', 'b', 'c', 'd']) !== null && related(['doubt'], ['doubt']) !== null && related(['trust']) !== null && related(['Rely']) !== null
+  && validateCorrection({ normalized: 'trust', note: 'x', related: { synonyms: ['rely'] } as never }) !== null);
 check('a correction without a note fails', validateCorrection({ normalized: 'trust', note: '', entry: { pos: 'v. t.' } }) !== null);
 
 // Example fixes replace the generated row and work out the blank.
@@ -51,6 +60,10 @@ check('an example that does not contain the word fails', throws(() => correctExa
 const real = loadCorrections();
 check('corrections.jsonl loads and every row is valid', real.length > 0 && real.every((c) => validateCorrection(c) === null), real.map((c) => [c.normalized, validateCorrection(c)]).filter(([, e]) => e));
 check('each word is corrected at most once', new Set(real.map((c) => c.normalized)).size === real.length);
+const sharing = new Map<number, number>();
+for (const c of real) if (c.rank) sharing.set(c.rank, (sharing.get(c.rank) ?? 0) + 1);
+const crowded = [...sharing].filter(([, n]) => n > 20);
+check('no rank is shared by more than 20 words: Review would offer the first of them in the alphabet every time', crowded.length === 0, crowded);
 
 if (failures) { console.error(`\n${failures} correction check(s) failed`); process.exit(1); }
 console.log('\nCorrection checks passed.');

@@ -43,9 +43,13 @@ export interface Token {
   midCap: boolean;
 }
 
-const WORD_RE = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+// Letters may have accents (café). The hyphenated words that the book has are one word.
+const WORD_RE = /(?:[a-z]+-in-law|(?:(?:x-ray|e-mail)(?:s|ed|ing)?|wi-fi|vis-[aà]-vis|non-(?:alignment|aligned|metals?)|self-effacing|wicket-keepers?|log-ins?)(?![a-zà-öø-ɏ])|[a-zà-öø-ɏ]+)(?:['’][a-zà-öø-ɏ]+)*/gi;
 
-/** Words are letters with inner apostrophes; ’ is folded to '; a trailing 's is dropped from the key. */
+/** English as the book spells it: small letters without accents (café, blasé), and a plain apostrophe. */
+export const plainWord = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[‘’]/g, "'");
+
+/** Words are letters with inner apostrophes; the key is the plain word, without a trailing 's. */
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let pos = 0;
@@ -63,7 +67,7 @@ export function tokenize(text: string): Token[] {
     if (word.length > MAX_WORD_LEN) {
       tokens.push({ text: word, key: null, midCap: false });
     } else {
-      const key = word.toLowerCase().replace(/’/g, "'").replace(/'s$/, '');
+      const key = plainWord(word).replace(/'s$/, '');
       const capital = /^[A-Z]/.test(word);
       tokens.push({ text: word, key, midCap: capital && !atStart });
     }

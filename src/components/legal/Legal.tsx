@@ -6,7 +6,7 @@ import { DELETION_CONTACT } from '@/lib/contact';
 import '@/styles/legal.css';
 
 /** The day these pages took effect. Change it when the policy changes. */
-export const EFFECTIVE_DATE = { en: '27 November 2026', hi: '27 नवंबर 2026' };
+export const EFFECTIVE_DATE = { en: '25 December 2026', hi: '25 दिसंबर 2026' };
 
 /** Where the Duel's "Delete my leaderboard record" row is (src/duel/ui/settings/Settings.tsx). */
 const DUEL_SETTINGS = '/play/settings';
@@ -30,7 +30,7 @@ export const NICKNAME_PATH = '⋯ → Sources & credits';
 /**
  * The deletion steps, English and then Hindi, then what stays after a delete and for how long (Play asks for both).
  * Usage counts come before clearing the device: that erases the nickname they are found by. Facts checked against the
- * code on 24 Dec 2026.
+ * code on 25 Dec 2026.
  */
 export function DeleteSteps() {
   return (
@@ -39,9 +39,9 @@ export function DeleteSteps() {
         <li>
           <b>Your Duel record.</b> In <a href={DUEL_SETTINGS}>Panna Duel → Settings</a>, tap “Delete my leaderboard
           record”. This removes your leaderboard name, scores, games and weekly totals from {APP_NAME}’s server. The row
-          is there once you have a leaderboard name, after your first finished game. If you have already cleared this
+          is there once you have a leaderboard name, after your first daily duel. If you have already cleared this
           device, the row is gone: write to <Email /> with your leaderboard name and roughly when you last played.
-          A {APP_NAME} backup restored on any device carries the same Duel identity, so that device’s next finished game
+          A {APP_NAME} backup restored on any device carries the same Duel identity, so that device’s next daily duel
           creates the record again.
         </li>
         <li>
@@ -87,10 +87,10 @@ export function DeleteSteps() {
         <li>
           <b>Duel का रिकॉर्ड।</b> <a href={DUEL_SETTINGS}>{APP_NAME_HI} Duel → Settings</a> में “Delete my leaderboard
           record” पर टैप करें। इससे {APP_NAME_HI} के सर्वर से लीडरबोर्ड पर आपका नाम, स्कोर, खेल और हर हफ़्ते के कुल अंक मिट
-          जाते हैं। यह विकल्प तब दिखता है जब आपको लीडरबोर्ड का नाम मिल चुका हो, यानी पहला खेल पूरा करने के बाद। अगर आप इस
+          जाते हैं। यह विकल्प तब दिखता है जब आपको लीडरबोर्ड का नाम मिल चुका हो, यानी रोज़ का Duel पहली बार पूरा करने के बाद। अगर आप इस
           डिवाइस का डेटा पहले ही साफ़ कर चुके हैं, तो यह विकल्प नहीं दिखेगा: <Email /> पर अपना लीडरबोर्ड वाला नाम, और आख़िरी
           बार लगभग कब खेला था, लिखकर भेजें। अगर किसी भी डिवाइस पर {APP_NAME_HI} का बैकअप रिस्टोर किया जाता है, तो उसमें Duel की
-          वही पहचान रहती है, और वहाँ अगला खेल पूरा होते ही रिकॉर्ड फिर से बन जाता है।
+          वही पहचान रहती है, और वहाँ रोज़ का अगला Duel पूरा होते ही रिकॉर्ड फिर से बन जाता है।
         </li>
         <li>
           <b>आपके इस्तेमाल की गिनती (Usage counts)।</b> <Email /> पर इस डिवाइस का उपनाम लिखकर भेजें; यह {NICKNAME_PATH} में,

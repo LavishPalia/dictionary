@@ -155,6 +155,7 @@ async function main() {
       await sleep(400);
       const wod = await evaluate(`(async () => { const d = new Date(); const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); return (await (await fetch('/api/today?date=' + date)).json()).word.headword; })()`);
       check(`${sizeName}: Today shows the word of the day`, (await evaluate(`document.querySelector('#today-word')?.innerText ?? ''`)).includes(wod), wod);
+      if (sizeName === 'desktop') check('a date that can’t be is refused, not an error', await evaluate(`fetch('/api/today?date=2026-13-45').then((r) => r.status)`) === 400);
       check(`${sizeName}: Today is the current tab`, await evaluate(`document.querySelector('${todayBtn}').getAttribute(${JSON.stringify(sizeName === 'phone' ? 'aria-current' : 'aria-pressed')}) === ${JSON.stringify(sizeName === 'phone' ? 'page' : 'true')}`));
       check(`${sizeName}: nothing overflows sideways`, await evaluate(`document.documentElement.scrollWidth <= innerWidth`));
       // Desktop has a Book button, first in the header; phones have the Book tab instead.

@@ -14,8 +14,10 @@ export interface Flags {
   test: boolean;
   /** Start a new deal of this day; taken off the address once used, so a reload doesn't restart. */
   fresh: boolean;
-  /** Show the coached first game again. A fixed seed (a test) otherwise skips the guide's tips. */
+  /** An old link to the first game's guide: it opens the first duel, dealt afresh. */
   guide: boolean;
+  /** Keeps the one-time tips on with a fixed seed, which otherwise leaves them out. */
+  tips: boolean;
 }
 
 export function readFlags(search: string): Flags {
@@ -31,5 +33,6 @@ export function readFlags(search: string): Flags {
     test: seed !== undefined,
     fresh: q.get('fresh') === '1',
     guide: q.get('guide') === '1',
+    tips: q.get('tips') === '1',
   };
 }

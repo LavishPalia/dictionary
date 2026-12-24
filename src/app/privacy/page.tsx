@@ -8,7 +8,7 @@ export const metadata = pageMetadata({
   path: '/privacy',
 });
 
-// The privacy policy Play links to. Each fact here was checked against the code on 24 Dec 2026, and against what PostHog
+// The privacy policy Play links to. Each fact here was checked against the code on 25 Dec 2026, and against what PostHog
 // had kept from production (it works out a rough location from the IP address and drops the address; free-plan events go
 // after a year). The Usage counts section says what the Credits notice says (src/components/modals/CreditsModal.tsx), so
 // keep the two together.
@@ -35,8 +35,8 @@ export default function PrivacyPage() {
           the key to your Duel record, the random number your usage counts go under, and copies of the pages and words you
           have opened, so that they open without a connection. Clearing the site data for {APP_NAME} in the browser removes
           all of this; uninstalling the {APP_NAME} app, or clearing only its app storage, does not by itself (see Deleting
-          your data, below). To keep a copy of your words, notes and games, use Back up in the ⋯ menu. Finished Duel games
-          also go to {APP_NAME}’s server for the leaderboard (below).
+          your data, below). To keep a copy of your words, notes and games, use Back up in the ⋯ menu. Finished daily
+          duels also go to {APP_NAME}’s server for the leaderboard (below).
         </p>
         <p lang="hi">
           आपके सहेजे गए शब्द, रिव्यू का रिकॉर्ड, खोज का इतिहास, हाशिये के नोट, रिबन और मुड़े कोने, बुकप्लेट का नाम और
@@ -44,8 +44,8 @@ export default function PrivacyPage() {
           चाबी रहती है, वह रैंडम नंबर जिसके साथ आपके इस्तेमाल की गिनती जाती है, और आपके खोले हुए पन्नों और शब्दों की कॉपी,
           ताकि वे बिना इंटरनेट के भी खुलें। ब्राउज़र में {APP_NAME_HI} की साइट का डेटा साफ़ करने पर यह सब मिट जाता है;
           {' '}{APP_NAME_HI} ऐप को अनइंस्टॉल करने से, या सिर्फ़ उसकी ऐप स्टोरेज साफ़ करने से, यह अपने-आप नहीं मिटता (नीचे “अपना
-          डेटा मिटाना” देखें)। अपने शब्दों, नोट्स और खेलों की कॉपी रखनी हो, तो ⋯ मेनू में Back up इस्तेमाल करें। पूरे हुए Duel
-          खेल लीडरबोर्ड के लिए {APP_NAME_HI} के सर्वर पर भी जाते हैं (नीचे देखें)।
+          डेटा मिटाना” देखें)। अपने शब्दों, नोट्स और खेलों की कॉपी रखनी हो, तो ⋯ मेनू में Back up इस्तेमाल करें। रोज़ के Duel,
+          पूरे होने पर, लीडरबोर्ड के लिए {APP_NAME_HI} के सर्वर पर भी जाते हैं (नीचे देखें)।
         </p>
       </section>
 
@@ -53,7 +53,7 @@ export default function PrivacyPage() {
         <h2 id="server-title">On {APP_NAME}’s server <span lang="hi">{APP_NAME_HI} के सर्वर पर</span></h2>
         <p>
           {APP_NAME} runs on Vercel, and the Duel’s database is Neon Postgres. You have a record there only after you
-          finish a Panna Duel game. It holds a random player id, a hashed token (a scrambled copy of the key that shows the
+          finish a daily duel; the two-minute first duel and practice games are not sent. It holds a random player id, a hashed token (a scrambled copy of the key that shows the
           record is yours), your leaderboard name, when the record was made and when it was last used (to within a day), your
           games (for each: the puzzle, the rules version, your score and Professor Quill’s, the times, whether it counted,
           and the moves if it did) and your weekly totals.
@@ -72,7 +72,7 @@ export default function PrivacyPage() {
         </p>
         <p lang="hi">
           {APP_NAME_HI}, Vercel पर चलता है, और Duel का डेटाबेस Neon Postgres है। वहाँ आपका रिकॉर्ड तभी बनता है जब आप
-          {' '}{APP_NAME_HI} Duel का कोई खेल पूरा करते हैं। उसमें होता है: एक रैंडम खिलाड़ी आईडी, एक हैश किया हुआ टोकन (उस चाबी
+          रोज़ का Duel पूरा करते हैं; शुरू का दो मिनट का खेल और अभ्यास के खेल नहीं भेजे जाते। उसमें होता है: एक रैंडम खिलाड़ी आईडी, एक हैश किया हुआ टोकन (उस चाबी
           की बदली हुई कॉपी, जिससे पता चलता है कि रिकॉर्ड आपका है), लीडरबोर्ड पर आपका नाम, रिकॉर्ड कब बना और आख़िरी बार कब
           इस्तेमाल हुआ (एक दिन के फ़र्क़ तक), आपके खेल (हर खेल के लिए: पहेली, नियमों का संस्करण, आपका और Professor Quill का
           स्कोर, समय, खेल गिना गया या नहीं, और गिना गया हो तो उसकी चालें) और हर हफ़्ते के कुल अंक।
@@ -123,7 +123,8 @@ export default function PrivacyPage() {
           number for this device, a made-up nickname, the screens you open (for how long, and how far you scroll), the
           features you use, how long the first screen took to load (with your connection type), the campaign tag of a link
           that brought you here, whether a search found a word, how many words you save, review and learn, your review
-          streak, and how many Duel games you finish and win, never which words or what you searched.
+          streak, how many Duel games you finish and win, and how each one goes (the kind of game, when you start it, how far
+          you get, won or lost), never which words or what you searched.
         </p>
         <p>
           They also carry your browser, operating system and language, the kind of device, its screen size, memory and time
@@ -143,8 +144,8 @@ export default function PrivacyPage() {
           में हैं। यह गिनती सीधे PostHog नहीं, बल्कि {APP_NAME_HI} के अपने पते (/relay) से होकर जाती है। इसमें होता है: इस डिवाइस के
           लिए एक रैंडम नंबर, एक बनाया हुआ उपनाम, आप कौन-सी स्क्रीन खोलते हैं (कितनी देर, और कितना नीचे तक), कौन-सी सुविधाएँ
           इस्तेमाल करते हैं, पहली स्क्रीन खुलने में कितना समय लगा (और आपका कनेक्शन कैसा है), आप किस लिंक से आए (उसका कैम्पेन
-          टैग), खोज में शब्द मिला या नहीं, कितने शब्द सहेजे, दोहराए और सीखे, आपकी रिव्यू स्ट्रीक, और Duel के कितने खेल पूरे किए
-          और जीते, पर कौन-से शब्द या आपने क्या खोजा, यह कभी नहीं।
+          टैग), खोज में शब्द मिला या नहीं, कितने शब्द सहेजे, दोहराए और सीखे, आपकी रिव्यू स्ट्रीक, Duel के कितने खेल पूरे किए
+          और जीते, और हर खेल कैसा रहा (कौन-सा खेल, कब शुरू किया, कहाँ तक पहुँचे, जीते या हारे), पर कौन-से शब्द या आपने क्या खोजा, यह कभी नहीं।
         </p>
         <p lang="hi">
           साथ में यह भी जाता है: आपका ब्राउज़र, ऑपरेटिंग सिस्टम और भाषा, किस तरह का डिवाइस है, उसकी स्क्रीन का आकार, मेमोरी

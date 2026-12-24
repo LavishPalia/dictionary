@@ -2,15 +2,18 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { apply, botTurn, newGame } from '../src/duel/engine';
 import { nextU32, seedRng } from '../src/duel/engine/rng';
-import type { Puzzle, Slot } from '../src/duel/engine/types';
+import type { CellId, Puzzle, Slot } from '../src/duel/engine/types';
+import { FIRST_KEY } from '../src/duel/progress';
+import { FIRST_SEED, FIRST_WORD } from '../src/duel/ui/guide/first';
 import { boardProblems } from './duel/board-rules';
 import { type ClientSchedule, copyPublished, type Published, type Schedule, sha256 } from './duel/build-copy';
 import { fill, indexWords } from './duel/fill';
 import { make } from './duel/make';
 import { extendSchedule, MIN_GAP_DAYS, publish } from './duel/publish';
 import { randomPattern, slotsOf, toPuzzle } from './duel/layout';
-import { type CheckContext, checkPuzzle, defaultContext, picMath } from './duel/check';
+import { type CheckContext, checkPuzzle, defaultContext, firstProblems, picMath } from './duel/check';
 import { acceptClue, type BankClue, loadBank, readBankFile, ruleClues } from './duel/clues';
 import { textProblem } from './duel/lib/clue-rules';
 import { blocklist, dictionary } from './duel/lib/db';
@@ -245,6 +248,39 @@ function scheduleProblems(s: Schedule): string[] {
   const last = new Map<string, string>();
   for (const d of dates) { const prev = last.get(s[d]); if (prev && day(d) - day(prev) < MIN_GAP_DAYS) out.push(`${s[d]} on ${prev} and ${d}`); last.set(s[d], d); }
   return out;
+}
+
+// ---------- the first duel's board, and the deal its guide leads through ----------
+{
+  const first = JSON.parse(readFileSync('data/duel/first.json', 'utf8')) as Puzzle;
+  check('first duel: its board follows the clue rules', firstProblems(first).length === 0, firstProblems(first));
+  check('first duel: a save names it by FIRST_KEY', `${first.id}.v${first.version}` === FIRST_KEY, [first.id, first.version]);
+  check('first duel: it is no daily puzzle', !existsSync('data/duel/puzzles/first.json') && !readFileSync('data/duel/published.json', 'utf8').includes('"first'));
+  const two = { ...first, slots: first.slots.map((s, i) => (i === 1 ? { ...s, clueCell: first.slots[0].clueCell } : s)) };
+  check('first duel: a square with two clues is refused', firstProblems(two).some(x => /holds two clues/.test(x)), firstProblems(two));
+  const naming = { ...first, slots: first.slots.map(s => (s.answer === 'AREA' ? { ...s, clue: { ...s.clue, text: 'An area', full: 'An area' } } : s)) };
+  check('first duel: a clue naming its answer is refused', firstProblems(naming).length > 0);
+
+  // You: the tiles that go in these squares. Professor Quill's reply comes with it.
+  const play = (s: ReturnType<typeof newGame>, cells: CellId[]) => {
+    const used = new Set<number>();
+    const place = cells.map((cell) => {
+      const rackSlot = s.racks.you.findIndex((l, i) => l === first.solution[cell] && !used.has(i));
+      used.add(rackSlot);
+      return { cell, rackSlot };
+    });
+    if (place.some(t => t.rackSlot < 0)) return null;
+    const you = apply(first, s, { t: 'submit', place });
+    return { you, quill: you.state.over ? null : botTurn(first, you.state) };
+  };
+  const words = (events: { e: string; slot?: string }[]) => events.flatMap(e => (e.e === 'word' ? [first.slots.find(s => s.id === e.slot)!.answer] : []));
+  const start = newGame(first, FIRST_SEED), star = first.slots.find(s => s.id === FIRST_WORD)!;
+  const one = play(start, star.cells.filter(c => !first.given.includes(c)));
+  check('first duel: the first tiles spell STAR, for 7 points', !!one && words(one.you.events).join() === 'STAR' && one.you.state.scores.you === 7, start.racks.you);
+  check('first duel: Professor Quill answers with two letters and finishes no word', !!one?.quill && one.quill.state.lastQuill.join() === '18,23' && words(one.quill.events).length === 0, one?.quill?.state.lastQuill);
+  const second = one?.quill && play(one.quill.state, [11, 16, 21, 22, 17]);
+  check('first duel: the next five tiles all fit at once, and finish SHIP, PEAR and TIDE', !!second && words(second.you.events).sort().join() === 'PEAR,SHIP,TIDE' && second.you.events.some(e => e.e === 'emptyHand'), one?.quill?.state.racks.you);
+  check('first duel: played so, it is won', !!second?.quill?.state.over && second.quill.state.scores.you > second.quill.state.scores.quill, second?.quill?.state.scores);
 }
 
 // ---------- publish, in a sandbox ----------

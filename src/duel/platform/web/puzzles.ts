@@ -1,7 +1,9 @@
 // Puzzles on the web: the build's schedule (public/duel/schedule.json) says which published puzzle each date plays.
-// A date with no puzzle plays the practice puzzle p0001 (p0000 stays as the engine's test fixture).
+// A date with no puzzle plays the practice puzzle p0001 (p0000 stays as the engine's test fixture), and FIRST, which
+// stands where a date would, the first duel's small board.
 // A failed request is an error, never a practice game: that would replace a saved daily game.
 import { checkPuzzleShape, type Puzzle } from '../../engine';
+import { FIRST } from '../../progress';
 import type { ClientSchedule, DatedPuzzle, PuzzleSource } from '../types';
 
 const SCHEDULE_URL = '/duel/schedule.json';
@@ -15,6 +17,12 @@ export class NotSaved extends Error {}
 
 export async function practice(): Promise<Puzzle> {
   const mod = await import('../../../../data/duel/puzzles/p0001.json');
+  return (mod.default ?? mod) as unknown as Puzzle;
+}
+
+/** The first duel's small board. */
+export async function firstBoard(): Promise<Puzzle> {
+  const mod = await import('../../../../data/duel/first.json');
   return (mod.default ?? mod) as unknown as Puzzle;
 }
 
@@ -49,6 +57,7 @@ export function webPuzzles(fetchFn: typeof fetch = (...a) => fetch(...a)): Puzzl
   return {
     schedule,
     async forDate(date) {
+      if (date === FIRST) return { puzzle: await firstBoard(), practice: true };
       const { dates, files } = await schedule();
       const key = dates[date];
       if (!key) return { puzzle: await practice(), practice: true };

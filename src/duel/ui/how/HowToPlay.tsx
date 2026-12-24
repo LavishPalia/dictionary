@@ -1,4 +1,4 @@
-import type { Nav } from '../dates';
+import { FIRST_AGAIN, type Nav } from '../dates';
 import { BackBar } from '../settings/BackBar';
 
 /** A cell of the real board, in the board's own classes, for the legend. */
@@ -10,7 +10,7 @@ function Sample({ cls, letter, tile }: { cls?: string; letter?: string; tile?: b
   );
 }
 
-/** How to play (UI-DESIGN §3.6 as changed by §0): six pages, with the coached game a tap away. */
+/** How to play (UI-DESIGN §3.6 as changed by §0): six pages, with the first duel and its guide a tap away. */
 export function HowToPlay({ nav, back }: { nav: Nav; back: () => void }) {
   return (
     <div className="duel-page duel-guide" id="duel-how">
@@ -60,7 +60,7 @@ export function HowToPlay({ nav, back }: { nav: Nav; back: () => void }) {
       <section className="page-card how-page">
         <h2><span>6</span>Daily puzzles</h2>
         <p>There’s a new puzzle every day, the same for everyone. Win it to star the day; lost days stay open to replay. Win every day of a month to earn its seal.</p>
-        <a className="bigbtn" id="how-guide" href="/play/game/today?guide=1" onClick={(e) => { e.preventDefault(); nav('/play/game/today?guide=1'); }}>Replay the first-game guide</a>
+        <a className="bigbtn" id="how-guide" href={FIRST_AGAIN} onClick={(e) => { e.preventDefault(); nav(FIRST_AGAIN); }}>Play the two-minute first duel</a>
       </section>
     </div>
   );

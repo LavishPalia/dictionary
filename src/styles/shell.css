@@ -38,7 +38,7 @@
 }
 .app-lookup:focus-within { outline: 2px solid var(--brass); outline-offset: 2px; } /* drawn over the desk, not the field */
 .app-lookup input {
-  flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent;
+  flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; text-overflow: ellipsis;
   font: 18px var(--font-fell); color: var(--ink);
 }
 .app-lookup input::placeholder { color: var(--ink-soft); opacity: 0.85; }
@@ -49,6 +49,7 @@
    and the "Press /" hint give way. */
 @media (min-width: 1024px) and (max-width: 1279px) {
   .app-wordmark-en, .app-lookup-key { display: none; }
+  .app-lookup input::placeholder { font-size: 17px; } /* at 1024 px the whole of it just fits */
 }
 
 /* Phone bottom bar */
@@ -84,6 +85,8 @@
   /* Room for the bar under the last thing on the page. */
   .app-main { padding-bottom: calc(80px + env(safe-area-inset-bottom)) !important; }
 }
+/* The narrowest phones (360 px): the box's hint still fits whole, in both languages. */
+@media (max-width: 374px) { .app-lookup input::placeholder { font-size: 16px; } }
 
 /* A phone held sideways: a slim bar and a wider page, as there is so little height. (The page sets its width inline.) */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 500px) {

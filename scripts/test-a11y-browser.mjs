@@ -8,8 +8,8 @@ import Database from 'better-sqlite3';
 // The page Calm is on: tests open it to use a known entry (page numbers change when the book grows).
 const book = new Database('data/dictionary.db', { readonly: true });
 const CALM_PAGE = book.prepare("SELECT page_number FROM entries WHERE normalized = 'calm'").get().page_number;
-// The first word on that page, which Tab reaches first.
-const FIRST_WORD = book.prepare('SELECT headword FROM entries WHERE page_number = ? ORDER BY col_idx, position_in_col LIMIT 1').get(CALM_PAGE).headword;
+// The first word that Tab reaches there: a phone shows that page alone, a desktop its spread, whose left page has the even number.
+const firstWord = (mobile) => book.prepare('SELECT headword FROM entries WHERE page_number = ? ORDER BY col_idx, position_in_col LIMIT 1').get(mobile ? CALM_PAGE : CALM_PAGE - (CALM_PAGE % 2)).headword;
 
 // Example sentences exist only in builds that have them (skipped otherwise).
 const HAS_EXAMPLE = (() => { try { return Boolean(book.prepare("SELECT 1 FROM examples e JOIN entries n ON n.id = e.entry_id WHERE n.normalized = 'ceremony'").get()); } catch (e) { if (/no such table: examples/.test(e.message)) return false; throw e; } })();
@@ -249,20 +249,21 @@ async function main() {
         }
         return true; })()`));
       // Tab to the first headword, open its card with Enter, close with Escape: focus comes back to the headword.
+      const first = firstWord(size.mobile);
       await evaluate(`document.activeElement?.blur(); true`);
       let reached = null;
       for (let i = 0; i < 25 && !reached; i++) {
         await key('Tab', 'Tab');
         reached = await evaluate(`document.activeElement?.classList.contains('entry-open') ? document.activeElement.textContent : null`);
       }
-      check(`${sizeName}: Tab reaches the words on the page`, reached === FIRST_WORD, reached);
+      check(`${sizeName}: Tab reaches the words on the page`, reached === first, reached);
       check(`${sizeName}: a headword is a button that opens a dialog`, await evaluate(`document.activeElement.tagName === 'BUTTON' && document.activeElement.getAttribute('aria-haspopup') === 'dialog'`));
       await key('Enter', 'Enter', '\r');
       await sleep(900);
-      check(`${sizeName}: Enter opens its word card, with focus in it`, await evaluate(`document.querySelector('#word-sheet-title')?.textContent === '${FIRST_WORD}' && document.querySelector('#word-sheet').contains(document.activeElement)`));
+      check(`${sizeName}: Enter opens its word card, with focus in it`, await evaluate(`document.querySelector('#word-sheet-title')?.textContent === '${first}' && document.querySelector('#word-sheet').contains(document.activeElement)`));
       await key('Escape');
       await sleep(500);
-      check(`${sizeName}: Escape closes it and focus returns to the headword`, await evaluate(`!document.querySelector('#word-sheet') && document.activeElement?.textContent === '${FIRST_WORD}'`),
+      check(`${sizeName}: Escape closes it and focus returns to the headword`, await evaluate(`!document.querySelector('#word-sheet') && document.activeElement?.textContent === '${first}'`),
         await evaluate(`document.activeElement?.outerHTML.slice(0, 80)`));
       if (!size.mobile) {
         check('desktop: the letter tabs are one tab stop', await evaluate(`[...document.querySelectorAll('.thumb-tab')].filter((b) => b.tabIndex === 0).length === 1 && document.querySelectorAll('.thumb-tab').length === 26`));

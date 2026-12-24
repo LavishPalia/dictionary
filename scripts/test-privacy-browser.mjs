@@ -57,6 +57,9 @@ async function main() {
   // How long each thing is kept (Play asks), in both languages.
   check('/privacy: usage counts say how long they are kept', /about a year/.test(sectionOf('usage-counts')) && /एक साल/.test(sectionOf('usage-counts')));
   check('/privacy: the server section says how long the record and the moves are kept', /until you delete it/.test(sectionOf('server')) && /30 days old/.test(sectionOf('server')) && /30 दिन/.test(sectionOf('server')));
+  // The first duel and practice games stay on the device; how a game goes is counted (duel_started, duel_progress, duel_finished).
+  check('/privacy: the server section says which Duel games are not sent', /first duel and practice games are not sent/.test(sectionOf('server')) && /अभ्यास के खेल नहीं भेजे जाते/.test(sectionOf('server')));
+  check('/privacy: usage counts say how each Duel game goes', /how far\s+you get, won or lost/.test(sectionOf('usage-counts')) && /कहाँ तक पहुँचे, जीते या हारे/.test(sectionOf('usage-counts')));
   check('/privacy: the reports section says how long reports are kept', /as long as they help/.test(sectionOf('reports')));
   check('/privacy: looking up words covers voice search and shared text', /speech service/.test(sectionOf('lookups')) && /tap the mic/.test(sectionOf('lookups')) && /share text/.test(sectionOf('lookups')) && /माइक/.test(sectionOf('lookups')));
   check('/privacy: #on-device names the notes, ribbons, settings and offline copies', ['margin notes', 'ribbons and folded pages', 'settings', 'without a connection'].every((t) => sectionOf('on-device').includes(t)));

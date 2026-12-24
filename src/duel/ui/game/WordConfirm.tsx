@@ -3,8 +3,8 @@ import type { GameController } from '../controller/controller';
 import { ClueFace } from './ClueCell';
 import { Sheet } from './Sheet';
 
-/** "Reveal this word?" with a large copy of the clue (UI-DESIGN §3.3, Word reveal step 2). */
-export function WordConfirm({ p, slot, ctl }: { p: Puzzle; slot: SlotId; ctl: GameController }) {
+/** "Reveal this word?" with a large copy of the clue (UI-DESIGN §3.3, Word reveal step 2). `free`: it costs nothing (the first duel). */
+export function WordConfirm({ p, slot, ctl, free }: { p: Puzzle; slot: SlotId; ctl: GameController; free: boolean }) {
   const s = p.slots.find(x => x.id === slot);
   if (!s) return null;
   const cancel = () => { ctl.closeSheet(); ctl.exitWordMode(); };
@@ -18,7 +18,7 @@ export function WordConfirm({ p, slot, ctl }: { p: Puzzle; slot: SlotId; ctl: Ga
           <p>Its letters appear faintly. You still place the tiles to score them.</p>
           <div className="row">
             <button type="button" className="no" onClick={cancel}>Cancel</button>
-            <button type="button" className="ok" data-ok onClick={() => void ctl.reveal(slot)}>Reveal · 1 Word</button>
+            <button type="button" className="ok" data-ok onClick={() => void ctl.reveal(slot)}>{free ? 'Reveal' : 'Reveal · 1 Word'}</button>
           </div>
         </>
       )}
