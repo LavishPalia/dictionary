@@ -24,6 +24,8 @@ check('answered entries are read, the others are asked again', got.read.join() =
 check('a fault becomes a finding', got.findings.length === 1 && got.findings[0].word === 'pint' && got.findings[0].meaning === 'पाइंट, माप', got.findings);
 got = readAnswers([pint, jink], [{ n: 1, word: 'jink', ok: true }, { n: 2, word: 'pint', ok: false, meaning: 'x' }]);
 check('an answer under the wrong number is not believed', got.read.length === 0 && got.findings.length === 0, got);
+got = readAnswers([pint], [{ n: 1, word: 'pint', ok: false, example_hi: `एक पाइंट दूध लिया गया।ी${'ा'.repeat(40)}` }]);
+check('an answer stuck on one letter is asked again', got.unread.join() === 'pint' && got.findings.length === 0, got);
 
 // A finding becomes a correction with only the fields that change.
 let c = toCorrection(pint, { word: 'pint', kind: 'hindi', why: 'misspelt', meaning: 'पाइंट,  माप ', pos: 'n.', definition: pint.definition_en, example_hi: 'उसने दुकान पर एक पाइंट दूध का ऑर्डर दिया।' });

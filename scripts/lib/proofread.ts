@@ -58,13 +58,16 @@ export function proofLine(e: ProofEntry, n: number): string {
   return `${n}. ${[e.headword, e.pos, e.definition_en, e.meaning_hi, ...(e.en && e.hi ? [e.en, e.hi] : [])].join(' | ')}`;
 }
 
+// A reader sometimes gets stuck on one letter ("गया।ीाााााा").
+const stuck = (a: Answer) => [a.definition, a.meaning, a.example_en, a.example_hi].some((s) => /(.)\1{4}/u.test(s ?? ''));
+
 /** Matches the answers to the entries by number and word; an entry without a sound answer is left unread. */
 export function readAnswers(batch: ProofEntry[], answers: Answer[]): { read: string[]; unread: string[]; findings: Finding[] } {
   const byNumber = new Map(answers.map((a) => [a.n, a]));
   const read: string[] = [], unread: string[] = [], findings: Finding[] = [];
   batch.forEach((e, i) => {
     const a = byNumber.get(i + 1);
-    if (!a || typeof a.ok !== 'boolean' || a.word?.trim().toLowerCase() !== e.normalized) { unread.push(e.normalized); return; }
+    if (!a || typeof a.ok !== 'boolean' || a.word?.trim().toLowerCase() !== e.normalized || stuck(a)) { unread.push(e.normalized); return; }
     read.push(e.normalized);
     if (a.ok) return;
     const { n: _n, ok: _ok, ...finding } = a;
@@ -104,8 +107,9 @@ export function suggestionLine(e: ProofEntry, f: Finding): string {
   if (x?.meaning_hi) parts.push(`${e.meaning_hi} → ${x.meaning_hi}`);
   if (x?.definition_en) parts.push(`→ ${x.definition_en}`);
   if (c.example) parts.push(c.example.en === e.en ? changes(e.hi ?? '', c.example.hi) : `→ ${c.example.en} | ${c.example.hi}`);
-  // The definition says which sense is meant; the example's English is needed only to judge its translation.
-  return [`${e.normalized} ${x?.pos ? '' : e.pos}`.trim(), e.definition_en, ...(c.example && c.example.en === e.en ? [e.en] : []), ...parts, `(${f.why ?? ''})`].join(' | ');
+  // The definition says which sense is meant, so it matters to a new meaning; the example's English, to its translation.
+  const why = (f.why ?? '').length > 110 ? `${f.why!.slice(0, 107)}…` : f.why ?? '';
+  return [`${e.normalized} ${x?.pos ? '' : e.pos}`.trim(), ...(x ? [e.definition_en] : []), ...(c.example && c.example.en === e.en ? [e.en] : []), ...parts, `(${why})`].join(' | ');
 }
 
 /** The correction a finding asks for, holding only what changes; null when nothing does. Check it with validateCorrection. */

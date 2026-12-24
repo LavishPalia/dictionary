@@ -8,6 +8,7 @@
 //   npm run data:proofread -- --check           only measure: how many of 65 known mistakes does each model find?
 //   npm run data:proofread -- --status          what has been read, and what share of the planted mistakes was found
 //   npm run data:proofread -- --list [from to]  the suggestions waiting for a decision, only what they change
+//   npm run data:proofread -- --accept <word>   say yes to every listed one up to this word that has no decision yet
 //   npm run data:proofread -- --apply           write the accepted ones (decisions.txt) to corrections.jsonl
 //
 // Each request also carries a few known mistakes (scripts/fixtures/known-mistakes.jsonl), so every run shows how much its
@@ -121,7 +122,7 @@ async function main(): Promise<void> {
   const only = value('--words')?.split(',') ?? (value('--file') ? lines(value('--file')!).map((l) => l.trim().toLowerCase()) : null);
   const entries = only ? book.filter((e) => only.includes(e.normalized)) : book;
 
-  if (args.includes('--status') || args.includes('--list') || args.includes('--apply')) {
+  if (['--status', '--list', '--accept', '--apply'].some((a) => args.includes(a))) {
     const found = suggestions(requests), decisions = loadDecisions(), byWord = new Map(book.map((e) => [e.normalized, e]));
     if (args.includes('--status')) {
       const read = new Set(requests.flatMap((r) => r.read));
@@ -140,6 +141,15 @@ async function main(): Promise<void> {
         const e = byWord.get(w)!;
         for (const f of found.get(w)!) console.log(suggestionLine(e, f));
       }
+      return;
+    }
+    const last = value('--accept');
+    if (last) {
+      const order = [...found.keys()], end = order.indexOf(last);
+      if (end < 0) throw new Error(`no suggestion for ${last}`);
+      const yes = order.slice(0, end + 1).filter((w) => !decisions.has(w));
+      fs.appendFileSync(DECISIONS, yes.map((w) => `${w} | y\n`).join(''));
+      console.log(`${yes.length} accepted`);
       return;
     }
     const rows: Correction[] = [];
