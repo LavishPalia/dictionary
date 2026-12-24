@@ -80,6 +80,10 @@ await run('Duel settings and guide', async (t) => {
   check('tips: test runs (?seed=) leave them out', !(await exists('.coach-tip')));
   await open(`${GAME}&tips=1`, seenCoach);
   check('tip: the first daily starts with the one about its clues', await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'clues'`, 20000));
+  await click('[data-act="submit"]');
+  check('tip: left alone, it goes with the first turn', await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'hint'`, 30000));
+  await open(`${GAME}&tips=1`, seenCoach);
+  await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'clues'`, 20000);
   await click('.coach-tip button');
   check('tip: and nothing more until there is a reason', !(await exists('.coach-tip')));
   // A pass brings the Hint tip, once.

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Puzzle } from '../../engine';
 import type { ClientSchedule, Platform } from '../../platform/types';
-import { dayHref } from '../../platform/web/entry';
-import { FIRST, istToday, playDate, readResults, RESULTS_KEY, streak, wonDays } from '../../progress';
+import { afterFirst, dayHref } from '../../platform/web/entry';
+import { FIRST, istToday, readResults, RESULTS_KEY, streak, wonDays } from '../../progress';
 import type { GameController } from '../controller/controller';
 import type { Snapshot } from '../controller/types';
 import { dayMonth, type Nav } from '../dates';
@@ -37,8 +37,10 @@ function CountUp({ to, run }: { to: number; run: boolean }) {
 }
 
 /** The end of a game (UI-DESIGN §3.4). The footer works from the first frame, so a racing player isn't held up. */
-export function EndScreen({ p, date, practice, snap, ctl, platform, layer, instant, nav }: {
+export function EndScreen({ p, date, practice, snap, ctl, platform, layer, instant, nav, asked }: {
   p: Puzzle; date: string; practice: boolean; snap: Snapshot; ctl: GameController; platform: Platform; layer: FxLayer; instant: boolean; nav: Nav;
+  /** The day a link was for, when someone new was led from it to the first duel. */
+  asked?: string;
 }) {
   const { you, quill } = snap.state.scores;
   const today = istToday(new Date()), isToday = date === today;
@@ -85,9 +87,9 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The first duel leads on to the daily: today's, or the latest day still open.
-  const first = date === FIRST, daily = first && schedule ? playDate(Object.keys(schedule.dates), won, today) : today;
-  const goNext = () => nav(first ? dayHref(daily, schedule, platform.storage) : next ? dayHref(next, schedule, platform.storage) : '/play');
+  // The first duel leads on to a daily.
+  const first = date === FIRST, { date: daily, href: toDaily } = afterFirst(schedule, platform.storage, today, asked);
+  const goNext = () => nav(first ? toDaily : next ? dayHref(next, schedule, platform.storage) : '/play');
   const nextLabel = next ? `${dayMonth(next)} · not yet won` : 'Pick a day on the calendar';
   const replay = () => ctl.newGame();
   const flame = streak(won, today);

@@ -53,6 +53,6 @@ html[data-light="evening"] .how-score td.minus { color: #5e1a13; }
   width: min(360px, calc(100% - 24px)); padding: 8px 10px 8px 14px; border-radius: 14px; background: #f6ecd0; color: #2a1e14; font: 15px var(--font-fell);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .35); animation: duel-fade-in .2s ease-out; }
 .duel-game .coach-tip { top: 116px; bottom: auto; } /* clear of the rack and the buttons the tip is about */
-.duel-game .coach-tip[data-tip="clues"] { top: auto; bottom: 10px; } /* …this one is about the board */
+.duel-game .coach-tip[data-tip="clues"] { top: 8px; } /* …this one is about the board: over the title and the scores, still 0, it leaves all of the game free */
 .coach-tip > div { flex: 1; }
 .coach-tip button { flex: none; min-height: 44px; padding: 0 10px; color: #5b1f19; font: 15px var(--font-fell-sc); }

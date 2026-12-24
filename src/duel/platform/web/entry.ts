@@ -63,14 +63,31 @@ export function dayHref(date: string, schedule: ClientSchedule | null, storage: 
 }
 
 /**
+ * Where the first duel was finished or skipped in this visit. A browser may keep nothing (cookies blocked, a full phone):
+ * without this, whoever left the first duel would be led straight back to it, and never reach a daily.
+ */
+const firstOver = new WeakSet<Storage>();
+export function markFirstOver(storage: Storage) { firstOver.add(storage); }
+
+/**
  * Whether someone is new to the game, so that playing `date` leads them to the first duel: they haven't finished or
  * skipped it, have no finished daily, and have made no move on that day.
  */
 export function newcomer(storage: Storage, date: string): boolean {
-  if (guideDone(storage.get(GUIDE_KEY)) || readResults(storage.get(RESULTS_KEY)).length) return false;
+  if (firstOver.has(storage) || guideDone(storage.get(GUIDE_KEY)) || readResults(storage.get(RESULTS_KEY)).length) return false;
   if (matchingSave(storage.get(gameKey(FIRST)), FIRST_KEY)?.over) return false;
   const log = storage.get<SavedGame>(gameKey(date))?.log;
   return !(Array.isArray(log) && log.length);
+}
+
+/**
+ * The daily that the first duel leads on to: the day someone's link was for, or the day Play opens (today, or the latest
+ * one still open when today has none).
+ */
+export function afterFirst(schedule: ClientSchedule | null, storage: Storage, today: string, asked?: string): { date: string; href: string } {
+  const date = asked && (!schedule || schedule.dates[asked]) ? asked
+    : playDate(Object.keys(schedule?.dates ?? {}), wonDays(readResults(storage.get(RESULTS_KEY))), today);
+  return { date, href: dayHref(date, schedule, storage) };
 }
 
 /**

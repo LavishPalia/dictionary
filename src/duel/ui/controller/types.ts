@@ -11,6 +11,8 @@ export interface SavedGame {
   score?: { you: number; quill: number }; over?: boolean;
   /** The share of the board's open letters filled, 0–1, for the calendar's ring. */
   progress?: number;
+  /** A tile has been placed in its first turn: that is counted once a game, and a reload isn't another. */
+  touched?: true;
 }
 
 export type Sheet = null | { k: 'swap' } | { k: 'help'; want: 'hint' | 'word' } | { k: 'reveal'; slot: SlotId };

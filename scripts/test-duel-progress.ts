@@ -1,8 +1,8 @@
 // The Duel's progress rules (src/duel/progress.ts): IST days, won days, the streak and the day Play opens.
 // Usage: npx tsx scripts/test-duel-progress.ts
 import { RULES_ID } from '../src/duel/engine';
-import { duelAction, duelLine, duelSubLine, entryVisible, matchingSave, newcomer, todayDuel } from '../src/duel/platform/web/entry';
-import type { Platform, Storage } from '../src/duel/platform/types';
+import { afterFirst, duelAction, duelLine, duelSubLine, entryVisible, matchingSave, newcomer, todayDuel } from '../src/duel/platform/web/entry';
+import type { ClientSchedule, Platform, Storage } from '../src/duel/platform/types';
 import { addDays, bestFor, calendarMonth, FIRST, FIRST_KEY, guideDone, istToday, monthRange, playDate, readResults, streak, wonDays, type DuelResult } from '../src/duel/progress';
 import { endFirst, skipFirst } from '../src/duel/ui/guide/tips';
 import { parsePath } from '../src/duel/ui/router';
@@ -143,6 +143,18 @@ check('first: the save key is its puzzle\'s', matchingSave(first(7, 2), FIRST_KE
   const other = mem();
   endFirst(other);
   check('first: so is finishing it', guideDone(other.get('panna_duel_guide')) && !newcomer(other, T));
+  // Cookies blocked, or a full phone: nothing is kept, and still nobody may be led back to it for ever.
+  const blocked: Storage = { get: () => null, has: () => false, set() {}, remove() {} };
+  check('first: …and where the browser keeps nothing, this visit remembers', newcomer(blocked, T) && (endFirst(blocked), !newcomer(blocked, T)) && newcomer(mem(), T));
+}
+{
+  const after = (store: Record<string, unknown> = {}, sched: ClientSchedule | null = SCHED, asked?: string) => afterFirst(sched, mem(store), T, asked);
+  check('after the first duel: today’s', JSON.stringify(after()) === JSON.stringify({ date: T, href: `/play/game/${T}` }), after());
+  check('…or the day a link was for', after({}, SCHED, '2026-11-03').date === '2026-11-03', after({}, SCHED, '2026-11-03'));
+  const ended = { dates: { '2026-11-02': 'p0002.v1', '2026-11-03': 'p0003.v1' }, files: {} };
+  check('…or, with none today, the latest day still open, whatever the link said', after({}, ended).date === '2026-11-03' && after({}, ended, T).date === '2026-11-03' && after({}, ended, '2026-11-02').date === '2026-11-02', [after({}, ended), after({}, ended, T)]);
+  check('…dealt afresh when that game is over', after({ [G]: { ...save('p0004', 9, 30, true), log: moved } }).href === `/play/game/${T}?fresh=1`, after({ [G]: { ...save('p0004', 9, 30, true), log: moved } }));
+  check('…and the day itself while the schedule can’t be loaded', after({}, null).date === T && after({}, null, '2026-11-03').date === '2026-11-03');
 }
 
 // The calendar

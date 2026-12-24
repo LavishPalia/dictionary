@@ -51,7 +51,7 @@ export class GameController {
   private readonly practice: boolean;
   private readonly mode: 'first' | 'practice' | 'daily';
   private rewards: Snapshot['rewards'] = null;
-  /** A tile has been placed in this game's first turn (counted once). */
+  /** A tile has been placed in this game's first turn (counted once, so it is saved). */
   private touched = false;
 
   /** `practice`: the date has no daily puzzle (or it is the first duel), so a finished game wins nothing. */
@@ -95,6 +95,7 @@ export class GameController {
         || saved.rules !== RULES_ID || !Number.isInteger(saved.seed) || !Array.isArray(saved.log)) throw new Error('not a save');
       const state = replay(this.p, saved.seed, saved.log);
       this.startedAt = typeof saved.startedAt === 'string' ? saved.startedAt : this.startedAt;
+      this.touched = saved.touched === true;
       return state;
     } catch {
       this.director.toast(RESTORE_TOAST);
@@ -116,7 +117,7 @@ export class GameController {
   private save(state: GameState, end: GameState = state) {
     const saved: SavedGame = {
       puzzleId: this.p.id, puzzleVersion: this.p.version, rules: RULES_ID, seed: state.seed, log: state.log, startedAt: this.startedAt,
-      score: { ...end.scores }, over: end.over, progress: this.progressOf(end),
+      score: { ...end.scores }, over: end.over, progress: this.progressOf(end), ...(this.touched && { touched: true }),
     };
     this.platform.storage.set(this.key, saved);
   }
@@ -178,7 +179,11 @@ export class GameController {
   place(rackSlot: number, cell: CellId): boolean {
     if (!this.canPlace(cell) || !this.inHand(rackSlot)) return false;
     this.publish({ pending: [...this.snap.pending, { cell, rackSlot }], lifted: null });
-    if (!this.touched && !this.snap.state.log.some(isTurnEnd)) { this.touched = true; this.count('duel_progress', { step: 'tile' }); }
+    if (!this.touched && !this.snap.state.log.some(isTurnEnd)) {
+      this.touched = true;
+      this.save(this.snap.state);
+      this.count('duel_progress', { step: 'tile' });
+    }
     return true;
   }
 

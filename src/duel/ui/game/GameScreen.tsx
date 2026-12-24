@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CellId } from '../../engine';
 import type { Puzzle } from '../../engine';
-import type { Platform } from '../../platform/types';
+import type { ClientSchedule, Platform } from '../../platform/types';
+import { afterFirst } from '../../platform/web/entry';
 import type { GameController } from '../controller/controller';
 import { Input } from '../fx/drag';
 import type { FxLayer, Motion } from '../fx/layer';
 import type { Stage } from '../fx/stage';
 import { longDate, type Nav } from '../dates';
 import { turnStats } from '../controller/selectors';
-import { FIRST, GUIDE_KEY, readResults, RESULTS_KEY } from '../../progress';
+import { FIRST, GUIDE_KEY, istToday, readResults, RESULTS_KEY } from '../../progress';
 import { FIRST_WORD } from '../guide/first';
 import { GuideCard, GuideHand, useGuide } from '../guide/GuideCard';
 import { LaterTip } from '../guide/LaterTip';
@@ -68,10 +69,10 @@ function useFit(root: React.RefObject<HTMLDivElement | null>, area: React.RefObj
 }
 
 /** The game screen (UI-DESIGN §3.3 as changed by §0), phone first; desktop shows the same column, centred. */
-export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platform, nav, tips, onSkip }: {
+export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platform, nav, tips, asked }: {
   p: Puzzle; date: string; practice: boolean; ctl: GameController; stage: Stage; layer: FxLayer; motion: Motion; platform: Platform; nav: Nav; tips: boolean;
-  /** The first duel was skipped: go on to the day that was asked for. */
-  onSkip: () => void;
+  /** The day a link was for, when someone new was led from it to the first duel. */
+  asked?: string;
 }) {
   const snap = useSnapshot(ctl);
   // A game already finished when the screen opens shows its end at once, with no arrival.
@@ -83,11 +84,15 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
   const guide = useGuide(p, snap, first);
   const [handled, setHandled] = useState(false);
   useEffect(() => { if (first && snap.state.over) endFirst(platform.storage); }, [first, snap.state.over, platform]);
+  // Loaded as the first duel opens, so that Skip moves on at once, however slow the connection.
+  const schedule = useRef<ClientSchedule | null>(null);
+  useEffect(() => { if (first) void platform.puzzles.schedule().then((s) => { schedule.current = s; }, () => {}); }, [first, platform]);
+  const skip = () => { skipFirst(platform); nav(afterFirst(schedule.current, platform.storage, istToday(new Date()), asked).href, 'replace'); };
   // Typed letters go into the word the guide asks for.
   useEffect(() => { if (first && !ctl.snapshot().state.log.length) ctl.select(FIRST_WORD); }, [first, ctl, snap.state.seed]);
   const logLength = snap.state.log.length;
   const tip = useMemo(() => (tips && !first && !snap.state.over
-    ? nextTip(new Set(seen.tips), { ...turnStats(p, snap.state), finished: 0, firstDaily: !readResults(platform.storage.get(RESULTS_KEY)).length }) : null),
+    ? nextTip(new Set(seen.tips), { ...turnStats(p, snap.state), finished: 0, firstDaily: !logLength && !readResults(platform.storage.get(RESULTS_KEY)).length }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tips, first, p, logLength, seen.tips, snap.state.over]);
   const root = useRef<HTMLDivElement>(null);
@@ -129,7 +134,7 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
         </a>
       </header>
       <ScoreBar snap={snap} stage={stage} />
-      {guide && <GuideCard line={guide.says} onSkip={() => { skipFirst(platform); onSkip(); }} />}
+      {guide && <GuideCard line={guide.says} onSkip={skip} />}
       <div className="duel-boardarea" ref={area} onClick={(e) => { if (e.target === e.currentTarget) ctl.tapOutside(); }}>
         <Board p={p} snap={snap} ctl={ctl} stage={stage} onCell={onCell} guide={guide?.now?.cell} />
       </div>
@@ -145,7 +150,7 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
       {snap.sheet?.k === 'swap' && <SwapSheet snap={snap} ctl={ctl} motion={motion} />}
       {snap.sheet?.k === 'help' && <HelpSheet balance={snap.balance} want={snap.sheet.want} onClose={() => ctl.closeSheet()} />}
       {snap.sheet?.k === 'reveal' && <WordConfirm p={p} slot={snap.sheet.slot} ctl={ctl} free={first} />}
-      {snap.state.over && !snap.busy && <EndScreen p={p} date={date} practice={practice} snap={snap} ctl={ctl} platform={platform} layer={layer} instant={finishedAtOpen.current} nav={nav} />}
+      {snap.state.over && !snap.busy && <EndScreen p={p} date={date} practice={practice} snap={snap} ctl={ctl} platform={platform} layer={layer} instant={finishedAtOpen.current} nav={nav} asked={asked} />}
       {tip && !snap.busy && (
         <LaterTip id={tip} onDismiss={() => { const next = { ...seen, tips: [...seen.tips, tip] }; setSeen(next); platform.storage.set(GUIDE_KEY, next); }} />
       )}

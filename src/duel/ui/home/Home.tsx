@@ -170,7 +170,7 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
   const action = duel ? duelAction(duel) ?? { href: '/play/ranks', label: 'See this week’s ranks' } : null;
   const sub = duel ? duelSubLine(duel) : null;
   const heroShare = duel?.state === 'playing' ? inProgress(today) : null;
-  const toDaily = first ? duelAction(todayDuel(today, schedule, storage, false))?.href ?? `/play/game/${today}` : null;
+  const toDaily = first ? duelAction(todayDuel(today, schedule, storage, false)) : null;
 
   return (
     <div className="duel-page duel-home">
@@ -212,7 +212,7 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
               <a className="bigbtn pri" id="duel-hero-btn" href={action.href} onClick={(e) => { e.preventDefault(); nav(action.href); }}>{action.label}</a>
             )}
             {toDaily && (
-              <a className="page-link hero-skip" id="duel-skip-first" href={toDaily} onClick={(e) => { e.preventDefault(); skipFirst(platform); nav(toDaily); }}>I know the game: play today’s duel</a>
+              <a className="page-link hero-skip" id="duel-skip-first" href={toDaily.href} onClick={(e) => { e.preventDefault(); skipFirst(platform); nav(toDaily.href); }}>I know the game: {toDaily.label.replace(/^P/, 'p')}</a>
             )}
           </section>
 

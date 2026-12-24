@@ -2,6 +2,7 @@
 // from the game on screen, so it stays true when the player does something else, and after a reload.
 // The Hindi lines are in the owner's native Hindi check list.
 import { apply, type Action, type CellId, type GameState, type Puzzle, type SlotId } from '../../engine';
+import { hintCells } from '../controller/selectors';
 import type { Pending, Snapshot } from '../controller/types';
 
 /**
@@ -14,7 +15,7 @@ export const FIRST_WORD: SlotId = 'a:1:1';
 
 export interface GuideLine {
   /** Names the step (the browser tests read it). */
-  k: 'tile' | 'next' | 'last' | 'tap' | 'other-tile' | 'wrong-square' | 'submit' | 'scored' | 'your-turn' | 'all-five' | 'hint' | 'wrong' | 'stuck' | 'later';
+  k: 'tile' | 'next' | 'last' | 'tap' | 'other-tile' | 'wrong-square' | 'submit' | 'scored' | 'his-turn' | 'your-turn' | 'all-five' | 'hint' | 'wrong' | 'stuck' | 'later';
   en: string;
   hi: string;
   /** The square that glows, and the rack slot of the tile that goes there (none when that tile is already on the board). */
@@ -62,8 +63,13 @@ function scored(p: Puzzle, state: GameState, pending: Pending[]): GuideLine {
     en.push(`${answer} finished +${bonus}`); hi.push(`${answer} पूरा +${bonus}`);
   } else if (words.length) { en.push(`${words.length} words finished +${bonus}`); hi.push(`${words.length} शब्द पूरे +${bonus}`); }
   if (events.some(e => e.e === 'emptyHand')) { en.push('all five +5'); hi.push('पाँचों टाइलें +5'); }
-  if (wrong) { en.push(`${wrong} wrong −${wrong}`); hi.push(`${wrong} गलत −${wrong}`); }
-  if (!after.over && after.turn === 'quill') { en.push('Now Professor Quill plays'); hi.push('अब प्रोफ़ेसर क्विल की बारी'); }
+  // Wrong tiles take points only down to 0, before a finished word adds its own (src/duel/engine/score.ts).
+  const lost = Math.min(wrong, state.scores.you + right);
+  if (wrong) {
+    en.push(`${wrong} wrong${lost ? ` −${lost}` : ''}${lost < wrong ? ' (never below 0)' : ''}`);
+    hi.push(`${wrong} गलत${lost ? ` −${lost}` : ''}${lost < wrong ? ' (0 से नीचे नहीं)' : ''}`);
+  }
+  if (!after.over && after.turn === 'quill' && lost === wrong) { en.push('Now Professor Quill plays'); hi.push('अब प्रोफ़ेसर क्विल की बारी'); }
   return { k: 'scored', en: en.join(' · '), hi: hi.join(' · ') };
 }
 
@@ -89,21 +95,31 @@ function inReach(p: Puzzle, state: GameState): string[] {
 }
 
 const HINT: GuideLine = { k: 'hint', en: 'Your tiles go in the glowing squares.', hi: 'आपकी टाइलें चमकते खानों में आएँगी।' };
+const HIS_TURN: GuideLine = { k: 'his-turn', en: 'Now Professor Quill plays.', hi: 'अब प्रोफ़ेसर क्विल की बारी।' };
 
 /** The line for this moment. Null: nothing new to say, so the last one stays (while Professor Quill plays), or the game is over. */
 export function guideLine(p: Puzzle, { state, pending, lifted, busy, judging, hintOn }: Pick<Snapshot, 'state' | 'pending' | 'lifted' | 'busy' | 'judging' | 'hintOn'>): GuideLine | null {
   if (state.over) return null;
-  if (busy) return judging ? scored(p, state, pending) : null;
-  const ended = state.log.filter(endsTurn);
+  if (busy) {
+    if (judging) return scored(p, state, pending);
+    // Said here only after a pass or a swap: after a submit, the points' line has just said it.
+    return state.turn === 'quill' && state.log[state.log.length - 1]?.t !== 'submit' ? HIS_TURN : null;
+  }
+  const ended = state.log.filter(endsTurn), glows = hintOn && hintCells(p, state, pending).length > 0;
   if (!ended.length) {
     const line = firstTurn(p, state, pending, lifted);
-    return hintOn && line.cell !== undefined ? HINT : line; // with Hint on, more than one square glows
+    return glows && line.cell !== undefined ? HINT : line; // with Hint on, more than one square glows
   }
 
-  if (pending.length === state.racks.you.length) {
-    return { k: 'all-five', en: 'All five placed! If every one is right, you get 5 extra points.', hi: 'पाँचों टाइलें रख दीं! सब सही हुईं तो 5 अंक और मिलेंगे।', submit: true };
+  const held = state.racks.you.filter(l => l !== null).length;
+  if (pending.length === held) {
+    return held === state.racks.you.length
+      ? { k: 'all-five', en: 'All five placed! If every one is right, you get 5 extra points.', hi: 'पाँचों टाइलें रख दीं! सब सही हुईं तो 5 अंक और मिलेंगे।', submit: true }
+      : { k: 'submit', en: 'All your tiles are placed. Press Submit.', hi: 'आपकी सारी टाइलें रख दी गईं। Submit दबाएँ।', submit: true };
   }
-  if (hintOn) return HINT;
+  if (glows) return HINT;
+  // Every tile has a square of its own, so when none glows for the ones in hand, a placed tile is on it.
+  if (hintOn) return { k: 'wrong-square', en: 'A tile you placed is on the wrong square. Tap it to take it back.', hi: 'आपकी रखी कोई टाइल गलत खाने में है। उस पर टैप करके उसे वापस लें।' };
   const last = ended[ended.length - 1];
   if (last.t !== 'submit') return { k: 'stuck', en: 'Every tile you hold fits somewhere. Hint shows where.', hi: 'आपकी हर टाइल कहीं न कहीं आती है। Hint बताता है कहाँ।' };
   if (last.place.some(t => state.filled[t.cell]?.by !== 'you')) {

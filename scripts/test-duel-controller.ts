@@ -1,7 +1,7 @@
 // The Duel UI's logic that runs without a browser: the router, URL flags, tiers and the game controller.
 // Usage: npx tsx scripts/test-duel-controller.ts
 import { readFileSync } from 'node:fs';
-import { emptyCells, replay, RULES_ID, type Action, type CellId, type Puzzle } from '../src/duel/engine';
+import { apply, emptyCells, replay, RULES_ID, type Action, type CellId, type Puzzle } from '../src/duel/engine';
 import type { Platform } from '../src/duel/platform/types';
 import { webHelp } from '../src/duel/platform/web/help';
 import { webNet } from '../src/duel/platform/web/net';
@@ -413,8 +413,9 @@ async function controllerChecks() {
     const [t] = correctPlacements(c);
     c.place(t.rackSlot, t.cell); c.takeBackAll(); c.place(t.rackSlot, t.cell);
     check('counts: the first tile, once', counted.join() === 'duel_started::daily,duel_progress:tile:daily', counted);
-    new GameController(p0, DATE, pf, new NullDirector());
-    check('counts: Continue is no new start', counted.length === 2, counted);
+    const again = new GameController(p0, DATE, pf, new NullDirector());
+    again.place(t.rackSlot, t.cell); again.takeBackAll();
+    check('counts: a reload is no new start, and its first tile no new first', counted.length === 2, counted);
     for (let turns = 0; turns < 80 && !c.snapshot().state.over; turns++) {
       for (const x of correctPlacements(c)) c.place(x.rackSlot, x.cell);
       if (c.snapshot().pending.length) await c.submit(); else await c.pass();
@@ -508,15 +509,23 @@ async function firstDuelChecks() {
     await c.reveal('d:1:1');
     off();
     check('first: a revealed word is not taken for a turn', during === null && c.snapshot().state.ghosts.length === 1 && c.snapshot().pending.length === 3, during);
+    c.takeBackAll();
+    ['T', 'A', 'R', 'H', 'I'].forEach((l, i) => put(l, [22, 17, 16, 13, 14][i]));
+    check('first: Hint on, every tile down and STAR not spelt: STAR is asked for, since nothing glows', c.snapshot().pending.length === 5 && !hintCells(p, c.snapshot().state, c.snapshot().pending).length && line()?.k === 'tile' && line()?.cell === 7, line());
     check('first: no help was spent', pf.help.balance().hint === 0 && pf.help.balance().word === 0);
   }
   {
-    const { c, line, put } = deal();
+    const { c, line, put, during } = deal();
     put('T', 7); put('A', 9);
     await c.submit();
     check('first: after a wrong tile, what it cost and where help is', line()?.k === 'wrong', line());
+    during.length = 0;
     await c.pass();
+    check('first: a pass is his turn, and the card says so', during.includes('his-turn'), during);
     check('first: after a pass, Hint is offered', line()?.k === 'stuck', line());
+    const swapped = deal();
+    await swapped.c.swap([0]);
+    check('first: so is a swap', swapped.during.includes('his-turn') && swapped.line()?.k === 'stuck', swapped.during);
     for (let i = 0; i < 40 && !c.snapshot().state.over && line()?.k !== 'later'; i++) {
       const { state } = c.snapshot(), slot = state.racks.you.findIndex(l => l !== null), cell = emptyCells(p, state).find(x => p.solution[x] === state.racks.you[slot]);
       if (cell === undefined) break;
@@ -525,19 +534,41 @@ async function firstDuelChecks() {
     }
     check('first: later, how it is won', line()?.k === 'later', line());
   }
-  // Whatever is played, on any deal: a line whenever it is your turn, in both languages, and none names a tile you don't hold.
-  let bad: unknown = null;
-  for (let seed = 1; seed <= 40 && !bad; seed++) {
-    const { c, line } = deal(seed);
+  /** What is wrong with the line at this moment, if anything: there must be one whenever it is your turn, in both languages, and it must be true. */
+  const untrue = (c: GameController): string | null => {
+    const { state, pending, hintOn, busy, judging } = c.snapshot(), l = guideLine(p, c.snapshot());
+    if (judging) {
+      const said = [...(l?.en ?? '').matchAll(/([+−])(\d+)/g)].reduce((n, [, sign, d]) => n + (sign === '+' ? 1 : -1) * Number(d), 0);
+      return said === apply(p, state, { t: 'submit', place: pending }).state.scores.you - state.scores.you ? null : 'its points do not add up to the score';
+    }
+    if (busy || state.over) return null;
+    if (!l?.en || !/[ऀ-ॿ]/.test(l.hi)) return 'no line';
+    if (l.rackSlot !== undefined && state.racks.you[l.rackSlot] !== p.solution[l.cell!]) return 'it names another tile';
+    if (l.k === 'hint' && !(hintOn && hintCells(p, state, pending).length)) return 'nothing glows';
+    if (l.submit && !pending.length) return 'Submit, with nothing placed';
+    const allDown = pending.length === state.racks.you.filter(x => x !== null).length;
+    return allDown && !l.submit && state.log.some(a => a.t === 'submit' || a.t === 'pass' || a.t === 'swap') ? 'every tile is down, and no word of Submit' : null;
+  };
+  // Whatever is played, on any deal, with and without Hint: right tiles, wrong ones, passes.
+  let bad: unknown = null, moments = 0;
+  for (let seed = 1; seed <= 60 && !bad; seed++) {
+    const { c } = deal(seed);
+    c.subscribe(() => { const why = bad ? null : untrue(c); moments++; if (why) bad = { seed, why, line: guideLine(p, c.snapshot()), log: c.snapshot().state.log.length, pending: c.snapshot().pending }; });
     for (let i = 0; i < 60 && !c.snapshot().state.over && !bad; i++) {
-      const { state } = c.snapshot(), l = line();
-      if (!l || !l.en || !/[ऀ-ॿ]/.test(l.hi) || (l.rackSlot !== undefined && state.racks.you[l.rackSlot] !== p.solution[l.cell!])) bad = { seed, i, l };
-      const open = emptyCells(p, state), slots = state.racks.you.flatMap((x, k) => (x === null ? [] : [k]));
-      if (i % 4 === 3) await c.pass();
-      else { slots.slice(0, 1 + (i % 3)).forEach((s, k) => { const cell = open.filter(x => !c.snapshot().pending.some(t => t.cell === x))[(seed * 7 + i * 3 + k) % Math.max(1, open.length - k)]; if (cell !== undefined) c.place(s, cell); }); await c.submit(); }
+      const { state } = c.snapshot();
+      if ((seed + i) % 3 === 0) await c.hint();
+      const slots = state.racks.you.flatMap((x, k) => (x === null ? [] : [k]));
+      if (i % 5 === 4) { await c.pass(); continue; }
+      slots.slice(0, 1 + ((seed + i) % 5)).forEach((s, k) => {
+        const open = emptyCells(p, state).filter(x => !c.snapshot().pending.some(t => t.cell === x));
+        const right = open.find(x => p.solution[x] === state.racks.you[s]), any = open[(seed * 7 + i * 3 + k) % Math.max(1, open.length)];
+        const cell = (seed * 5 + i + k) % 3 ? right ?? any : any;
+        if (cell !== undefined) c.place(s, cell);
+      });
+      await c.submit();
     }
   }
-  check('first: on 40 other deals played at random, there is always a true line', bad === null, bad);
+  check(`first: at every moment of 60 other deals (${moments}), its line is there and true`, bad === null && moments > 1000, bad);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

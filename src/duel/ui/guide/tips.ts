@@ -2,12 +2,13 @@
 // The Hindi lines are in the owner's native Hindi check list.
 
 import type { Platform, Storage } from '../../platform/types';
+import { markFirstOver } from '../../platform/web/entry';
 import { guideDone, GUIDE_KEY } from '../../progress';
 
 export type TipId = 'clues' | 'hint' | 'word' | 'swap' | 'calendar';
 
 export const LATER: Record<TipId, { en: string; hi: string }> = {
-  clues: { en: 'Some squares hold two clues: the top one goes across, the bottom one down. Tap a clue to read it larger.', hi: 'कुछ खानों में दो सुराग हैं: ऊपर वाला दाईं ओर चलता है, नीचे वाला नीचे की ओर। बड़ा करके पढ़ने के लिए सुराग पर टैप करें।' },
+  clues: { en: 'Answers follow the arrows. Tap a clue to read it larger.', hi: 'उत्तर तीर की दिशा में चलता है। सुराग पर टैप करें तो बड़ा दिखेगा।' },
   hint: { en: 'Stuck? Hint lights every square where your tiles belong.', hi: 'हिंट बताता है कि आपकी टाइलें कहाँ जाएँगी।' },
   word: { en: 'Try Word: pick a clue and see its answer in faint letters.', hi: 'वर्ड से किसी सुराग का उत्तर हल्के अक्षरों में दिखता है।' },
   swap: { en: 'Swap trades your tiles with the bag. Swap and pass is free.', hi: 'स्वैप से आप अपनी टाइलें बदल सकते हैं।' },
@@ -25,6 +26,7 @@ export function readGuide(raw: unknown): GuideState {
 
 /** The first duel is behind this person: from now on the daily is their way in. */
 export function endFirst(storage: Storage) {
+  markFirstOver(storage);
   storage.set(GUIDE_KEY, { ...readGuide(storage.get(GUIDE_KEY)), coach: true });
 }
 
@@ -35,7 +37,7 @@ export function skipFirst(platform: Platform) {
   platform.track?.('duel_progress', { mode: 'first', step: 'skipped' });
 }
 
-/** The next tip that has become useful and hasn't been shown. `firstDaily`: a daily board, before any daily is finished. */
+/** The next tip that has become useful and hasn't been shown. `firstDaily`: a daily's first turn, before any daily is finished. */
 export function nextTip(seen: Set<string>, ev: { wrongOrPass: number; dryTurns: number; passes: number; finished: number; firstDaily?: boolean }): TipId | null {
   if (!seen.has('clues') && ev.firstDaily) return 'clues';
   if (!seen.has('hint') && ev.wrongOrPass >= 1) return 'hint';

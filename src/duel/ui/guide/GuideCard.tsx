@@ -24,11 +24,12 @@ const pictured = (line: string) => line.split(/(\p{Extended_Pictographic})/u).ma
 
 /** The guide's line, above the board. Its height is fixed, so the board never moves as the words change. */
 export function GuideCard({ line, onSkip }: { line: GuideLine; onSkip: () => void }) {
+  // The turns are read out in full as they are played (src/duel/ui/announce.ts).
+  const heard = line.k === 'scored' || line.k === 'his-turn';
   return (
     <div className="duel-guidecard" id="duel-guide" data-k={line.k}>
-      {/* The turn is already read out in full as the points fly (src/duel/ui/announce.ts). */}
       <div role="status">
-        <div aria-hidden={line.k === 'scored' || undefined}>
+        <div aria-hidden={heard || undefined}>
           <p className="coach-en">{pictured(line.en)}</p>
           <p className="coach-hi" lang="hi">{pictured(line.hi)}</p>
         </div>
@@ -57,11 +58,14 @@ export function GuideHand({ stage, letter, from, to }: { stage: Stage; letter: s
         { transform: at(b, s), opacity: 0 },
       ], { duration: 2600, delay: 700, iterations: Infinity, easing: 'ease-in-out' });
     };
-    // Told once at the start, and again whenever the board or the rack takes another size.
-    const watch = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(play); });
+    // Told once at the start, and again whenever the board or the rack takes another size, or the window does: a phone's
+    // address bar coming and going moves them without resizing them.
+    const again = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(play); };
+    const watch = new ResizeObserver(again);
     watch.observe(rack);
     watch.observe(cell);
-    return () => { watch.disconnect(); cancelAnimationFrame(frame); glide?.cancel(); };
+    addEventListener('resize', again);
+    return () => { watch.disconnect(); removeEventListener('resize', again); cancelAnimationFrame(frame); glide?.cancel(); };
   }, [stage, from, to]);
   return <div className="duel-tile duel-guidehand" ref={el} aria-hidden="true"><span className="lt">{letter}</span></div>;
 }

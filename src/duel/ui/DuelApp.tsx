@@ -71,7 +71,7 @@ function Game({ date, platform }: { date: string; platform: Platform }) {
     );
   }
   if (!game) return <div className="duel-game" aria-busy="true" />;
-  return <GameScreen p={game.p} date={date} practice={game.practice} ctl={game.ctl} stage={game.stage} layer={game.layer} motion={game.motion} platform={platform} nav={nav} tips={!flags.test || flags.tips} onSkip={() => nav(`/play/game/${entry()?.asked ?? 'today'}`, 'replace')} />;
+  return <GameScreen p={game.p} date={date} practice={game.practice} ctl={game.ctl} stage={game.stage} layer={game.layer} motion={game.motion} platform={platform} nav={nav} tips={!flags.test || flags.tips} asked={entry()?.asked} />;
 }
 
 /** What each history entry remembers: how many moves inside the Duel led here, and the day asked for by someone new, who was led to the first duel instead. */

@@ -1,6 +1,7 @@
 // A newcomer's first duel in a real browser: the small board, its guide line by line, and the ways in and out of it.
 // Usage: npx tsx scripts/test-duel-first-browser.mts   (needs the app running on localhost:3000)
 import { RULES_ID } from '../src/duel/engine';
+import { dayMonth } from '../src/duel/platform/web/entry';
 import { DESKTOP, fixture, istDay, PHONE, run, sleep } from './duel/browser-harness.mjs';
 import { finishedFirst, guideLines } from './duel/first-duel';
 
@@ -85,6 +86,49 @@ await run('The first duel', async (t: any) => {
   await open(`/play/game/${TODAY}?guide=1`, { ...DONE, [FIRST_GAME]: finishedFirst('win') });
   check('an old link to the guide deals the first duel afresh', await onGame(FIRST_PATH) && await line('tile') && (await evaluate('location.search')) === '' && (await stored(FIRST_GAME)).log.length === 0, await evaluate('location.href'));
 
+  await open(FIRST_PATH, { [FIRST_GAME]: finishedFirst('win') });
+  await evaluate(`history.replaceState({ duelMoves: 0, asked: ${JSON.stringify(YESTERDAY)} }, ''); location.reload(); true`);
+  check('link: a win in the first duel leads on to the link’s day', await waitFor(`document.querySelector('.end-foot .pri')?.textContent.startsWith(${JSON.stringify(`Play ${dayMonth(YESTERDAY)}`)})`, 20000), await text('.end-foot'));
+  await click('[data-end="next"]');
+  check('link: …which opens', await onGame(`/play/game/${YESTERDAY}`), await evaluate('location.href'));
+
+  // ── A browser that keeps nothing: cookies blocked, or a full phone ──
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };` });
+  await open(`/play/game/${YESTERDAY}`);
+  await onGame(FIRST_PATH);
+  await click('#duel-guide-skip');
+  check('nothing kept: Skip still goes on to the link’s day', await onGame(`/play/game/${YESTERDAY}`), await evaluate('location.href'));
+  await open('/play');
+  await atHome();
+  await click('#duel-skip-first');
+  check('nothing kept: so does "I know the game"', await onGame(`/play/game/${TODAY}`), await evaluate('location.href'));
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+
+  // ── No puzzle for today: every way out of the first duel opens the latest day ──
+  setSchedule(fixture([istDay(-2), YESTERDAY]));
+  await open('/play');
+  await atHome();
+  check('no puzzle today: "I know the game" names the day it opens', (await text('#duel-skip-first')) === `I know the game: play ${dayMonth(YESTERDAY)}`, await text('#duel-skip-first'));
+  await click('#duel-skip-first');
+  check('no puzzle today: …and opens it', await onGame(`/play/game/${YESTERDAY}`), await evaluate('location.href'));
+  await open(FIRST_PATH);
+  await line('tile');
+  await waitFor(`performance.getEntriesByType('resource').some((e) => e.name.endsWith('/duel/schedule.json') && e.responseEnd > 0)`, 10000);
+  await sleep(100);
+  await click('#duel-guide-skip');
+  check('no puzzle today: Skip opens the same one', await onGame(`/play/game/${YESTERDAY}`), await evaluate('location.href'));
+  await open(FIRST_PATH, { [FIRST_GAME]: finishedFirst('win') });
+  check('no puzzle today: so does a win', await waitFor(`document.querySelector('.end-foot .pri')?.textContent.startsWith(${JSON.stringify(`Play ${dayMonth(YESTERDAY)}`)})`, 20000), await text('.end-foot'));
+  setSchedule(fixture([YESTERDAY, TODAY]));
+
+  // ── A weak connection: Skip answers the tap, whether or not the schedule has come ──
+  const slow = await send('Page.addScriptToEvaluateOnNewDocument', { source: `const load = window.fetch; window.fetch = (...a) => (String(a[0]).endsWith('/duel/schedule.json') ? new Promise(() => {}) : load(...a));` });
+  await open(FIRST_PATH);
+  await line('tile');
+  await click('#duel-guide-skip');
+  check('weak connection: Skip moves on at once', await waitFor(`location.pathname === '/play/game/${TODAY}'`, 1000), await evaluate('location.href'));
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: slow.identifier });
+
   // ── The guide, line by line ──
   await open(FIRST_PATH);
   await line('tile');
@@ -147,8 +191,7 @@ await run('The first duel', async (t: any) => {
   await axe('its end screen, Day');
   await click('[data-end="next"]');
   check('…which opens', await onGame(`/play/game/${TODAY}`), await evaluate('location.href'));
-  check('there, one tip about its clues, clear of the board', await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'clues'`, 5000)
-    && await evaluate(`document.querySelector('.coach-tip').getBoundingClientRect().top >= document.querySelector('.duel-board').getBoundingClientRect().bottom - 1`), [await box('.coach-tip'), await box('.duel-board')]);
+  check('there, one tip about its clues', await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'clues'`, 5000), await text('.coach-tip'));
   await axe('the daily with its tip, Day');
   await click('.coach-tip button');
   await go(`/play/game/${TODAY}`);
@@ -189,13 +232,19 @@ await run('The first duel', async (t: any) => {
   await open(FIRST_PATH);
   await line('tile');
   check('hand: a tile shows the way', await waitFor(`Boolean(document.querySelector('.duel-guidehand'))`, 3000) && await evaluate(`(() => { const h = document.querySelector('.duel-guidehand'); return h.getAttribute('aria-hidden') === 'true' && getComputedStyle(h).pointerEvents === 'none'; })()`));
-  const glide = await evaluate(`new Promise((done) => {
+  /** How near the hand comes to the tile and to its square, over one glide and a half. */
+  const glide = () => evaluate(`new Promise((done) => {
     const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     const from = mid(document.querySelector('.duel-tile.next')), to = mid(document.querySelector('.duel-board [data-cell="7"]')), t0 = performance.now(), near = { from: 999, to: 999 };
     const frame = () => { const h = document.querySelector('.duel-guidehand'); if (h && Number(getComputedStyle(h).opacity) > 0.3) { near.from = Math.min(near.from, far(mid(h), from)); near.to = Math.min(near.to, far(mid(h), to)); }
       if (performance.now() - t0 < 4500) requestAnimationFrame(frame); else done(near); };
     frame(); })`);
-  check('hand: …from the tile to its square', glide.from < 12 && glide.to < 4, glide);
+  let near = await glide();
+  check('hand: …from the tile to its square', near.from < 12 && near.to < 4, near);
+  await setSize({ ...PHONE, height: PHONE.height - 120 });
+  await sleep(300);
+  near = await glide();
+  check('hand: …still, once the window is shorter (a phone’s address bar)', near.from < 12 && near.to < 4, near);
   const [from, to] = [await box('.duel-tile.next'), await box('.duel-board [data-cell="7"]')].map(([x, y, w, h]: number[]) => ({ x: x + w / 2, y: y + h / 2 }));
   // On touch the tile rides 30 px above the finger.
   await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
@@ -204,8 +253,10 @@ await run('The first duel', async (t: any) => {
     await sleep(16);
   }
   check('hand: it stops as soon as a tile is touched', !(await exists('.duel-guidehand')));
+  await sleep(100); // the square under the finger is worked out once a frame
   await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   check('a tile dragged with a finger: the guide moves on', await line('next'), await guide());
+  await setSize(PHONE);
   await reduceMotion(true);
   await open(FIRST_PATH);
   await line('tile');
@@ -233,6 +284,11 @@ await run('The first duel', async (t: any) => {
     check(`${name}: the card covers nothing, and Skip is easy to press`, fit.clear.length === 0 && fit.wide && fit.skip >= 44, fit);
     await firstTurn();
     check(`${name}: the board stays put`, JSON.stringify(await box('.duel-board')) === JSON.stringify(before), [before, await box('.duel-board')]);
+    await open(`/play/game/${TODAY}`, DONE);
+    await waitFor(`Boolean(document.querySelector('.coach-tip')) && Boolean(document.querySelector('.duel-board [data-cell]'))`, 20000);
+    await sleep(400);
+    const under = await evaluate(`(() => { const t = document.querySelector('.coach-tip').getBoundingClientRect(); return ['.duel-board', '.duel-rackbar', '.duel-actions', '.duel-cluelist'].filter((s) => { const o = document.querySelector(s)?.getBoundingClientRect(); return o && t.left < o.right && o.left < t.right && t.top < o.bottom && o.top < t.bottom; }); })()`);
+    check(`${name}: the first daily’s tip covers nothing the game is played with`, under.length === 0, [under, await box('.coach-tip'), await box('.duel-board')]);
   }
 
   // ── Typed, on the desktop ──
