@@ -21,6 +21,7 @@ import { ExampleRow, toExampleDbRows } from './lib/examples';
 import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrections } from './lib/corrections';
 import { GeminiRow, findRelated, mergeGeminiLinks } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
+import { wordLinks } from './lib/word-links';
 import { speller } from './phonetics';
 import { copyPublished } from './duel/build-copy';
 
@@ -212,7 +213,7 @@ CREATE INDEX idx_entries_page ON entries(page_number);
 -- Review options are the words nearest in frequency (getQuizCards), read outward from the word's rank.
 CREATE INDEX idx_entries_freq ON entries(freq_rank, normalized);
 
--- Inflection redirects; populated from AGID in Phase 3.
+-- Inflected forms and other spellings that lead to a headword (scripts/lib/word-links.ts).
 CREATE TABLE forms (
   normalized_form TEXT NOT NULL,
   form TEXT NOT NULL,
@@ -292,7 +293,8 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     if (!freqRank.has(lemma)) freqRank.set(lemma, rank);
   }
   const entryByWord = new Map(laid.map((e) => [e.normalized, e]));
-  const wordnetLinks = findRelated(new WordNet(), new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
+  const wordnet = new WordNet();
+  const wordnetLinks = findRelated(wordnet, new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
   // Gemini's links (collectEntries has already verified the file's checksum) go after WordNet's.
   const geminiRows: GeminiRow[] = fs.existsSync(RELATED_GEMINI_FILE)
     ? fs.readFileSync(RELATED_GEMINI_FILE, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as GeminiRow)
@@ -365,11 +367,9 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
           }
         }
       }
-      for (const [form, parents] of agid.formToParents) {
-        for (const { lemma } of parents) {
-          const entry = entryByWord.get(lemma);
-          if (entry && form !== entry.normalized) insertForm.run(form, form, entry.id, entry.headword, entry.page_number);
-        }
+      for (const [form, word] of wordLinks(entryByWord, agid, wordnet)) {
+        const entry = entryByWord.get(word)!;
+        insertForm.run(form, form, entry.id, entry.headword, entry.page_number);
       }
       insertMeta.run('data_version', dataVersion);
       insertMeta.run('total_pages', String(pages.length));

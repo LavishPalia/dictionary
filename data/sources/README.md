@@ -57,10 +57,12 @@ the rules get it wrong. `heteronyms.json` gives the sounds by part of speech whe
 `pronunciation_deva` in `hindi-glosses.jsonl` is used only for words CMUdict doesn't have. Hand-written entries keep their
 own pronunciations, and are the yardstick in `npm run test:phonetics`.
 
-During `build:data`, AGID inflected forms are linked to matching printed lemmas in `forms`. Exact headwords take
-precedence; a matching inflection appears as a search result for its lemma, and `/word/<inflection>` redirects to
-the canonical headword. Forms with no printed lemma are skipped, so adding the expanded lexicon later will grow
-coverage automatically.
+During `build:data`, words that lead to a printed headword without being one are linked to it in `forms`
+(`scripts/lib/word-links.ts`): AGID's inflected forms, British spellings that share a WordNet sense with the headword
+(*colour* → *color*), and a few other names (*saree* → *sari*). Exact headwords take precedence; a matching form appears
+as a search result for its headword, and `/word/<form>` redirects to it. Forms with no printed headword are skipped, so
+a new entry brings its forms along. When a form leads to the wrong word, add the pair to `UNRELATED` there. Check:
+`npm run test:word-links`.
 
 ## Phase 4: full lexicon
 

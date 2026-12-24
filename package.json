@@ -13,6 +13,7 @@
     "verify:determinism": "tsx scripts/verify-determinism.ts",
     "test:pagination": "tsx scripts/test-pagination.ts",
     "test:phonetics": "tsx scripts/test-phonetics.ts",
+    "test:word-links": "tsx scripts/test-word-links.ts",
     "test:api": "tsx scripts/test-api.ts",
     "test:search-distance": "tsx scripts/test-search-distance.ts",
     "test:phase3": "node scripts/test-phase3-browser.mjs",
