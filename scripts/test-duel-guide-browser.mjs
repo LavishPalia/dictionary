@@ -1,4 +1,4 @@
-// Settings, How to play and the coached first game in a real browser.
+// Settings, How to play, the one-time tips and the desktop book in a real browser. (The first duel: test-duel-first-browser.mts.)
 // Usage: node scripts/test-duel-guide-browser.mjs   (needs the app running on localhost:3000)
 import { DESKTOP, fixture, istDay, PHONE, run, sleep } from './duel/browser-harness.mjs';
 
@@ -72,62 +72,17 @@ await run('Duel settings and guide', async (t) => {
   check('desktop: settings sit in the centred column', w <= 560 && w > 300, w);
   await setSize(PHONE);
 
-  // ── The coached first game ──
-  const coaching = () => waitFor(`Boolean(document.querySelector('#duel-coach'))`, 20000);
-  const title = () => text('#duel-coach .coach-k');
-  await open(`/play/game/${TODAY}?seed=7`);
+  // ── The one-time tips ──
+  // Test runs (?seed=) leave them out, unless asked for.
+  await open(GAME, seenCoach);
   await waitFor(`Boolean(window.__duel)`, 20000);
-  check('coach: test runs (?seed=) skip it', !(await exists('#duel-coach')));
-  await open(`/play/game/${TODAY}`);
-  check('coach: a first game starts with it', await coaching());
-  check('coach: four dots', (await evaluate(`document.querySelectorAll('#duel-coach .coach-dots i').length`)) === 4);
-  check('coach: step 1 is the tiles', (await title()) === 'Your tiles', await title());
-  check('coach: English and Hindi', (await text('#duel-coach .coach-en')).includes('Drag one onto a square') && (await evaluate(`document.querySelector('#duel-coach .coach-hi').lang`)) === 'hi');
-  const lit = (sel) => evaluate(`(() => { const s = document.querySelector('#duel-coach .coach-spot').getBoundingClientRect(), r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return s.left <= r.left + 1 && s.right >= r.right - 1 && s.top <= r.top + 1 && s.bottom >= r.bottom - 1; })()`);
-  check('coach: the spotlight is on the rack', await lit('.duel-rack'));
-  check('coach: the game is out of reach', await evaluate(`document.querySelector('.duel-main').inert`));
-  await axe('coach');
-  await click('#duel-coach [data-coach="next"]');
-  check('coach: step 2 is the clues, with no clue bar', (await title()) === 'The clues' && (await text('#duel-coach .coach-en')).includes('Tap a clue to read it in full.') && await lit('.duel-clue'), await text('#duel-coach .coach-en'));
-  await click('#duel-coach [data-coach="next"]');
-  check('coach: step 3 is Submit', (await title()) === 'Submit' && await lit('[data-act="submit"]'));
-  await click('#duel-coach [data-coach="next"]');
-  check('coach: step 4 is the duel', (await title()) === 'The duel' && (await text('#duel-coach [data-coach="next"]')) === 'Let’s play');
-  await click('#duel-coach [data-coach="next"]');
-  check('coach: it ends, and the game plays', !(await exists('#duel-coach')) && !(await evaluate(`document.querySelector('.duel-main').inert`)));
-  await go(`/play/game/${TODAY}`);
-  await waitFor(`Boolean(document.querySelector('.duel-board [data-cell]'))`, 20000);
-  check('coach: never again after that', !(await exists('#duel-coach')));
-
-  await open(`/play/game/${TODAY}`);
-  await coaching();
-  await click('#duel-coach [data-coach="skip"]');
-  await go(`/play/game/${TODAY}`);
-  await waitFor(`Boolean(document.querySelector('.duel-board [data-cell]'))`, 20000);
-  check('coach: Skip counts as seen', !(await exists('#duel-coach')));
-
-  // Replay from How to play, with the game kept.
-  await open(`/play/game/${TODAY}?seed=7`, seenCoach);
-  await waitFor(`Boolean(window.__duel)`, 20000);
-  const kept = await evaluate(`localStorage.getItem('panna_duel_game:${TODAY}')`);
-  await go('/play/how');
-  await waitFor(`Boolean(document.querySelector('#how-guide'))`, 20000);
-  await click('#how-guide');
-  check('coach: How to play replays it', await coaching());
-  check('coach: the replay opens today\'s game', (await evaluate('location.pathname')) === `/play/game/${TODAY}`);
-  check('coach: the replay leaves the save', (await evaluate(`localStorage.getItem('panna_duel_game:${TODAY}')`)) === kept);
-  await click('#duel-coach [data-coach="skip"]');
-  check('coach: guide is off the address after', await waitFor(`!location.search.includes('guide')`));
-
-  // Settings offers it too.
-  await go('/play/settings');
-  await settings();
-  check('settings: a row replays the guide', await exists('#duel-settings a[href*="guide=1"]'));
-
-  // A later tip: a pass brings the Hint tip, once.
-  await open(`/play/game/${TODAY}?seed=7&guide=1`, seenCoach);
-  await coaching();
-  await click('#duel-coach [data-coach="skip"]');
+  await sleep(300);
+  check('tips: test runs (?seed=) leave them out', !(await exists('.coach-tip')));
+  await open(`${GAME}&tips=1`, seenCoach);
+  check('tip: the first daily starts with the one about its clues', await waitFor(`document.querySelector('.coach-tip')?.dataset.tip === 'clues'`, 20000));
+  await click('.coach-tip button');
+  check('tip: and nothing more until there is a reason', !(await exists('.coach-tip')));
+  // A pass brings the Hint tip, once.
   await click('[data-act="submit"]');
   check('tip: a pass brings the Hint tip', await waitFor(`document.querySelector('.coach-tip')?.textContent.includes('Hint')`, 30000));
   const clear = await evaluate(`(() => {
@@ -138,7 +93,7 @@ await run('Duel settings and guide', async (t) => {
   check('tip: it covers neither the rack, the buttons nor the score', clear.rack && clear.actions && clear.score, clear);
   await click('.coach-tip button');
   check('tip: Got it closes it', !(await exists('.coach-tip')));
-  check('tip: and it is kept', await evaluate(`JSON.parse(localStorage.getItem('panna_duel_guide')).tips.includes('hint')`));
+  check('tip: and it is kept', await evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('panna_duel_guide'))) === '{"coach":true,"tips":["clues","hint"]}'`), await evaluate(`localStorage.getItem('panna_duel_guide')`));
   // The Calendar tip on the home, after a finished game.
   await open('/play', { ...seenCoach, panna_duel_results: [{ date: TODAY, puzzle: 'p0000.v1', you: 3, quill: 9, at: 'x' }] });
   check('tip: the Calendar tip on the home', await waitFor(`document.querySelector('.coach-tip')?.textContent.includes('calendar')`, 20000));
@@ -215,7 +170,7 @@ await run('Duel settings and guide', async (t) => {
   await waitFor(`Boolean(document.querySelector('#guided-tours-btn'))`, 3000);
   await sleep(400);
   await click('#guided-tours-btn');
-  check('tours: Guided tours lists Panna Duel', await waitFor(`Boolean(document.querySelector('#tours-sheet a[href*="guide=1"]'))`, 5000));
+  check('tours: Guided tours lists the first duel', await waitFor(`document.querySelector('#tours-sheet #tour-start-duel')?.getAttribute('href') === '/play/game/first?fresh=1'`, 5000));
 
   // Panna's side of the Duel. A review with nothing due earns nothing.
   const panna = async (store) => {
