@@ -254,9 +254,13 @@ const toResult = (e, match) => ({
   preview: `${e.pos} ${e.meaning_hi}`, match,
 });
 
+// plainWord of src/lib/sentence.ts: as the book spells it, without accents (café), with a plain apostrophe.
+const plainWord = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[‘’]/g, "'");
+
 async function offlineSearch(query) {
   const { entries, complete } = await loadBook();
-  const q = query.toLowerCase().trim();
+  // As searchWords (src/lib/book-data.ts) reads it: a pasted word may stand in quotes or have a stop after it.
+  const q = DEVANAGARI.test(query) ? query.toLowerCase().trim() : plainWord(query).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
   let results = [];
   if (q && DEVANAGARI.test(q)) {
     results = entries.filter((e) => e.meaning_hi.split(/[,;]/).some((m) => m.trim().startsWith(q) || m.includes(` ${q}`)))
@@ -279,14 +283,15 @@ async function offlineWord(headword) {
 
 // ── Offline sentence view ──
 // cleanShared, tokenize and capitalisedShare below are plain-JS copies of the ones in src/lib/sentence.ts (a service
-// worker cannot import TypeScript modules): keep them behaving the same. The match is simpler than online (no forms
-// table): a word is tried as it is, then without s, es, ed, ing (ed and ing try the e put back first); s is tried before es.
+// worker cannot import TypeScript modules): keep them behaving the same (npm run test:sentence compares them). The
+// match is simpler than online (no forms table): a word is tried as it is, then without s, es, ed, ing (ed and ing try
+// the e put back first); s is tried before es.
 
 const MAX_WORDS = 40;
 const MAX_RAW = 2000;
 const MAX_WORD_LEN = 100;
 const URL_RE = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
-const WORD_RE = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+const WORD_RE = /(?:[a-z]+-in-law|(?:(?:x-ray|e-mail)(?:s|ed|ing)?|wi-fi|vis-[aà]-vis|non-(?:alignment|aligned|metals?)|self-effacing|wicket-keepers?|log-ins?)(?![a-zà-öø-ɏ])|[a-zà-öø-ɏ]+)(?:['’][a-zà-öø-ɏ]+)*/gi;
 
 function cutText(s, n = MAX_RAW) {
   const cut = s.slice(0, n);
@@ -326,7 +331,7 @@ function tokenize(text) {
     const word = m[0];
     pos = start + word.length;
     if (word.length > MAX_WORD_LEN) tokens.push({ text: word, key: null, midCap: false });
-    else tokens.push({ text: word, key: word.toLowerCase().replace(/’/g, "'").replace(/'s$/, ''), midCap: /^[A-Z]/.test(word) && !atStart });
+    else tokens.push({ text: word, key: plainWord(word).replace(/'s$/, ''), midCap: /^[A-Z]/.test(word) && !atStart });
     atStart = false;
   }
   pushGap(text.slice(pos));

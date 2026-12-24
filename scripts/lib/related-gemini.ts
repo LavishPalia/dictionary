@@ -32,6 +32,7 @@ export function selectCandidates(db: Database.Database, top: number): RelatedCan
   const rows = db.prepare(`
     SELECT normalized, headword, pos, definition_en, meaning_hi, freq_rank FROM entries
     WHERE freq_rank <= ? AND ${GRAMMAR_POS.map(() => 'pos NOT LIKE ?').join(' AND ')}
+      ${hasSource ? "AND id NOT IN (SELECT entry_id FROM related WHERE source = 'hand')" : ''}
     ORDER BY freq_rank, normalized
   `).all(top, ...GRAMMAR_POS.map((p) => `${p}%`)) as Omit<RelatedCandidate, 'similar' | 'opposite'>[];
   const formRows = db.prepare(`SELECT e.normalized AS word, f.normalized_form AS form FROM forms f

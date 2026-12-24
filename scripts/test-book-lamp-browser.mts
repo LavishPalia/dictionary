@@ -1,13 +1,15 @@
 // The lamp on the Book page: the light under the ink, the darkness on the desk, and a page that doesn't change.
 // Usage: npx tsx scripts/test-book-lamp-browser.mts           (needs the app on :3000)
-//        npx tsx scripts/test-book-lamp-browser.mts --record  (saves the page's baseline: run it on a build of master's book)
+//        npx tsx scripts/test-book-lamp-browser.mts --record  (saves the page's baseline, for this and the phone-turn test: run
+//        it when words were added to the book, which moves its pages, but never to make a changed layout pass)
 import fs from 'fs';
-import { run, sleep } from './duel/browser-harness.mjs';
+import { run, sleep, BASE } from './duel/browser-harness.mjs';
 
 const RECORD = process.argv.includes('--record');
 const FIXTURE = 'scripts/fixtures/book-page-baseline.json';
-// The owner's two phone pages (spec §4.3), of different heights: 2440 is the taller one at 412 px.
-const SHORT = 2439, TALL = 2440;
+const saved = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+// Two phone pages in a row, the second the taller one at 412 px (spec §4.3). --record finds the next such pair.
+let { short: SHORT, tall: TALL } = saved.pages as { short: number; tall: number };
 const QUIET_TOURS = { seen: { start: 1, word: 1, review: 1, settings: 1 }, tips: {}, welcomeDone: true, tipsOff: true, listOpened: true };
 const settings = (lighting: string) => ({ speed: 'realistic', sounds: true, lighting });
 const DESK_SIZES = [{ width: 1440, height: 900, mobile: false }, { width: 1280, height: 800, mobile: false }];
@@ -131,12 +133,20 @@ await run('Book lamp', async (t: any) => {
   };
 
   if (RECORD) {
-    const base = await measure();
-    const tall = base.phone['412x915'][TALL].page.h, short = base.phone['412x915'][SHORT].page.h;
-    check(`pages ${TALL} and ${SHORT} differ in height by at least 40 px (${tall} vs ${short})`, Math.abs(tall - short) >= 40, { tall, short });
-    fs.mkdirSync('scripts/fixtures', { recursive: true });
-    fs.writeFileSync(FIXTURE, JSON.stringify(base, null, 2) + '\n');
-    console.log(`Recorded ${FIXTURE}`);
+    const heights: Record<string, number> = {};
+    const height = async (size: any, page: number) => {
+      if (!(`${size.width} ${page}` in heights)) { await load(size, page, 'day'); heights[`${size.width} ${page}`] = (await phoneRects()).page.h; }
+      return heights[`${size.width} ${page}`];
+    };
+    // The taller page is two lines taller than the one before it and a line taller than the one after; both fit a 360 × 780 screen.
+    // The first is a right-hand page: the server sends both pages of a spread, and the phone-turn test needs the next one to load.
+    const fits = async (page: number) => page % 2 === 1 && (await height(P412, page + 1)) - (await height(P412, page)) >= 40 && (await height(P412, page + 1)) - (await height(P412, page + 2)) > 20
+      && Math.max(await height(PHONE_SIZES[0], page), await height(PHONE_SIZES[0], page + 1)) < 690;
+    while (!(await fits(SHORT))) SHORT++; // a new word moves the pages after it on, never back
+    TALL = SHORT + 1;
+    const { first_headword: word } = await (await fetch(`${BASE}/api/page/${SHORT}`)).json(); // what the phone-turn test searches for
+    fs.writeFileSync(FIXTURE, JSON.stringify({ pages: { short: SHORT, tall: TALL, word }, ...await measure() }, null, 2) + '\n');
+    console.log(`Recorded ${FIXTURE}: pages ${SHORT} (${word}, ${heights[`412 ${SHORT}`]} px) and ${TALL} (${heights[`412 ${TALL}`]} px)`);
     return;
   }
 
@@ -321,10 +331,7 @@ await run('Book lamp', async (t: any) => {
   }
 
   // ── The page doesn't change ──
-  const base = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
-  const tallH = base.phone['412x915'][TALL].page.h, shortH = base.phone['412x915'][SHORT].page.h;
-  check(`the baseline still has a tall and a short page (${TALL}: ${tallH}, ${SHORT}: ${shortH})`, Math.abs(tallH - shortH) >= 40,
-    'The book was rebuilt and these two pages no longer differ by 40 px: pick a new tall/short pair and record again.');
+  const base = { ...saved, pages: undefined };
   const now = await measure();
   const diffs: string[] = [];
   const cmp = (path: string, a: any, b: any) => {
@@ -608,7 +615,7 @@ await run('Book lamp', async (t: any) => {
     check(`${where}: #book-switch is a 44 × 44 button with no padding or pseudo-element`, g && near(g.w, 44, 0.01) && near(g.h, 44, 0.01) && g.type === 'BUTTON:button' && g.pad === '0px' && g.before === 'none' && g.after === 'none', g);
     check(`${where}: the foot is ←, spacer, pill, switch, → and 56 px tall`, g && g.rowH === 56 && g.spacer === 44 && g.kids.length === 5 && g.kids[1] === 'book-switch-spacer' && g.kids[2] === 'page-number-btn' && g.kids[3] === 'book-switch', g);
     check(`${where}: the pill is centred on the foot`, g && near(g.pillCx, g.rowCx, 1), g);
-    // Equal gaps. The owner's ~21 px is at 412; the pill is fixed, so at 360 px only ~7 px (6.8 on p. 2440) is left each side of a 44 px switch.
+    // Equal gaps. The owner's ~21 px is at 412; the pill is fixed, so at 360 px only ~7 px is left each side of a 44 px switch.
     check(`${where}: the switch is centred between the pill and → (gaps ${g?.gapL?.toFixed(1)} / ${g?.gapR?.toFixed(1)}, each at least ${size.width >= 412 ? 16 : 6})`, g && near(g.gapL, g.gapR, 1) && g.gapL >= (size.width >= 412 ? 16 : 6), g);
     const b = base.phone[`${size.width}x${size.height}`][page];
     check(`${where}: ←, the pill and → sit where they did`, g && ['prev', 'pill', 'next'].every((k) => ['x', 'y', 'w', 'h'].every((m) => near(g.rects[k][m], b[k][m], 0.5))), { g: g?.rects, b });

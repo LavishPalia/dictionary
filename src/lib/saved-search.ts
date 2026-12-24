@@ -1,7 +1,7 @@
 // Find a saved word: by its English headword, its Hindi meaning, or the meaning typed in English letters ("pyaar").
 // Best matches first: headwords that start with the text, headwords that contain it, then Hindi and Hinglish matches.
 
-import { hinglishKey, romanize, spellingDistance, HINDI_STOPWORDS } from './hinglish';
+import { hinglishKey, hinglishKeys, spellingDistance, HINDI_STOPWORDS } from './hinglish';
 
 /** The search field shows once this many words are saved. */
 export const SAVED_SEARCH_FROM = 10;
@@ -46,7 +46,7 @@ function phraseHit(words: string[], tokens: RegExpMatchArray[], from: number): {
   for (let k = 0; k < words.length; k++) {
     const token = tokens[from + k]?.[0];
     const key = hinglishKey(words[k]);
-    if (!token || !romanize(token).some((r) => hinglishKey(r).startsWith(key))) return null;
+    if (!token || !hinglishKeys(token).some((k) => k.startsWith(key))) return null;
     const dk = spellingDistance(words[k], token);
     if (dk === null) return null;
     d += dk;
@@ -88,7 +88,7 @@ function rankOf(w: SavedSearchable, q: string, qKey: string): { rank: number; ma
   }
   for (const m of w.meaning_hi.matchAll(HINDI_WORD)) {
     const token = m[0];
-    if (HINDI_STOPWORDS.has(token) || !romanize(token).some((r) => hinglishKey(r).startsWith(qKey))) continue;
+    if (HINDI_STOPWORDS.has(token) || !hinglishKeys(token).some((k) => k.startsWith(qKey))) continue;
     const d = spellingDistance(q, token);
     if (d === null) continue;
     const rank = 2 + Math.min(d, 9) / 10 + token.length / 1000; // after English matches, closer spellings first

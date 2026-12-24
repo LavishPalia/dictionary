@@ -1,4 +1,6 @@
-import { analyseSentence, nearSpellings, searchWords } from '../src/lib/book-data';
+import fs from 'fs';
+import vm from 'vm';
+import { analyseSentence, listHeadwords, nearSpellings, searchWords } from '../src/lib/book-data';
 import { cleanShared, tokenize, pickWord, capitalisedShare } from '../src/lib/sentence';
 
 let failures = 0;
@@ -38,6 +40,24 @@ check('midCap names', mc('Rose') && mc('Mark') && !mc('We') && !mc('Then'));
 check('WhatsApp markup', tokenize('Word of the day: *ubiquitous*').some((t) => t.key === 'ubiquitous'));
 check('over-long word is not a word', tokenize('x'.repeat(101))[0].key === null);
 check('curly apostrophe folded', tokenize('it’s Bob’s').filter((t) => t.key).map((t) => t.key).join() === 'it,bob');
+check('an accented word is one word, without its accents', tokenize('His blasé Résumé, vis-à-vis hers').filter((t) => t.key).map((t) => t.key).join() === 'his,blase,resume,vis-a-vis,hers',
+  tokenize('His blasé Résumé, vis-à-vis hers').map((t) => t.key).join());
+const keys = (text: string) => tokenize(text).flatMap((t) => t.key ?? []).join();
+check('a hyphenated word of the book is one word', keys("My mother-in-law's X-ray, well-known") === 'my,mother-in-law,x-ray,well,known');
+check('and not the start of a longer one', keys('Non-metallic non-metals, log-into log-ins, X-rayed') === 'non,metallic,non-metals,log,into,log-ins,x-rayed', keys('Non-metallic non-metals, log-into log-ins, X-rayed'));
+const split = listHeadwords().filter((w) => /^[a-z'-]+$/i.test(w) && keys(w) !== w.toLowerCase());
+check('every one-word headword is one word of a sentence', split.length === 0, split.join(' '));
+
+// Without a connection the service worker reads sentences with its own copy of these functions.
+{
+  const worker: Record<string, unknown> = { self: { location: { origin: 'https://x.app' }, addEventListener: () => {} }, URL, Request: class {}, console };
+  vm.runInNewContext(`${fs.readFileSync('public/sw.js', 'utf8')}\nthis.copy = { cleanShared, tokenize, capitalisedShare };`, worker);
+  const copy = worker.copy as { cleanShared: (text: string, url: string) => unknown; tokenize: typeof tokenize; capitalisedShare: typeof capitalisedShare };
+  const texts = ["My mother-in-law's X-ray, well-known. Then Mark left", 'His blasé Résumé, vis-à-vis hers', 'Non-metallic non-metals, log-into log-ins, X-rayed', 'it’s Bob’s: *ubiquitous*',
+    'RBI HIKES REPO RATE AMID INFLATION', 'see https://ex.com/x\n\n and  this ', 'https://ex.com', '  ', 'x'.repeat(101), Array.from({ length: 45 }, (_, i) => `w${i}`).join(' ')];
+  const differ = texts.filter((text) => !same(copy.tokenize(text), tokenize(text)) || !same(copy.cleanShared(text, ''), cleanShared({ text })) || copy.capitalisedShare(tokenize(text)) !== capitalisedShare(tokenize(text)));
+  check('the offline copy in public/sw.js reads them the same', differ.length === 0, differ.join(' | '));
+}
 
 // pickWord
 const plan = { index: 0, key: 'plan', rank: 900, midCap: false };
@@ -86,6 +106,13 @@ function pickFrom(text: string, ranks: Record<string, number>) {
   const tr = analyseSentence('The government tried to obfuscate the facts.', false);
   const trTok = tr.tokens.find((t) => t.text === 'tried');
   check('tried -> try, not uncommon', trTok?.headword === 'try' && !trTok.uncommon, JSON.stringify(trTok));
+  const leads = (text: string) => analyseSentence(text, false).tokens.flatMap((t) => t.headword ?? []).join(' ');
+  const own = leads('Please offer the stranger better butter this evening');
+  check('words that only look like forms of commoner ones stay themselves', own === 'please offer the stranger better butter this evening', own);
+  const forms = leads('She left and said the players found caves');
+  check('forms still lead to their word', forms === 'she leave and say the player find cave', forms);
+  const hyphened = leads('Both mothers-in-law e-mailed the X-rays');
+  check('so do forms with a hyphen', hyphened === 'both mother-in-law email the x-ray', hyphened);
   check('exact non-form headword maps to itself', tr.tokens.find((t) => t.text === 'government')?.headword === 'government');
   const z = analyseSentence('Ram met Zxqv today', false);
   check('Zxqv has no headword', z.tokens.find((t) => t.text === 'Zxqv')?.headword === undefined);

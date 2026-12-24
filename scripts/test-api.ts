@@ -102,7 +102,7 @@ async function testEndpoints() {
     (await getJson(`/api/search?q=${encodeURIComponent(q)}`)).body.results[0]?.headword as string | undefined;
   for (const [a, b, headword] of [
     ['ऊँट', 'ऊंट', 'Camel'], // chandrabindu / anusvara
-    ['अफ़सोस', 'अफसोस', 'Alas'], // nukta / none
+    ['अफ़सोस', 'अफसोस', 'regrets'], // nukta / none
     ['केन्द्र', 'केंद्र', 'center'], // half nasal / anusvara
   ]) {
     const [ra, rb] = [await hindiFirst(a), await hindiFirst(b)];

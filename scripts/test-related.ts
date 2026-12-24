@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { SOURCES_DIR, WN_POS_LABEL, WnPos, WordNet } from './lib/lexicon';
-import { MAX_OPPOSITE, MAX_SIMILAR, Related, findRelated, mergeGeminiLinks, wnPosesOf, GEMINI_RARE_RANK } from './lib/related';
+import { applyHandLinks, MAX_OPPOSITE, MAX_SIMILAR, Related, findRelated, mergeGeminiLinks, wnPosesOf, GEMINI_RARE_RANK } from './lib/related';
 import { questionKind } from '../src/lib/review';
 
 let failures = 0;
@@ -102,6 +102,40 @@ check('merging is deterministic', JSON.stringify([...merged]) === JSON.stringify
 check('merging without Gemini rows keeps only WordNet links', [...mergeGeminiLinks(wnFixture, [], (w) => fixtureWords.has(w), fixtureRank)]
   .every(([, l]) => [...l.similar, ...l.opposite].every((x) => x.source === 'wordnet')));
 
+// Panna's mole is a mark on the skin, and its "right" was once printed as an adverb.
+const sense = mergeGeminiLinks(new Map([['mole', { similar: ['mol'], opposite: [] }]]),
+  [{ normalized: 'mole', similar: ['spy', 'spot'], opposite: [] }, { normalized: 'spy', similar: ['mole'], opposite: [] },
+    { normalized: 'right', similar: ['exactly', 'correct'], opposite: [] }], () => true, new Map(['mole', 'spy', 'spot', 'exactly', 'correct'].map((w) => [w, 1])),
+  (a, b) => ![a, b].includes('exactly'));
+check('a pair that holds only for a sense Panna does not print is never linked, either way round',
+  sense.get('mole')?.similar.map((l) => l.word).join() === 'spot' && !sense.has('spy'), [...sense]);
+check('a Gemini link goes when the two words no longer share a part of speech', sense.get('right')?.similar.map((l) => l.word).join() === 'correct', sense.get('right'));
+
+// Lists written by hand (corrections.jsonl) replace the generated ones, on both sides.
+const generatedLinks = () => mergeGeminiLinks(wnFixture, fixtureRows, (w) => fixtureWords.has(w), fixtureRank);
+const byHand = (hand: Record<string, { similar?: string[]; opposite?: string[] }>, rank = fixtureRank, samePos = () => true) => {
+  const links = generatedLinks();
+  applyHandLinks(links, new Map(Object.entries(hand)), (w) => fixtureWords.has(w), rank, samePos);
+  return { links, of: (w: string, kind: 'similar' | 'opposite') => (links.get(w)?.[kind] ?? []).map((l) => l.word).join() };
+};
+const handed = byHand({ cold: { similar: ['frigid', 'obscure'], opposite: ['huge'] } });
+check('a hand-written list replaces the generated one, rare words too', handed.of('cold', 'similar') === 'frigid,obscure' && handed.of('cold', 'opposite') === 'huge', handed.links.get('cold'));
+check('other words drop their links to it, unless its list has them too', generatedLinks().get('warm')!.opposite.some((l) => l.word === 'cold') && !handed.of('warm', 'opposite').includes('cold')
+  && byHand({ cold: { opposite: ['warm'] } }).of('warm', 'opposite').includes('cold') && !byHand({ icy: { similar: ['frigid'] } }).of('cold', 'similar').includes('icy'), handed.links.get('warm'));
+check('but WordNet\'s opposites stay on the other words, unless its list has no opposite at all or calls the word similar', handed.of('hot', 'opposite').includes('cold')
+  && !byHand({ cold: { similar: ['frigid'] } }).of('hot', 'opposite').includes('cold') && !byHand({ cold: { similar: ['hot'], opposite: ['huge'] } }).of('hot', 'opposite').includes('cold'),
+  handed.links.get('hot'));
+check('a hand-written opposite works both ways', handed.of('huge', 'opposite').split(',').includes('cold'), handed.links.get('huge'));
+check('but not onto a full list, nor from a rare word', byHand({ mild: { opposite: ['hot', 'cold'] } }).links.get('hot')!.opposite.length <= MAX_OPPOSITE
+  && !byHand({ obscure: { opposite: ['small'] } }).of('small', 'opposite').includes('obscure'));
+const easy = new Map([['easy', { similar: [], opposite: [{ word: 'difficult', source: 'wordnet' as const }, { word: 'complicated', source: 'gemini' as const }, { word: 'rigorous', source: 'gemini' as const }] }]]);
+applyHandLinks(easy, new Map([['hard', { opposite: ['easy'] }]]), () => true, new Map([['hard', 1]]), () => true);
+check('in a list filled up by Gemini, a hand-written opposite takes the last place of Gemini\'s and goes before the others',
+  easy.get('easy')?.opposite.map((l) => l.word).join() === 'difficult,hard,complicated', easy.get('easy'));
+const refuses = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
+check('a list with a word that is not in the book, is another part of speech, or says the reverse stops the build', refuses(() => byHand({ cold: { similar: ['nope'] } }))
+  && refuses(() => byHand({ cold: { similar: ['icy'] } }, fixtureRank, () => false)) && refuses(() => byHand({ cold: { similar: ['icy'] }, icy: { opposite: ['cold'] } })));
+
 // The built database.
 const db = new Database('data/dictionary.db', { readonly: true });
 const rows = db.prepare(`SELECT e.normalized w, r.kind, t.normalized o, e.pos wp, t.pos op FROM related r
@@ -119,6 +153,7 @@ check('WordNet links of sample words are kept with source wordnet', cols.include
   return (db.prepare(`SELECT count(*) n FROM related r JOIN entries e ON e.id = r.entry_id JOIN entries t ON t.id = r.related_id
     WHERE e.normalized = ? AND t.normalized = ? AND r.kind = 'opposite' AND r.source = 'wordnet'`).get(w, o) as { n: number }).n === 1;
 }));
+check('mole is not a spy, mint is not a lot, and buns are only bread', !rows.some((r) => ['mole spy', 'spy mole', 'mint lot', 'buns seat', 'tush buns'].includes(`${r.w} ${r.o}`)));
 check('above ↔ below in the book', rows.some((r) => r.w === 'above' && r.kind === 'opposite' && r.o === 'below')
   && rows.some((r) => r.w === 'below' && r.kind === 'opposite' && r.o === 'above'));
 

@@ -100,26 +100,100 @@ export function findRelated(wn: WordNet, posByWord: Map<string, string>, rank: M
   return out;
 }
 
-export type RelatedSource = 'wordnet' | 'gemini';
+const pairKey = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
+
+/**
+ * Pairs that hold for another sense than the one Panna prints: its "mole" is a mark on the skin, not a spy, and its
+ * "buns" are bread. They are never linked, as similar or as opposite, either way round. A word whose printed sense is
+ * changed (corrections.jsonl) may need a line here: its Gemini words were chosen for the old sense.
+ */
+const OTHER_SENSE = new Set(`
+  arc: spark
+  ass: backside bottom buns seat stern
+  batsman: batter slugger
+  batter: hitter slugger
+  beaver: beard whiskers
+  blunt: candid diplomatic forthright frank outspoken
+  buns: backside bottom buttocks derriere hindquarters keister prat seat stern tush
+  capsicum: pepper
+  chaser: pursuer
+  cob: hazelnut
+  cock: faucet hammer valve
+  cub: greenhorn laddie rookie
+  darkened: old young
+  dating: calculation
+  devolution: evolution
+  elements: storm weather
+  eyes: perspective view
+  felicitous: inept
+  figure: fig
+  fox: dodger
+  frost: icing
+  glossary: gloss
+  gulp: blow
+  haggard: worn
+  hamlet: crossroads
+  hardy: audacious dauntless intrepid
+  hitter: slugger
+  hoops: basketball
+  impious: sanctimonious
+  interjection: ejaculation
+  iris: flag
+  irresolute: bent
+  jack: laborer labourer mariner seaman
+  leaflet: cusp
+  logarithm: log
+  mint: deal lot mass mountain pile
+  mole: agent informer mol spy
+  nil: cipher zip
+  overanxious: secure
+  patty: cake
+  porter: doorman
+  potter: thrower
+  quadrilateral: quadrangle
+  regrets: acceptance
+  rhombus: diamond
+  rove: drift ramble
+  sandy: blond blonde flaxen
+  screw: jailer
+  spite: venom
+  stark: conditional unconditional
+  tank: vest
+  thorn: irritant sticker
+  undigested: understood
+  unintentional: fashioned intentional
+  untouched: empty full
+  victor: master
+  visionary: airy impractical windy
+  vista: aspect
+`.trim().split('\n').flatMap((line) => {
+  const [word, others] = line.trim().split(': ');
+  return others.split(' ').map((other) => pairKey(word, other));
+}));
+
+export type RelatedSource = 'wordnet' | 'gemini' | 'hand';
 export interface SourcedLink { word: string; source: RelatedSource }
 export interface SourcedRelated { similar: SourcedLink[]; opposite: SourcedLink[] }
 /** One line of data/sources/related-gemini.jsonl. */
 export interface GeminiRow { normalized: string; similar: string[]; opposite: string[]; model?: string }
 
 /**
- * Adds Gemini's links after WordNet's (WordNet's are unchanged and keep their ranks). pure and deterministic:
+ * Adds Gemini's links after WordNet's (WordNet's keep their order, less any OTHER_SENSE pair). pure and deterministic:
  * rows are processed sorted by normalized, words in file order. Defensive: a word that is not an entry, is the word
  * itself, or is already linked (either kind) is skipped; the caps count WordNet's links first.
  * Opposites also work both ways: if A is opposite B, B gets A too, unless B is full, or already links A.
  * Similar links are not made two-way.
- * A Gemini link (either direction) is kept only when the word linked TO has freq_rank <= GEMINI_RARE_RANK.
+ * A Gemini link (either direction) is kept only when the word linked TO has freq_rank <= GEMINI_RARE_RANK, and while
+ * both words still have a part of speech in common: a correction can turn "right", printed as an adverb, into an adjective.
  */
-export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[], isEntry: (word: string) => boolean, rank: Map<string, number>): Map<string, SourcedRelated> {
+export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[], isEntry: (word: string) => boolean, rank: Map<string, number>,
+  samePos: (a: string, b: string) => boolean = () => true): Map<string, SourcedRelated> {
   const out = new Map<string, SourcedRelated>();
   for (const [word, r] of [...wordnet].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    const printed = (w: string) => !OTHER_SENSE.has(pairKey(word, w));
     out.set(word, {
-      similar: r.similar.map((w) => ({ word: w, source: 'wordnet' as const })),
-      opposite: r.opposite.map((w) => ({ word: w, source: 'wordnet' as const })),
+      similar: r.similar.filter(printed).map((w) => ({ word: w, source: 'wordnet' as const })),
+      opposite: r.opposite.filter(printed).map((w) => ({ word: w, source: 'wordnet' as const })),
     });
   }
   const linksOf = (word: string): SourcedRelated => {
@@ -131,8 +205,9 @@ export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[
   const lists = (word: string, kind: 'similar' | 'opposite', other: string) => !!out.get(word)?.[kind].some((x) => x.word === other);
   const add = (word: string, kind: 'similar' | 'opposite', other: string): boolean => {
     const l = linksOf(word);
-    if (other === word || !isEntry(word) || !isEntry(other) || linked(l, other)) return false;
+    if (other === word || !isEntry(word) || !isEntry(other) || linked(l, other) || OTHER_SENSE.has(pairKey(word, other))) return false;
     if ((rank.get(other) ?? Infinity) > GEMINI_RARE_RANK) return false; // the word being linked to must be common
+    if (!samePos(word, other)) return false;
     // Never contradict: a pair is not similar (either way round) and opposite at once.
     const clash: 'similar' | 'opposite' = kind === 'similar' ? 'opposite' : 'similar';
     if (lists(other, clash, word)) return false;
@@ -154,4 +229,51 @@ export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[
   // Drop entries that ended up empty (a skipped link can leave one behind).
   for (const [word, l] of out) if (!l.similar.length && !l.opposite.length) out.delete(word);
   return out;
+}
+
+/**
+ * Puts the lists written by hand (`related` in corrections.jsonl) in place of the generated ones. They speak for both
+ * sides: another word keeps its link to such a word only if the hand-written list has it too. But a list that gives some
+ * opposites need not give them all: WordNet's stay on the other words (imprisoned: free, whose own list says paid, costly).
+ * An opposite works both ways, like Gemini's, unless the other word has its own list, or this word is too rare to show
+ * there. It goes before Gemini's, and takes the place of one in a full list.
+ */
+export function applyHandLinks(links: Map<string, SourcedRelated>, hand: Map<string, Partial<Related>>, isEntry: (word: string) => boolean, rank: Map<string, number>,
+  samePos: (a: string, b: string) => boolean): void {
+  const KINDS = ['similar', 'opposite'] as const;
+  for (const [word, l] of links) {
+    l.similar = l.similar.filter((x) => !hand.has(x.word) || hand.get(x.word)!.similar?.includes(word));
+    l.opposite = l.opposite.filter((x) => {
+      const list = hand.get(x.word);
+      return !list || list.opposite?.includes(word) || (x.source === 'wordnet' && list.opposite?.length && !list.similar?.includes(word));
+    });
+  }
+  for (const [word, lists] of hand) {
+    const sourced = { similar: [] as SourcedLink[], opposite: [] as SourcedLink[] };
+    for (const kind of KINDS) {
+      for (const other of lists[kind] ?? []) {
+        const fail = (why: string) => { throw new Error(`corrections.jsonl: "${word}": the ${kind} word "${other}" ${why}`); };
+        if (!isEntry(other)) fail('is not in the book');
+        if (!samePos(word, other)) fail('is another part of speech');
+        if (hand.get(other)?.[kind === 'similar' ? 'opposite' : 'similar']?.includes(word)) fail(`calls "${word}" the reverse`);
+        sourced[kind].push({ word: other, source: 'hand' });
+      }
+    }
+    links.set(word, sourced);
+  }
+  for (const [word, { opposite }] of hand) {
+    if ((rank.get(word) ?? Infinity) > GEMINI_RARE_RANK) continue;
+    for (const other of opposite ?? []) {
+      const l = links.get(other) ?? { similar: [], opposite: [] };
+      if (hand.has(other) || l.opposite.some((x) => x.word === word)) continue;
+      const gemini = l.opposite.findIndex((x) => x.source === 'gemini'); // the first of Gemini's: they are last
+      if (l.opposite.length >= MAX_OPPOSITE) {
+        if (gemini < 0) continue;
+        l.opposite.pop();
+      }
+      l.opposite.splice(gemini < 0 ? l.opposite.length : gemini, 0, { word, source: 'hand' });
+      links.set(other, l);
+    }
+  }
+  for (const [word, l] of links) if (!l.similar.length && !l.opposite.length) links.delete(word);
 }
