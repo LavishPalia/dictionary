@@ -9,17 +9,21 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
+import { dictionary as CMU } from 'cmu-pronouncing-dictionary';
 import { DictionaryEntry } from '../src/lib/types';
 import { normalizeHindi } from '../src/lib/hindi';
-import { HINDI_STOPWORDS, hinglishKey, romanize } from '../src/lib/hinglish';
+import { HINDI_STOPWORDS, hinglishKeys } from '../src/lib/hinglish';
 import { SEED_ENTRIES } from './seed-entries';
 import { COMPANION_PAGES } from './companion-entries';
 import { EXPANDED_PAGES } from './expanded-entries';
 import { SOURCES_DIR, WordNet, loadAgid, verifyChecksums } from './lib/lexicon';
 import { ExampleRow, toExampleDbRows } from './lib/examples';
 import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrections } from './lib/corrections';
-import { GeminiRow, findRelated, mergeGeminiLinks } from './lib/related';
+import { GeminiRow, findRelated, mergeGeminiLinks, wnPosesOf } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
+import { wordLinks } from './lib/word-links';
+import { HINDI_SPELLINGS } from './lib/hindi-spellings';
+import { house, speller } from './phonetics';
 import { copyPublished } from './duel/build-copy';
 
 const EXAMPLES_REAL_FILE = path.join(SOURCES_DIR, 'examples.jsonl');
@@ -99,7 +103,7 @@ export function collectEntries(): { entries: SourceEntry[]; duplicates: string[]
 
   const pinnedInputs = ['data/sources/closed-class-words.jsonl', 'data/sources/infl.txt'];
   const glossFile = path.join(SOURCES_DIR, 'hindi-glosses.jsonl');
-  if (fs.existsSync(glossFile)) pinnedInputs.push('data/sources/hindi-glosses.jsonl');
+  if (fs.existsSync(glossFile)) pinnedInputs.push('data/sources/hindi-glosses.jsonl', 'data/sources/heteronyms.json');
   if (fs.existsSync(RELATED_GEMINI_FILE)) pinnedInputs.push('data/sources/related-gemini.jsonl');
   // examples.jsonl is pinned like the others; an EXAMPLES_FILE override (test fixtures) is not.
   if (fs.existsSync(EXAMPLES_REAL_FILE) && !process.env.EXAMPLES_FILE) pinnedInputs.push('data/sources/examples.jsonl');
@@ -116,15 +120,26 @@ export function collectEntries(): { entries: SourceEntry[]; duplicates: string[]
     if (merged.has(e.normalized)) overrides.push(e.normalized);
     merged.set(e.normalized, e);
   }
+  for (const e of merged.values()) e.pronunciation_deva = HINDI_SPELLINGS[e.normalized] ?? house(e.normalized, e.pronunciation_deva);
 
   let generated = 0;
   if (fs.existsSync(glossFile)) {
     const glosses = fs.readFileSync(glossFile, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as GeneratedGloss);
+    const fresh = new Map<string, SourceEntry>();
     for (const g of glosses) {
       const entry = toPhase4Entry(g);
-      if (!entry || merged.has(entry.normalized)) continue;
-      validate(entry, 'phase-4 gloss');
-      merged.set(entry.normalized, entry);
+      if (entry && !merged.has(entry.normalized) && !fresh.has(entry.normalized)) fresh.set(entry.normalized, entry);
+    }
+    // How a word is said is spelled out here, from its sounds in CMUdict and its letters (scripts/phonetics.ts). A row's own
+    // pronunciation serves only the words CMUdict doesn't have.
+    const say = speller({
+      cmu: CMU, heteronyms: JSON.parse(fs.readFileSync(path.join(SOURCES_DIR, 'heteronyms.json'), 'utf8')),
+      written: new Map([...merged.values()].map((e) => [e.normalized, e.pronunciation_deva])), words: new Set([...merged.keys(), ...fresh.keys()]),
+    });
+    for (const entry of fresh.values()) {
+      const spoken = { ...entry, pronunciation_deva: say(entry.normalized, entry.pos, entry.pronunciation_deva) ?? entry.pronunciation_deva };
+      validate(spoken, 'phase-4 gloss');
+      merged.set(entry.normalized, spoken);
       generated++;
     }
   }
@@ -200,13 +215,15 @@ CREATE INDEX idx_entries_page ON entries(page_number);
 -- Review options are the words nearest in frequency (getQuizCards), read outward from the word's rank.
 CREATE INDEX idx_entries_freq ON entries(freq_rank, normalized);
 
--- Inflection redirects; populated from AGID in Phase 3.
+-- Inflected forms and other spellings that lead to a headword (scripts/lib/word-links.ts).
 CREATE TABLE forms (
   normalized_form TEXT NOT NULL,
   form TEXT NOT NULL,
   lemma_id TEXT NOT NULL REFERENCES entries(id),
   lemma_headword TEXT NOT NULL,
   page_number INTEGER NOT NULL,
+  -- 1 for a headword that is mainly a word of its own ("evening", also a form of "even"): in a sentence it means itself.
+  own INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (normalized_form, lemma_id)
 );
 
@@ -271,21 +288,27 @@ CREATE VIRTUAL TABLE entries_fts USING fts5(
 export function buildDatabase(outPath = DB_PATH): BuildReport {
   const { entries, duplicates, overrides, editorial, closed, generated, corrected } = collectEntries();
   const { laid, pages, thumbIndex } = layOut(entries);
-  verifyChecksums(['data/sources/infl.txt', 'data/sources/lemmas.jsonl']);
+  verifyChecksums(['data/sources/infl.txt', 'data/sources/lemmas.jsonl', 'data/sources/own-words.txt']);
   const agid = loadAgid();
+  const ownWords = new Set(fs.readFileSync(path.join(SOURCES_DIR, 'own-words.txt'), 'utf8').split(/\r?\n/));
   const freqRank = new Map<string, number>();
   for (const line of fs.readFileSync(path.join(SOURCES_DIR, 'lemmas.jsonl'), 'utf8').split(/\r?\n/)) {
     if (!line.trim()) continue;
     const { lemma, rank } = JSON.parse(line) as { lemma: string; rank: number };
     if (!freqRank.has(lemma)) freqRank.set(lemma, rank);
   }
+  const corrections = loadCorrections();
+  for (const { normalized, rank } of corrections) if (rank) freqRank.set(normalized, rank);
   const entryByWord = new Map(laid.map((e) => [e.normalized, e]));
-  const wordnetLinks = findRelated(new WordNet(), new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
+  const wordnet = new WordNet();
+  const wordnetLinks = findRelated(wordnet, new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
   // Gemini's links (collectEntries has already verified the file's checksum) go after WordNet's.
   const geminiRows: GeminiRow[] = fs.existsSync(RELATED_GEMINI_FILE)
     ? fs.readFileSync(RELATED_GEMINI_FILE, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as GeminiRow)
     : [];
-  const related = [...mergeGeminiLinks(wordnetLinks, geminiRows, (w) => entryByWord.has(w), freqRank)]
+  const posesOf = new Map(laid.map((e) => [e.normalized, wnPosesOf(e.pos)]));
+  const samePos = (a: string, b: string) => posesOf.get(a)!.some((p) => posesOf.get(b)!.includes(p));
+  const related = [...mergeGeminiLinks(wordnetLinks, geminiRows, (w) => entryByWord.has(w), freqRank, samePos)]
     .flatMap(([word, r]) => (['similar', 'opposite'] as const).flatMap((kind) => r[kind].map((link, rank) => ({
       entry_id: entryByWord.get(word)!.id, kind, rank, related_id: entryByWord.get(link.word)!.id, source: link.source,
     }))));
@@ -295,7 +318,7 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     ? fs.readFileSync(examplesFile, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as ExampleRow)
     : [];
   const formsOf = new Map([...agid.lemmaForms].map(([lemma, byPos]) => [lemma, [...byPos.values()].flatMap((set) => [...set])]));
-  const examples = toExampleDbRows(process.env.EXAMPLES_FILE ? exampleRows : correctExamples(exampleRows, loadCorrections(), formsOf), entryByWord);
+  const examples = toExampleDbRows(process.env.EXAMPLES_FILE ? exampleRows : correctExamples(exampleRows, corrections, formsOf), entryByWord);
 
   // Content hash of everything the client can see; used to version /api/page caching.
   const dataVersion = crypto.createHash('sha256')
@@ -318,8 +341,8 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     const insertPage = db.prepare(`INSERT INTO pages (page_number, guide_left, guide_right, first_headword,
       last_headword, footer_hints, entry_ids) VALUES (@page_number, @guide_left, @guide_right, @first_headword,
       @last_headword, @footer_hints, @entry_ids)`);
-    const insertForm = db.prepare(`INSERT OR IGNORE INTO forms (normalized_form, form, lemma_id, lemma_headword, page_number)
-      VALUES (?, ?, ?, ?, ?)`);
+    const insertForm = db.prepare(`INSERT OR IGNORE INTO forms (normalized_form, form, lemma_id, lemma_headword, page_number, own)
+      VALUES (?, ?, ?, ?, ?, ?)`);
     const insertMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)');
     const insertHinglish = db.prepare('INSERT OR IGNORE INTO hinglish (key, entry_id, hi, whole) VALUES (?, ?, ?, ?)');
     const insertRelated = db.prepare(`INSERT INTO related (entry_id, kind, rank, related_id, source)
@@ -341,23 +364,22 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
       for (const r of related) insertRelated.run(r);
       for (const x of examples) insertExample.run(x);
       for (const e of laid) {
-        for (const meaning of e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim()).filter(Boolean)) {
+        const meanings = e.meaning_hi.split(/[,;]/).map((m) => m.replace(/\([^)]*\)/g, '').trim()).filter((m) => m && !m.startsWith('-')); // -गा (will) is an ending
+        // Whole meanings first: in "काम करना; काम" काम is one, and not only a word in another.
+        for (const meaning of meanings) for (const key of hinglishKeys(meaning)) insertHinglish.run(key, e.id, meaning, 1);
+        for (const meaning of meanings) {
           const words = meaning.split(/\s+/);
-          const phraseKeys = (words.length === 1 ? romanize(meaning) : words.map(romanize).reduce<string[]>(
-            (acc, forms) => acc.flatMap((a) => forms.map((f) => a + f)), ['']));
-          for (const r of phraseKeys) { const key = hinglishKey(r); if (key.length >= 2) insertHinglish.run(key, e.id, meaning, 1); }
           if (words.length === 1) continue;
+          const after = words.length === 2 && ['के', 'की', 'से', 'को'].includes(words[0]); // के बिना (without) is बिना
           for (const word of words) {
             if (HINDI_STOPWORDS.has(word)) continue;
-            for (const r of romanize(word)) { const key = hinglishKey(r); if (key.length >= 2) insertHinglish.run(key, e.id, word, 0); }
+            for (const key of hinglishKeys(word)) insertHinglish.run(key, e.id, word, after ? 1 : 0);
           }
         }
       }
-      for (const [form, parents] of agid.formToParents) {
-        for (const { lemma } of parents) {
-          const entry = entryByWord.get(lemma);
-          if (entry && form !== entry.normalized) insertForm.run(form, form, entry.id, entry.headword, entry.page_number);
-        }
+      for (const [form, word] of wordLinks(entryByWord, agid, wordnet)) {
+        const entry = entryByWord.get(word)!;
+        insertForm.run(form, form, entry.id, entry.headword, entry.page_number, ownWords.has(form) ? 1 : 0);
       }
       insertMeta.run('data_version', dataVersion);
       insertMeta.run('total_pages', String(pages.length));

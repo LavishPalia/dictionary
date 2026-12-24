@@ -52,20 +52,24 @@ export function loadAgid(file = path.join(SOURCES_DIR, 'infl.txt')): AgidData {
   const lemmaForms = new Map<string, Map<AgidPos, Set<string>>>();
 
   for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^(\S+) ([NVA])\??: (.*)$/);
-    if (!m) continue;
+    const m = line.match(/^(\S+) ([NVA])(\??): (.*)$/);
+    // "hone A?: honer | honest": AGID doubts the word is an adjective at all, so these aren't its forms.
+    if (!m || (m[2] === 'A' && m[3])) continue;
     // Lower-case only: capitalised AGID lemmas are proper nouns (Cadillac, Ephesians).
     const lemma = m[1];
     const pos = m[2] as AgidPos;
     if (!/^[a-z]+(-[a-z]+)*$/.test(lemma)) continue;
 
-    for (const slot of m[3].split('|')) {
+    for (const slot of m[4].split('|')) {
       for (const rawVariant of slot.split(',')) {
         // Strip sense annotations like {be_able}; skip archaic (level 2+) and questionable (?) variants.
         const variant = rawVariant.replace(/\{[^}]*\}/g, '').trim();
         if (!variant || /\?/.test(variant) || /\s[2-9]\b/.test(variant)) continue;
-        const form = variant.replace(/[~<!]/g, '').replace(/\s+\d+$/, '').trim().toLowerCase();
+        const form = variant.replace(/[~<!]/g, '').replace(/\s+[\d.]+$/, '').trim().toLowerCase(); // "leapt 0.1"
         if (!/^[a-z]+(-[a-z]+)*$/.test(form)) continue;
+        // AGID marks what only looks right: "< !" when the form belongs to another word ("din V: dined!<"), "~" for forms
+        // made up by rule, of which only plain plurals are real ("feelings", but not "goon N: goa~").
+        if (/[<!]/.test(variant) || (/~/.test(variant) && !form.endsWith('s'))) continue;
 
         if (!lemmaForms.has(lemma)) lemmaForms.set(lemma, new Map());
         const byPos = lemmaForms.get(lemma)!;
@@ -171,6 +175,11 @@ export class WordNet {
     const key = lemma.toLowerCase().replace(/ /g, '_');
     if (pos) return this.index[pos].has(key);
     return (Object.keys(this.index) as WnPos[]).some((p) => this.index[p].has(key));
+  }
+
+  /** Every single word WordNet has, once. */
+  lemmas(): string[] {
+    return [...new Set((Object.keys(this.index) as WnPos[]).flatMap((pos) => [...this.index[pos].keys()]))].filter((w) => /^[a-z]+$/.test(w));
   }
 
   senseCount(lemma: string, pos: WnPos): number {

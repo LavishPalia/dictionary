@@ -1,13 +1,16 @@
 // Hand-made corrections (data/sources/corrections.jsonl), applied by the build after every generated layer, so they
 // survive regenerating the glosses or examples. One row per word:
-//   { normalized, note, entry?: { field: value, … }, add?: true, example?: { en, hi } }
-// `entry` fixes fields of a word in the book; with `add: true` it is a whole new word. `example` replaces the word's
-// example sentence. Mistakes (a word not in the book, a bad label, Latin letters in the Hindi) stop the build.
+//   { normalized, note, entry?: { field: value, … }, add?: true, rank?: n, example?: { en, hi } }
+// `entry` fixes fields of a word in the book; with `add: true` it is a whole new word. `rank` says how common the word is
+// (1 = the most common of all): for a new word, or one that American word counts call rarer than it is here (mango).
+// `example` replaces the word's example sentence. Mistakes (a word not in the book, a bad label, Latin letters in the
+// Hindi, a name in lower case) stop the build.
 import fs from 'fs';
 import path from 'path';
 import { SOURCES_DIR } from './lexicon';
 import { MAX_DEF, MAX_HI, charLen, OTHER_SCRIPT } from './gloss';
 import { findWord, validateExample, type ExampleRow } from './examples';
+import { isName, withCapitals } from './names';
 import type { DictionaryEntry } from '../../src/lib/types';
 
 export const CORRECTIONS_FILE = path.join(SOURCES_DIR, 'corrections.jsonl');
@@ -22,6 +25,7 @@ export interface Correction {
   /** Why: shown in review, required. */
   note: string;
   add?: boolean;
+  rank?: number;
   entry?: Partial<Record<EntryField, string>>;
   example?: { en: string; hi: string };
 }
@@ -37,14 +41,19 @@ export function loadCorrections(file = CORRECTIONS_FILE): Correction[] {
 export function validateCorrection(c: Correction): string | null {
   if (!c.normalized || c.normalized !== c.normalized.trim().toLowerCase()) return 'normalized must be trimmed lower case';
   if (!c.note?.trim()) return 'note is required';
-  if (!c.entry && !c.example) return 'nothing to correct';
+  if (!c.entry && !c.example && !c.rank) return 'nothing to correct';
   const e = c.entry ?? {};
   for (const key of Object.keys(e)) if (!ENTRY_FIELDS.includes(key as EntryField)) return `unknown entry field "${key}"`;
   if (c.add && ENTRY_FIELDS.some((f) => !e[f]?.trim())) return 'an added word needs headword, pos, pronunciation_deva, definition_en and meaning_hi';
+  if (c.rank !== undefined && (!Number.isInteger(c.rank) || c.rank < 1)) return 'rank is a whole number from 1';
   if (e.headword !== undefined && e.headword.trim().toLowerCase() !== c.normalized) return 'headword does not match normalized';
   if (e.pos !== undefined && !POS_LABELS.has(e.pos)) return `pos "${e.pos}" is not an allowed label`;
-  if (e.definition_en !== undefined && (charLen(e.definition_en) > MAX_DEF || !/^[a-z].*\.$/.test(e.definition_en)))
-    return `definition_en must start lower case, end with a period and be at most ${MAX_DEF} characters`;
+  if (e.definition_en !== undefined) {
+    const first = /^[A-Za-z]+/.exec(e.definition_en)?.[0] ?? '';
+    if (charLen(e.definition_en) > MAX_DEF || !e.definition_en.endsWith('.') || !(first && (first === first.toLowerCase() || isName(first))))
+      return `definition_en must start lower case (or with a name), end with a period and be at most ${MAX_DEF} characters`;
+    if (withCapitals(e.definition_en, c.normalized) !== e.definition_en) return `definition_en has a name in lower case: "${withCapitals(e.definition_en, c.normalized)}"`;
+  }
   for (const f of ['meaning_hi', 'pronunciation_deva'] as const) {
     const v = e[f];
     if (v !== undefined && (!DEVANAGARI.test(v) || OTHER_SCRIPT.test(v))) return `${f} must be Devanagari only`;
@@ -65,8 +74,9 @@ export function applyEntryCorrections(merged: Map<string, Entry>, corrections: C
   for (const c of corrections) {
     const problem = validateCorrection(c);
     if (problem) throw new Error(`corrections.jsonl: "${c.normalized}": ${problem}`);
-    if (!c.entry) continue;
     const current = merged.get(c.normalized);
+    if (!c.add && !current) throw new Error(`corrections.jsonl: "${c.normalized}" is not in the book`);
+    if (!c.entry) continue;
     if (c.add) {
       if (current) throw new Error(`corrections.jsonl: "${c.normalized}" is already in the book; fix its fields instead of adding it`);
       merged.set(c.normalized, {
@@ -75,8 +85,7 @@ export function applyEntryCorrections(merged: Map<string, Entry>, corrections: C
       });
       added.push(c.normalized);
     } else {
-      if (!current) throw new Error(`corrections.jsonl: "${c.normalized}" is not in the book`);
-      merged.set(c.normalized, { ...current, ...c.entry });
+      merged.set(c.normalized, { ...current!, ...c.entry });
       changed.push(c.normalized);
     }
   }

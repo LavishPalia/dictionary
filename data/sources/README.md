@@ -1,17 +1,19 @@
 # data/sources — committed inputs for the offline dictionary pipeline
 
 Everything the build needs is committed here. Third-party raw downloads live in `raw/` (git-ignored) and are
-only needed to regenerate `lemmas.jsonl`; re-fetch them with `bash scripts/fetch-sources.sh`.
+only needed to regenerate `lemmas.jsonl` and `own-words.txt`; re-fetch them with `bash scripts/fetch-sources.sh`.
 
 | File | What it is | Produced by | Licence / attribution |
 | --- | --- | --- | --- |
 | `infl.txt` | AGID inflection database (SCOWL project), lemma → inflected forms | downloaded, pinned | AGID: free use with copyright notice (Kevin Atkinson) |
 | `heteronyms.json` | POS-specific CMUdict phoneme overrides for common heteronyms | hand-curated | Project Panna; phoneme source CMUdict |
 | `lemmas.jsonl` | Ranked headword candidates: lemma, rank, dominant POS, printed POS label, WordNet/CMUdict presence. No raw counts. | `npm run data:lemmas` | derived from SUBTLEX-US (Brysbaert & New 2009; PoS: Brysbaert, New & Keuleers 2012) |
+| `own-words.txt` | Headwords that are also a form of another word but mainly a word of their own (*evening*, *butter*) | `npm run data:own-words` | derived from SUBTLEX-US |
 | `lemma-rejects.jsonl` | High-frequency words dropped as noise (no WordNet sense, not a SCOWL lemma) — for audit | `npm run data:lemmas` | — |
 | `coverage-stats.json` | Coverage of the lemma list by band (content vs function words, CMUdict gaps) | `npm run data:lemmas` | — |
 | `blocklist.txt` | Slurs and explicit vulgarity excluded from headwords | hand-written | Project Panna |
 | `closed-class-words.jsonl` | ~300 function words (pronouns, prepositions, determiners, conjunctions, modals, numbers, interjections) that override generated entries | hand-written | Project Panna / Original Editorial |
+| `corrections.jsonl` | Hand-made fixes to generated entries, and words the generators left out | hand-written | Project Panna |
 | `pilot/` | Phase 1 Gemini gloss pilot: 200 stratified entries, review sheet, summary | `npm run data:pilot` | machine-generated (Gemini) from WordNet 3.1 senses |
 | `review-queue.jsonl` | Entries that failed the length/validation gate after 3 attempts — fix by hand, never truncate | gloss generator | — |
 | `checksums.json` | SHA-256 of pinned inputs | — | — |
@@ -50,14 +52,21 @@ On Windows the database can't be replaced while `npm run dev` has it open, so st
 
 ## Phase 3: pronunciation and inflection lookup
 
-`scripts/phonetics.ts` converts CMUdict ARPAbet phonemes to a Devanagari pronunciation approximation. When a word is
-listed in `heteronyms.json`, the POS-specific pronunciation takes precedence over CMUdict's default. Editorial
-pronunciations remain the source of truth and are regression-checked without being rewritten.
+`build:data` writes each generated word's pronunciation in Devanagari with `scripts/phonetics.ts`: from its sounds in
+CMUdict and, where those leave a choice, from its letters (कैबिन, पॉकेट), with a word made of two kept whole (नोटबुक).
+`scripts/lib/hindi-spellings.ts` holds the words Hindi has long written its own way (पुलिस, होटल); add a word there when
+the rules get it wrong. `heteronyms.json` gives the sounds by part of speech where a spelling has two (*wind*). The
+`pronunciation_deva` in `hindi-glosses.jsonl` is used only for words CMUdict doesn't have. Hand-written entries keep their
+own pronunciations, and are the yardstick in `npm run test:phonetics`.
 
-During `build:data`, AGID inflected forms are linked to matching printed lemmas in `forms`. Exact headwords take
-precedence; a matching inflection appears as a search result for its lemma, and `/word/<inflection>` redirects to
-the canonical headword. Forms with no printed lemma are skipped, so adding the expanded lexicon later will grow
-coverage automatically.
+During `build:data`, words that lead to a printed headword without being one are linked to it in `forms`
+(`scripts/lib/word-links.ts`): AGID's inflected forms, British spellings that share a WordNet sense with the headword
+(*colour* → *color*), and a few other names (*saree* → *sari*). Exact headwords take precedence; a matching form appears
+as a search result for its headword, and `/word/<form>` redirects to it. Forms with no printed headword are skipped, so
+a new entry brings its forms along. When a form leads to the wrong word, add the pair to `UNRELATED` there. "Understand
+a sentence" takes the commoner of the two when a word is both a headword and a form (*left* → *leave*), except for the
+words in `own-words.txt`, which mean themselves; run `npm run data:own-words` after adding or removing entries. Check:
+`npm run test:word-links`.
 
 ## Phase 4: full lexicon
 
@@ -68,3 +77,19 @@ automatically; set `PHASE4_MAX_REQUESTS=1` for a one-batch run. Batches default 
 `GEMINI_BATCH_SIZE`. The generated review sheet `PHASE4_TOP5000_REVIEW.csv` is written after full generation.
 Generated rows stay at `reviewed: 0` until a native Hindi speaker checks them. The generator never runs as part of
 `build:data`, `dev`, or `build`.
+
+## Corrections
+
+`corrections.jsonl` holds the hand-made fixes, one row per word, applied after every generated layer so that they
+survive regenerating it: new values for fields of an entry (`entry`), a new example (`example`), or a whole word that
+was left out (`add: true`, with a `rank` like those in `lemmas.jsonl`; Hindi search, Review and "Understand a sentence"
+go by it). `note` says why. The build stops at a mistake, and at a file whose hash isn't the one in `checksums.json`.
+
+* **Names have capitals** (*Christmas*, *an African mammal*). The generated text came back in lower case, so the build
+  puts them in from the lists in `scripts/lib/names.ts`.
+* **Similar and opposite words fit the sense that is printed.** A pair that holds only for another sense (*mint* and
+  *deal*) goes in `OTHER_SENSE` in `scripts/lib/related.ts`; a generated pair is dropped once the two words no longer
+  share a part of speech.
+
+Checks: `npm run test:corrections` (every row) and `npm run test:book-text` (the text of the whole book: "a" or "an",
+doubled words, capitals, broken letters).
