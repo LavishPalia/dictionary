@@ -1722,11 +1722,12 @@ async function main() {
       seen.gone = !document.querySelector('#page-loading');
       return seen;
     })()`);
-    for (const [name, size, label, inside] of [['desktop', desktop, 'Next spread', '#book-spread-container'], ['phone', phone, 'Next page', '#mobile-page']]) {
+    // The server sends both pages of a spread, so on a phone only a right-hand page's next one is still on its way.
+    for (const [name, size, label, inside, from] of [['desktop', desktop, 'Next spread', '#book-spread-container', CAMEL_PAGE], ['phone', phone, 'Next page', '#mobile-page', SPREAD + 1]]) {
       await reduce(false);
-      await open(`/page/${CAMEL_PAGE}`, size);
+      await open(`/page/${from}`, size);
       await evaluate(`localStorage.setItem('test-slow-pages', '1'); true`);
-      await open(`/page/${CAMEL_PAGE}`, size);
+      await open(`/page/${from}`, size);
       const seen = await slowTurn(label, inside, name === 'phone' ? 700 : 180);
       if (name === 'phone') check('phone: the leaf turns onto ink lines while the next page loads', seen.leafOntoLines, seen);
       check(`${name}: a slow page shows ink lines over the book, and says it is loading`,

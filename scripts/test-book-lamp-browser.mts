@@ -139,9 +139,10 @@ await run('Book lamp', async (t: any) => {
       return heights[`${size.width} ${page}`];
     };
     // The taller page is two lines taller than the one before it and a line taller than the one after; both fit a 360 × 780 screen.
-    const fits = async (page: number) => (await height(P412, page + 1)) - (await height(P412, page)) >= 40 && (await height(P412, page + 1)) - (await height(P412, page + 2)) > 20
+    // The first is a right-hand page: the server sends both pages of a spread, and the phone-turn test needs the next one to load.
+    const fits = async (page: number) => page % 2 === 1 && (await height(P412, page + 1)) - (await height(P412, page)) >= 40 && (await height(P412, page + 1)) - (await height(P412, page + 2)) > 20
       && Math.max(await height(PHONE_SIZES[0], page), await height(PHONE_SIZES[0], page + 1)) < 690;
-    while (!(await fits(SHORT))) SHORT++;
+    while (!(await fits(SHORT))) SHORT++; // a new word moves the pages after it on, never back
     TALL = SHORT + 1;
     const { first_headword: word } = await (await fetch(`${BASE}/api/page/${SHORT}`)).json(); // what the phone-turn test searches for
     fs.writeFileSync(FIXTURE, JSON.stringify({ pages: { short: SHORT, tall: TALL, word }, ...await measure() }, null, 2) + '\n');
