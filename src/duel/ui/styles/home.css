@@ -37,7 +37,9 @@ html[data-light="evening"] .duel-page {
 .hero-line { font: 22px/1.15 var(--font-fell-sc); color: var(--binding); }
 .hero-sub { font-size: 15px; color: var(--pg-muted); }
 .hero-flame { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 14px; color: var(--crimson); }
-.mini { display: grid; width: 72px; aspect-ratio: 8 / 10; gap: 1px; padding: 2px; background: #c9ccd1; border-radius: 4px; }
+.hero-sub.hi { font: 14.5px/1.35 var(--font-deva); }
+.hero-skip { grid-column: 1 / -1; font-size: 15px; }
+.mini { display: grid; width: 72px; gap: 1px; padding: 2px; background: #c9ccd1; border-radius: 4px; }
 .mini i { background: #fff; }
 .mini i.c { background: #e8ecf1; }
 .mini i.g { background: #5b616b; }

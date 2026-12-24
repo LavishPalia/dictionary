@@ -36,6 +36,8 @@ export interface Snapshot {
   sheet: Sheet;
   /** Input is locked: a sequence is playing. */
   busy: boolean;
+  /** The tiles just submitted are being judged: they are still in `pending`, and `state` is the one before them. */
+  judging: boolean;
   /** Rack slots whose new tiles are not shown yet: they arrive after Quill's turn. */
   held: number[];
   balance: { hint: number; word: number };

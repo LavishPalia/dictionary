@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Platform } from '../../platform/types';
 import { readSettings, SETTINGS_KEY, type DuelSettings } from '../../settings';
-import type { Nav } from '../dates';
+import { FIRST_AGAIN, type Nav } from '../dates';
 import { RenameSheet } from '../ranks/RenameSheet';
 import { useNet } from '../ranks/WeekCard';
 import { BackBar } from './BackBar';
@@ -48,8 +48,8 @@ export function Settings({ platform, nav, back }: { platform: Platform; nav: Nav
         <a className="set-row" href="/play/how" onClick={go('/play/how')}>
           <span><b>How to play</b><small>Rules, scoring and the help tools</small></span><i aria-hidden="true">›</i>
         </a>
-        <a className="set-row" href="/play/game/today?guide=1" onClick={go('/play/game/today?guide=1')}>
-          <span><b>Replay the first-game guide</b><small>The tips from your first duel</small></span><i aria-hidden="true">›</i>
+        <a className="set-row" id="set-first" href={FIRST_AGAIN} onClick={go(FIRST_AGAIN)}>
+          <span><b>Play the first duel again</b><small>The small board, with its guide</small></span><i aria-hidden="true">›</i>
         </a>
         <div className="set-row">
           <span><b>Credits</b><small>Clue pictures: Twemoji, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener noreferrer" target="_blank">CC BY 4.0</a>. Sounds: Kenney, CC0</small></span>

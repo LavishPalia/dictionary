@@ -8,9 +8,11 @@ import type { FxLayer, Motion } from '../fx/layer';
 import type { Stage } from '../fx/stage';
 import { longDate, type Nav } from '../dates';
 import { turnStats } from '../controller/selectors';
-import { readResults, RESULTS_KEY } from '../../progress';
-import { CoachLayer, LaterTip } from '../guide/CoachLayer';
-import { GUIDE_KEY, nextTip, readGuide } from '../guide/tips';
+import { FIRST, GUIDE_KEY, readResults, RESULTS_KEY } from '../../progress';
+import { FIRST_WORD } from '../guide/first';
+import { GuideCard, GuideHand, useGuide } from '../guide/GuideCard';
+import { LaterTip } from '../guide/LaterTip';
+import { endFirst, nextTip, readGuide, skipFirst } from '../guide/tips';
 import { ActionRow } from './ActionRow';
 import { Board } from './Board';
 import { ClueList } from './ClueList';
@@ -23,7 +25,9 @@ import { Rack } from './Rack';
 import { ScoreBar } from './ScoreBar';
 import { useSnapshot } from './useController';
 
-const MAX_CELL = 42, MAX_BOOK_CELL = 54, MIN_CELL = 26, MAX_TILE = 56, TILE_GAP = 8;
+/** The largest square on a daily's 8 columns; a smaller board's squares grow to the same width overall. */
+const MAX_CELL = 42, MAX_BOOK_CELL = 54, MAX_COLS = 8;
+const MIN_CELL = 26, MAX_TILE = 56, TILE_GAP = 8;
 
 /** The desktop book's size: the same as `@media` in styles/book.css. */
 const BOOK = '(min-width: 1000px) and (min-height: 700px)';
@@ -45,7 +49,8 @@ function useFit(root: React.RefObject<HTMLDivElement | null>, area: React.RefObj
       const r = root.current, a = area.current;
       if (!r || !a) return;
       const w = (book ? a.clientWidth : r.clientWidth) - 16, h = a.clientHeight - 8;
-      const cell = Math.max(MIN_CELL, Math.min(book ? MAX_BOOK_CELL : MAX_CELL, Math.floor(Math.min(w / p.cols, h / p.rows))));
+      const max = Math.floor((book ? MAX_BOOK_CELL : MAX_CELL) * MAX_COLS / p.cols);
+      const cell = Math.max(MIN_CELL, Math.min(max, Math.floor(Math.min(w / p.cols, h / p.rows))));
       const tileW = Math.min(MAX_TILE, Math.floor((r.clientWidth - 40 - 4 * TILE_GAP) / 5));
       r.style.setProperty('--cell', `${cell}px`);
       r.style.setProperty('--tileW', `${tileW}px`);
@@ -63,30 +68,28 @@ function useFit(root: React.RefObject<HTMLDivElement | null>, area: React.RefObj
 }
 
 /** The game screen (UI-DESIGN §3.3 as changed by §0), phone first; desktop shows the same column, centred. */
-export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platform, nav, guide, tips }: {
-  p: Puzzle; date: string; practice: boolean; ctl: GameController; stage: Stage; layer: FxLayer; motion: Motion; platform: Platform; nav: Nav; guide: boolean; tips: boolean;
+export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platform, nav, tips, onSkip }: {
+  p: Puzzle; date: string; practice: boolean; ctl: GameController; stage: Stage; layer: FxLayer; motion: Motion; platform: Platform; nav: Nav; tips: boolean;
+  /** The first duel was skipped: go on to the day that was asked for. */
+  onSkip: () => void;
 }) {
   const snap = useSnapshot(ctl);
   // A game already finished when the screen opens shows its end at once, with no arrival.
   const finishedAtOpen = useRef(snap.state.over);
   if (!snap.state.over) finishedAtOpen.current = false;
   const [seen, setSeen] = useState(() => readGuide(platform.storage.get(GUIDE_KEY)));
-  // Someone with results already knows the game (a backup restored without its guide state, say).
-  const [wantCoach, setCoach] = useState(() => guide || (tips && !seen.coach && readResults(platform.storage.get(RESULTS_KEY)).length === 0));
-  // Over a finished game's end screen it would have nothing to point at, so it waits for the next game.
-  const coach = wantCoach && !snap.state.over;
-  const endCoach = () => {
-    const next = { ...seen, coach: true };
-    setSeen(next);
-    platform.storage.set(GUIDE_KEY, next);
-    setCoach(false);
-    const q = new URLSearchParams(location.search);
-    if (q.has('guide')) { q.delete('guide'); history.replaceState({ duelMoves: history.state?.duelMoves }, '', location.pathname + (q.size ? `?${q}` : '')); }
-  };
+  // The first duel: one line at a time above the board says what to do next, and nothing else interrupts.
+  const first = date === FIRST;
+  const guide = useGuide(p, snap, first);
+  const [handled, setHandled] = useState(false);
+  useEffect(() => { if (first && snap.state.over) endFirst(platform.storage); }, [first, snap.state.over, platform]);
+  // Typed letters go into the word the guide asks for.
+  useEffect(() => { if (first && !ctl.snapshot().state.log.length) ctl.select(FIRST_WORD); }, [first, ctl, snap.state.seed]);
   const logLength = snap.state.log.length;
-  const tip = useMemo(() => (tips && !snap.state.over ? nextTip(new Set(seen.tips), { ...turnStats(p, snap.state), finished: 0 }) : null),
+  const tip = useMemo(() => (tips && !first && !snap.state.over
+    ? nextTip(new Set(seen.tips), { ...turnStats(p, snap.state), finished: 0, firstDaily: !readResults(platform.storage.get(RESULTS_KEY)).length }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tips, p, logLength, seen.tips, snap.state.over]);
+    [tips, first, p, logLength, seen.tips, snap.state.over]);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const input = useRef<Input | null>(null);
@@ -104,12 +107,13 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
   const onPointerDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement;
     if (!t.closest('.duel-cl')) ctl.closeZoom();
+    if (t.closest('.duel-tile, .duel-l')) setHandled(true);
     // Word mode ends with a tap anywhere but a clue or the Word button (UI-DESIGN §3.3).
     if (ctl.snapshot().wordMode && !t.closest('.duel-clue, [data-clue], [data-act="word"]')) ctl.exitWordMode();
   };
 
   // While a sheet is open, everything behind it is out of reach (focus, taps, screen readers).
-  const behind = snap.sheet !== null || coach || (snap.state.over && !snap.busy);
+  const behind = snap.sheet !== null || (snap.state.over && !snap.busy);
   return (
     <div className={`duel-game${snap.busy ? ' busy' : ''}`} ref={root} onPointerDownCapture={onPointerDown}>
       <div className="duel-main" inert={behind}>
@@ -117,7 +121,7 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
         <a className="ib" href="/play" aria-label="Back to the game home" onClick={(e) => { e.preventDefault(); nav('/play'); }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </a>
-        {practice
+        {first ? <h1 className="ttl"><b>Your first duel</b><i>A small board, to learn the game</i></h1> : practice
           ? <h1 className="ttl"><b>Practice duel</b><i>No daily puzzle for {longDate(date)}</i></h1>
           : <h1 className="ttl"><b>Daily Duel</b><i>{longDate(date)}</i></h1>}
         <a className="ib" href="/play/settings" aria-label="Settings" onClick={(e) => { e.preventDefault(); nav('/play/settings'); }}>
@@ -125,21 +129,24 @@ export function GameScreen({ p, date, practice, ctl, stage, layer, motion, platf
         </a>
       </header>
       <ScoreBar snap={snap} stage={stage} />
+      {guide && <GuideCard line={guide.says} onSkip={() => { skipFirst(platform); onSkip(); }} />}
       <div className="duel-boardarea" ref={area} onClick={(e) => { if (e.target === e.currentTarget) ctl.tapOutside(); }}>
-        <Board p={p} snap={snap} ctl={ctl} stage={stage} onCell={onCell} />
+        <Board p={p} snap={snap} ctl={ctl} stage={stage} onCell={onCell} guide={guide?.now?.cell} />
       </div>
       {book && <ClueList p={p} snap={snap} ctl={ctl} />}
-      <Rack snap={snap} ctl={ctl} stage={stage} />
-      <ActionRow snap={snap} ctl={ctl} />
+      <Rack snap={snap} ctl={ctl} stage={stage} guide={guide?.now?.rackSlot} />
+      <ActionRow snap={snap} ctl={ctl} free={first} next={guide?.now?.submit ?? false} />
       {book && <p className="duel-keys">A–Z type into the answer · ⌫ take back · Tab next clue · Enter submit</p>}
       </div>
+      {guide?.now?.k === 'tile' && guide.now.rackSlot !== undefined && guide.now.cell !== undefined && !handled && !motion.reduced && (
+        <GuideHand stage={stage} letter={p.solution[guide.now.cell]} from={guide.now.rackSlot} to={guide.now.cell} />
+      )}
       {snap.zoom !== null && <ClueZoom p={p} cell={snap.zoom} stage={stage} />}
       {snap.sheet?.k === 'swap' && <SwapSheet snap={snap} ctl={ctl} motion={motion} />}
       {snap.sheet?.k === 'help' && <HelpSheet balance={snap.balance} want={snap.sheet.want} onClose={() => ctl.closeSheet()} />}
-      {snap.sheet?.k === 'reveal' && <WordConfirm p={p} slot={snap.sheet.slot} ctl={ctl} />}
+      {snap.sheet?.k === 'reveal' && <WordConfirm p={p} slot={snap.sheet.slot} ctl={ctl} free={first} />}
       {snap.state.over && !snap.busy && <EndScreen p={p} date={date} practice={practice} snap={snap} ctl={ctl} platform={platform} layer={layer} instant={finishedAtOpen.current} nav={nav} />}
-      {coach && <CoachLayer onDone={endCoach} />}
-      {tip && !coach && !snap.busy && (
+      {tip && !snap.busy && (
         <LaterTip id={tip} onDismiss={() => { const next = { ...seen, tips: [...seen.tips, tip] }; setSeen(next); platform.storage.set(GUIDE_KEY, next); }} />
       )}
       <div className="duel-rotate" role="status">

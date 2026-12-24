@@ -7,6 +7,7 @@ import { webHelp } from '../src/duel/platform/web/help';
 import { webNet } from '../src/duel/platform/web/net';
 import { OUTBOX_KEY, readOutbox } from '../src/duel/net-rules';
 import { turnStats, wordReview } from '../src/duel/ui/controller/selectors';
+import { FIRST_SEED, guideLine } from '../src/duel/ui/guide/first';
 import { nextTip } from '../src/duel/ui/guide/tips';
 import { endCopy } from '../src/duel/ui/end/copy';
 import { GameController } from '../src/duel/ui/controller/controller';
@@ -15,8 +16,9 @@ import { hintCells, nextEmpty, wordCandidates } from '../src/duel/ui/controller/
 import type { Director, SavedGame } from '../src/duel/ui/controller/types';
 import { readFlags } from '../src/duel/ui/flags';
 import { pickTier, shouldStepDown } from '../src/duel/ui/fx/tier';
-import { readResults, RESULTS_KEY } from '../src/duel/progress';
+import { FIRST, gameKey, readResults, RESULTS_KEY } from '../src/duel/progress';
 import { daysToSave, filesNamed } from '../src/duel/platform/web/offline';
+import { screenTitle } from '../src/duel/ui/announce';
 import { istToday, landingPath, parsePath } from '../src/duel/ui/router';
 
 let failures = 0;
@@ -42,11 +44,14 @@ async function main() {
   check('today opens', (parsePath('/play/game/2026-11-01', '2026-11-01') as any).date === '2026-11-01');
   for (const bad of ['/play/game/2026-11-02', '/play/game/banana', '/play/game/2026-02-30', '/play/nowhere'])
     check(`${bad} → today`, (parsePath(bad, '2026-11-01') as any).redirect === '/play/game/2026-11-01');
+  check('/play/game/first is the first duel, on any day', JSON.stringify(parsePath('/play/game/first', '2026-11-01')) === JSON.stringify({ screen: 'game', date: FIRST }) && 'redirect' in parsePath('/play/game/First', '2026-11-01'));
+  check('its page title names it, not a date', screenTitle({ screen: 'game', date: FIRST }) === 'Your first duel · Panna Duel' && screenTitle({ screen: 'game', date: '2026-11-01' }) === '1 November · Panna Duel');
   check('/play/ranks opens the ranks', JSON.stringify(parsePath('/play/ranks', '2026-11-01')) === JSON.stringify({ screen: 'ranks' }));
 
   // ── Flags ──
   check('seed flag', readFlags('?seed=7').seed === 7 && readFlags('?seed=7').test && !readFlags('').test);
   check('bad seed ignored', readFlags('?seed=-1').seed === undefined && readFlags('?seed=4294967296').seed === undefined && readFlags('?seed=1.5').seed === undefined);
+  check('tips flag: the one-time tips stay on with a fixed seed', readFlags('?seed=7&tips=1').tips && !readFlags('?seed=7').tips);
   check('tier and perf flags', readFlags('?tier=lite&perf=1').tier === 'lite' && readFlags('?perf=1').perf && readFlags('?tier=fast').tier === undefined);
 
   // ── Quality tiers ──
@@ -60,6 +65,7 @@ async function main() {
   check('no frames → stay', !shouldStepDown([]));
 
   await controllerChecks();
+  await firstDuelChecks();
 
   if (failures) { console.error(`\n${failures} failed`); process.exit(1); }
   console.log('\nAll duel controller checks passed.');
@@ -325,6 +331,7 @@ async function controllerChecks() {
   {
     const none = { wrongOrPass: 0, dryTurns: 0, passes: 0, finished: 0 };
     check('tips: none at the start', nextTip(new Set(), none) === null);
+    check('tips: two clues to a square, on the first daily board', nextTip(new Set(), { ...none, firstDaily: true }) === 'clues' && nextTip(new Set(['clues']), { ...none, firstDaily: true }) === null);
     check('tips: Hint after the first wrong tile or pass', nextTip(new Set(), { ...none, wrongOrPass: 1 }) === 'hint');
     check('tips: Word after two turns without a right tile', nextTip(new Set(['hint']), { ...none, wrongOrPass: 2, dryTurns: 2 }) === 'word');
     check('tips: Swap after a second pass', nextTip(new Set(['hint', 'word']), { ...none, wrongOrPass: 2, dryTurns: 2, passes: 2 }) === 'swap');
@@ -397,10 +404,140 @@ async function controllerChecks() {
     check('Tab moves to the next open answer', c.selectNext(1) && c.snapshot().selected === open[1]);
   }
 
+  // the counts sent as a game goes: a step only, each once, in order
+  {
+    const counted: string[] = [], pf = memoryPlatform();
+    pf.track = (name, props) => { counted.push(`${name}:${props.step ?? props.result ?? ''}:${props.mode}`); };
+    const c = new GameController(p0, DATE, pf, new NullDirector(), { seed: 123 });
+    check('counts: a new deal is a start', counted.join() === 'duel_started::daily', counted);
+    const [t] = correctPlacements(c);
+    c.place(t.rackSlot, t.cell); c.takeBackAll(); c.place(t.rackSlot, t.cell);
+    check('counts: the first tile, once', counted.join() === 'duel_started::daily,duel_progress:tile:daily', counted);
+    new GameController(p0, DATE, pf, new NullDirector());
+    check('counts: Continue is no new start', counted.length === 2, counted);
+    for (let turns = 0; turns < 80 && !c.snapshot().state.over; turns++) {
+      for (const x of correctPlacements(c)) c.place(x.rackSlot, x.cell);
+      if (c.snapshot().pending.length) await c.submit(); else await c.pass();
+    }
+    check('counts: then submit, a quarter, half, three quarters and the end, each once', /^duel_started::daily,duel_progress:tile:daily,duel_progress:submit:daily,duel_progress:quarter:daily,duel_progress:half:daily,duel_progress:three_quarters:daily,duel_finished:(won|lost|tied):daily$/.test(counted.join()), counted);
+    counted.length = 0;
+    c.newGame();
+    c.place(0, anEmpty(c));
+    check('counts: Play again starts over', counted.join() === 'duel_started::daily,duel_progress:tile:daily', counted);
+    new GameController(p0, '2026-11-02', pf, new NullDirector(), { practice: true });
+    check('counts: a practice game says so', counted[2] === 'duel_started::practice', counted);
+  }
+
   // subscribe
   let heard = 0; const off = c.subscribe(() => heard++);
   c.place(0, anEmpty(c)); off(); c.takeBackAll();
   check('subscribers hear rest-state changes and can leave', heard === 1);
+}
+
+// ── The first duel: its guide, its free help, and nothing won ──
+async function firstDuelChecks() {
+  const p = JSON.parse(readFileSync('data/duel/first.json', 'utf8')) as Puzzle;
+  const deal = (seed = FIRST_SEED) => {
+    const pf = memoryPlatform(), counted: string[] = [];
+    pf.track = (name, props) => { counted.push(`${name}:${props.step ?? props.result ?? ''}:${props.mode}`); };
+    pf.help.spend('hint'); pf.help.spend('word'); // no help left: the first duel's is free
+    // The line at each moment: while a turn plays, as each part of it ends.
+    const during: (string | null)[] = [];
+    const note = async () => { during.push(guideLine(p, c.snapshot())?.k ?? null); };
+    const c: GameController = new GameController(p, FIRST, pf, { resolve: note, arrive: note, toast() {} }, { seed });
+    const line = () => guideLine(p, c.snapshot());
+    const slotOf = (l: string) => c.snapshot().state.racks.you.findIndex((x, i) => x === l && !c.snapshot().pending.some(t => t.rackSlot === i));
+    const put = (l: string, cell: CellId) => c.place(slotOf(l), cell);
+    return { pf, counted, during, c, line, slotOf, put };
+  };
+
+  {
+    const { pf, counted, during, c, line, slotOf, put } = deal();
+    check('first: the first line names the clue, the tile and the square', line()?.k === 'tile' && line()?.en === 'The clue ⭐ says STAR. Drag T to the glowing square.' && line()?.cell === 7 && line()?.rackSlot === slotOf('T'), line());
+    c.lift(slotOf('T'));
+    check('first: with T lifted, tap the square', line()?.k === 'tap' && line()?.cell === 7, line());
+    c.lift(slotOf('H'));
+    check('first: another tile lifted is named, and T still asked for', line()?.en === 'That’s H. Pick up T instead.' && line()?.rackSlot === slotOf('T'), line());
+    c.lift(null);
+    put('H', 7);
+    check('first: a wrong tile in the word: take it back', line()?.k === 'wrong-square' && line()?.en === 'That square needs T. Tap the H to take it back.' && line()?.cell === undefined, line());
+    c.takeBackAll();
+    put('T', 11);
+    check('first: T put elsewhere is still asked for, with no tile in the rack to ring', line()?.k === 'tile' && line()?.cell === 7 && line()?.rackSlot === undefined, line());
+    c.takeBackAll();
+    put('A', 8);
+    check('first: any order will do: with A down, T is next', line()?.k === 'next' && line()?.cell === 7, line());
+    put('T', 7);
+    check('first: then the last letter', line()?.k === 'last' && line()?.en === 'Now R, to finish STAR.' && line()?.cell === 9, line());
+    put('R', 9);
+    check('first: the word is spelt: Submit', line()?.k === 'submit' && line()?.submit === true && line()?.cell === undefined, line());
+    let scored: string | undefined;
+    const off = c.subscribe(() => { if (c.snapshot().judging) scored ??= line()?.en; });
+    await c.submit();
+    off();
+    check('first: the points are added up while they fly', scored === '3 right letters +3 · STAR finished +4 · Now Professor Quill plays', scored);
+    check('first: nothing new is said until your next turn', during[0] === 'scored' && during.slice(1).every(k => k === null) && !c.snapshot().judging, during);
+    check('first: then your turn, with the pictures your tiles can finish', line()?.k === 'your-turn' && line()?.en === 'Blue letters are his. Your turn! Your tiles can finish 🍐 and 🚢.', line());
+    check('first: a reload says the same', guideLine(p, new GameController(p, FIRST, pf, new NullDirector()).snapshot())?.en === line()?.en);
+    for (const [l, cell] of [['H', 11], ['I', 16], ['P', 21], ['E', 22]] as [string, CellId][]) put(l, cell);
+    check('first: the line holds while tiles go down', line()?.k === 'your-turn', line());
+    put('D', 17);
+    check('first: all five placed', line()?.k === 'all-five' && line()?.submit === true, line());
+    scored = undefined;
+    const off2 = c.subscribe(() => { if (c.snapshot().judging) scored ??= line()?.en; });
+    await c.submit();
+    off2();
+    check('first: three words and the empty hand are added up', scored === '5 right letters +5 · 3 words finished +12 · all five +5 · Now Professor Quill plays', scored);
+    check('first: won, and no line after the end', c.snapshot().state.over && c.snapshot().state.scores.you > c.snapshot().state.scores.quill && line() === null, c.snapshot().state.scores);
+    check('first: a win records, sends and earns nothing', !pf.storage.has(RESULTS_KEY) && !pf.storage.has(OUTBOX_KEY) && c.snapshot().rewards === null && pf.help.balance().hint === 0);
+    check('first: its save stands apart from the days', pf.storage.get<SavedGame>(gameKey(FIRST))?.over === true && pf.storage.get<SavedGame>(gameKey(FIRST))?.puzzleId === 'first');
+    check('first: counted as the first duel', counted[0] === 'duel_started::first' && counted[counted.length - 1] === 'duel_finished:won:first', counted);
+    c.newGame();
+    check('first: Play again deals other tiles', c.snapshot().state.seed !== FIRST_SEED && !c.snapshot().state.log.length);
+  }
+  {
+    const { pf, c, line, put } = deal();
+    await c.hint();
+    check('first: Hint is free, and says which squares glow', c.snapshot().hintOn && c.snapshot().sheet === null && line()?.k === 'hint' && line()?.cell === undefined, line());
+    put('T', 7); put('A', 8); put('R', 9);
+    check('first: with Hint on, the finished word still asks for Submit', line()?.k === 'submit', line());
+    c.enterWordMode();
+    check('first: Word is free too', c.snapshot().wordMode && c.snapshot().sheet === null);
+    let during: string | null | undefined;
+    const off = c.subscribe(() => { if (c.snapshot().busy) during ??= line()?.k ?? null; });
+    await c.reveal('d:1:1');
+    off();
+    check('first: a revealed word is not taken for a turn', during === null && c.snapshot().state.ghosts.length === 1 && c.snapshot().pending.length === 3, during);
+    check('first: no help was spent', pf.help.balance().hint === 0 && pf.help.balance().word === 0);
+  }
+  {
+    const { c, line, put } = deal();
+    put('T', 7); put('A', 9);
+    await c.submit();
+    check('first: after a wrong tile, what it cost and where help is', line()?.k === 'wrong', line());
+    await c.pass();
+    check('first: after a pass, Hint is offered', line()?.k === 'stuck', line());
+    for (let i = 0; i < 40 && !c.snapshot().state.over && line()?.k !== 'later'; i++) {
+      const { state } = c.snapshot(), slot = state.racks.you.findIndex(l => l !== null), cell = emptyCells(p, state).find(x => p.solution[x] === state.racks.you[slot]);
+      if (cell === undefined) break;
+      c.place(slot, cell);
+      await c.submit();
+    }
+    check('first: later, how it is won', line()?.k === 'later', line());
+  }
+  // Whatever is played, on any deal: a line whenever it is your turn, in both languages, and none names a tile you don't hold.
+  let bad: unknown = null;
+  for (let seed = 1; seed <= 40 && !bad; seed++) {
+    const { c, line } = deal(seed);
+    for (let i = 0; i < 60 && !c.snapshot().state.over && !bad; i++) {
+      const { state } = c.snapshot(), l = line();
+      if (!l || !l.en || !/[ऀ-ॿ]/.test(l.hi) || (l.rackSlot !== undefined && state.racks.you[l.rackSlot] !== p.solution[l.cell!])) bad = { seed, i, l };
+      const open = emptyCells(p, state), slots = state.racks.you.flatMap((x, k) => (x === null ? [] : [k]));
+      if (i % 4 === 3) await c.pass();
+      else { slots.slice(0, 1 + (i % 3)).forEach((s, k) => { const cell = open.filter(x => !c.snapshot().pending.some(t => t.cell === x))[(seed * 7 + i * 3 + k) % Math.max(1, open.length - k)]; if (cell !== undefined) c.place(s, cell); }); await c.submit(); }
+    }
+  }
+  check('first: on 40 other deals played at random, there is always a true line', bad === null, bad);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

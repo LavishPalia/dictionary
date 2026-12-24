@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Puzzle } from '../../engine';
 import type { ClientSchedule, Platform } from '../../platform/types';
 import { dayHref } from '../../platform/web/entry';
-import { gameKey, istToday, readResults, RESULTS_KEY, streak, wonDays } from '../../progress';
+import { FIRST, istToday, playDate, readResults, RESULTS_KEY, streak, wonDays } from '../../progress';
 import type { GameController } from '../controller/controller';
 import type { Snapshot } from '../controller/types';
 import { dayMonth, type Nav } from '../dates';
@@ -85,7 +85,9 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const goNext = () => nav(next ? dayHref(next, schedule, platform.storage) : '/play');
+  // The first duel leads on to the daily: today's, or the latest day still open.
+  const first = date === FIRST, daily = first && schedule ? playDate(Object.keys(schedule.dates), won, today) : today;
+  const goNext = () => nav(first ? dayHref(daily, schedule, platform.storage) : next ? dayHref(next, schedule, platform.storage) : '/play');
   const nextLabel = next ? `${dayMonth(next)} · not yet won` : 'Pick a day on the calendar';
   const replay = () => ctl.newGame();
   const flame = streak(won, today);
@@ -128,7 +130,7 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
         <a className="ib" href="/play" aria-label="Close" onClick={(e) => { e.preventDefault(); nav('/play'); }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </a>
-        <div className="ttl"><b>{practice ? 'Practice duel' : 'Daily Duel'}</b><i>{dayMonth(date)}</i></div>
+        <div className="ttl"><b>{first ? 'Your first duel' : practice ? 'Practice duel' : 'Daily Duel'}</b><i>{first ? 'A small board, to learn the game' : dayMonth(date)}</i></div>
         <span className="ib" aria-hidden="true" />
       </header>
 
@@ -178,10 +180,15 @@ export function EndScreen({ p, date, practice, snap, ctl, platform, layer, insta
       <div role="status">{toast && <div className="page-toast">{toast}</div>}</div>
 
       <footer className="end-foot">
-        {copy.kind === 'win' && !practice
+        {first && copy.kind !== 'loss'
+          ? <button type="button" className="bigbtn pri" data-end="next" onClick={goNext}>{daily === today ? 'Play today’s duel' : `Play ${dayMonth(daily)}`}<small>A bigger board, new every day</small></button>
+          : copy.kind === 'win' && !practice
           ? <button type="button" className="bigbtn pri" data-end="next" onClick={goNext}>Next puzzle<small>{nextLabel}</small></button>
-          : <button type="button" className="bigbtn pri" data-end="replay" onClick={replay}>{copy.kind === 'win' ? 'Play again' : 'Replay'}<small>{copy.kind === 'tie' ? 'Break the tie' : 'Same puzzle, fresh tiles'}</small></button>}
+          : <button type="button" className="bigbtn pri" data-end="replay" onClick={replay}>{copy.kind === 'win' || first ? 'Play again' : 'Replay'}<small>{copy.kind === 'tie' ? 'Break the tie' : first ? 'Same board, fresh tiles' : 'Same puzzle, fresh tiles'}</small></button>}
         <div className="end-foot2">
+          {first && (copy.kind === 'loss'
+            ? <button type="button" data-end="next" onClick={goNext}>{daily === today ? 'Today’s duel' : dayMonth(daily)} ›</button>
+            : <button type="button" data-end="replay" onClick={replay}>Play again</button>)}
           {copy.kind !== 'win' && !practice && <button type="button" data-end="next" onClick={goNext}>Next ›</button>}
           <button type="button" data-end="calendar" onClick={() => nav('/play')}>Calendar</button>
           {!practice && <button type="button" data-end="ranks" onClick={() => nav('/play/ranks')}>Ranks</button>}

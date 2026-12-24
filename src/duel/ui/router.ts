@@ -1,11 +1,12 @@
 // The Duel's own little router on top of the History API, so the same package can mount outside Next.
-// /play is the game home, /play/game/YYYY-MM-DD plays a day, /play/settings, /play/how and /play/ranks are what they say.
-// Everything else lands on today's game.
+// /play is the game home, /play/game/YYYY-MM-DD plays a day and /play/game/first the first duel; /play/settings, /play/how
+// and /play/ranks are what they say. Everything else lands on today's game.
 
-import { istToday } from '../progress';
+import { FIRST, istToday } from '../progress';
 
 export { istToday };
 
+/** A game's `date` is a day, or FIRST. */
 export type Route = { screen: 'home' } | { screen: 'settings' } | { screen: 'how' } | { screen: 'ranks' } | { screen: 'game'; date: string } | { redirect: string };
 
 /** A real calendar date, written YYYY-MM-DD (so 2026-02-30 is not one). */
@@ -25,7 +26,7 @@ export function parsePath(path: string, today: string): Route {
   const m = /^\/play\/game\/([^/]+)\/?$/.exec(path);
   if (!m) return toToday;
   const date = m[1];
-  if (!isDate(date) || date > today) return toToday;
+  if (date !== FIRST && (!isDate(date) || date > today)) return toToday;
   return { screen: 'game', date };
 }
 

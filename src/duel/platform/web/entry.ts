@@ -3,7 +3,7 @@
 import { RULES_ID } from '../../engine';
 import type { SavedGame } from '../../ui/controller/types';
 import { earnInto, HELP, HELP_KEY, readWallet } from '../../help-rules';
-import { gameKey, istToday, playDate, readResults, RESULTS_KEY, SEEN_KEY, streak, wonDays } from '../../progress';
+import { FIRST, FIRST_KEY, gameKey, guideDone, GUIDE_KEY, istToday, playDate, readResults, RESULTS_KEY, SEEN_KEY, streak, wonDays } from '../../progress';
 import type { ClientSchedule, Storage } from '../types';
 
 /** Launched 5 Nov 2026. While false, production shows the way in only on devices that have opened /play. */
@@ -35,6 +35,8 @@ type Scores = { you: number; quill: number };
 /** `next`: the day Play opens, when it isn't today (an open past daily), and `nextHref` the way to it. */
 export type TodayDuel = { date: string; practice: boolean; streak: number; next: string | null; nextHref: string | null } & (
   | { state: 'new' }
+  /** Someone new to the game: their way in is the first duel. `playing`: they have made a move in it. */
+  | ({ state: 'first'; playing: boolean } & Scores)
   | ({ state: 'playing' } & Scores)
   /** `replaying`: a fresh game of the won day is under way. */
   | ({ state: 'won'; replaying: boolean } & Scores)
@@ -60,8 +62,22 @@ export function dayHref(date: string, schedule: ClientSchedule | null, storage: 
   return `/play/game/${date}${save?.over ? '?fresh=1' : ''}`;
 }
 
-/** Today's duel for the Today card. `schedule` is null when it couldn't be loaded: today's save is then trusted. */
-export function todayDuel(today: string, schedule: ClientSchedule | null, storage: Storage): TodayDuel {
+/**
+ * Whether someone is new to the game, so that playing `date` leads them to the first duel: they haven't finished or
+ * skipped it, have no finished daily, and have made no move on that day.
+ */
+export function newcomer(storage: Storage, date: string): boolean {
+  if (guideDone(storage.get(GUIDE_KEY)) || readResults(storage.get(RESULTS_KEY)).length) return false;
+  if (matchingSave(storage.get(gameKey(FIRST)), FIRST_KEY)?.over) return false;
+  const log = storage.get<SavedGame>(gameKey(date))?.log;
+  return !(Array.isArray(log) && log.length);
+}
+
+/**
+ * Today's duel for the Today card. `schedule` is null when it couldn't be loaded: today's save is then trusted.
+ * `lead`: whether someone new is led to the first duel.
+ */
+export function todayDuel(today: string, schedule: ClientSchedule | null, storage: Storage, lead = true): TodayDuel {
   const raw = storage.get<SavedGame>(gameKey(today));
   const key = schedule?.dates[today];
   const practice = schedule ? !key : raw?.puzzleId === PRACTICE_KEY.split('.')[0];
@@ -70,6 +86,11 @@ export function todayDuel(today: string, schedule: ClientSchedule | null, storag
   const open = playDate(Object.keys(schedule?.dates ?? {}), won, today);
   const next = open === today ? null : open;
   const base = { date: today, practice, streak: streak(won, today), next, nextHref: next && dayHref(next, schedule, storage) };
+
+  if (lead && newcomer(storage, today)) {
+    const first = matchingSave(storage.get(gameKey(FIRST)), FIRST_KEY);
+    return { ...base, state: 'first', playing: !!first?.log?.length, you: first?.score?.you ?? 0, quill: first?.score?.quill ?? 0 };
+  }
 
   const save = matchingSave(raw, schedule ? key ?? PRACTICE_KEY : null);
   const score = save?.score;
@@ -84,17 +105,21 @@ export function todayDuel(today: string, schedule: ClientSchedule | null, storag
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const dayMonth = (date: string) => `${Number(date.slice(8))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
 
+const scoreLine = (d: Scores) => d.you > d.quill ? `You lead ${d.you} to ${d.quill}` : d.you < d.quill ? `Quill leads ${d.quill} to ${d.you}` : `Level at ${d.you}`;
+
 /** The headline of a TodayDuel, on the Today card and the game home. */
 export function duelLine(d: TodayDuel): string {
   switch (d.state) {
     case 'new': return !d.practice ? 'Today’s puzzle is ready' : d.next ? 'No new puzzle today' : 'Practice duel';
-    case 'playing': return d.you > d.quill ? `You lead ${d.you} to ${d.quill}` : d.you < d.quill ? `Quill leads ${d.quill} to ${d.you}` : `Level at ${d.you}`;
+    case 'first': return d.playing ? scoreLine(d) : 'A two-minute word duel';
+    case 'playing': return scoreLine(d);
     case 'won': return `Won ${d.you} to ${d.quill}${d.practice ? '' : ' ★'}`;
     case 'over': return d.you === d.quill ? `A tie at ${d.you}` : `Quill won ${d.quill} to ${d.you}`;
   }
 }
 
 export function duelSubLine(d: TodayDuel): string | null {
+  if (d.state === 'first') return d.playing ? 'Your first duel, against Professor Quill.' : 'Take turns with Professor Quill to fill a small crossword.';
   if (d.state === 'new') return d.practice && d.next ? `${dayMonth(d.next)}’s duel is still open.` : 'A word duel against Professor Quill.';
   if (d.state === 'over' && !d.practice) return d.you === d.quill ? 'Replay to break the tie and earn today’s star.' : 'Replay to earn today’s star.';
   return null;
@@ -105,6 +130,7 @@ export function duelAction(d: TodayDuel): { href: string; label: string } | null
   const today = `/play/game/${d.date}`, next = d.next && d.nextHref ? { href: d.nextHref, label: `Play ${dayMonth(d.next)}` } : null;
   switch (d.state) {
     case 'new': return next || { href: today, label: d.practice ? 'Play practice duel' : 'Play today’s duel' };
+    case 'first': return { href: `/play/game/${FIRST}`, label: d.playing ? 'Continue your first duel' : 'Play your first duel' };
     case 'playing': return { href: today, label: 'Continue' };
     case 'won': return d.replaying ? { href: today, label: 'Continue replay' } : next;
     case 'over': return { href: `${today}?fresh=1`, label: 'Replay' };

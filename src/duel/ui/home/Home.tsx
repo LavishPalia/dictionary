@@ -2,15 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Puzzle } from '../../engine';
 import type { Platform, ClientSchedule } from '../../platform/types';
 import { dayHref, duelAction, duelLine, duelSubLine, matchingSave, todayDuel } from '../../platform/web/entry';
-import { bestFor, calendarMonth, gameKey, istToday, monthRange, readResults, RESULTS_KEY, streak, wonDays, type DayCoin } from '../../progress';
+import { bestFor, calendarMonth, FIRST, gameKey, GUIDE_KEY, istToday, monthRange, readResults, RESULTS_KEY, streak, wonDays, type DayCoin } from '../../progress';
 import { addMonths, dayMonth, longDate, monthName, type Nav } from '../dates';
 import { readFlags } from '../flags';
 import { MonthSealArt } from '../end/SealArt';
 import { FxLayer } from '../fx/layer';
 import { pickTier } from '../fx/tier';
 import { HelpSheet } from '../game/HelpSheet';
-import { LaterTip } from '../guide/CoachLayer';
-import { GUIDE_KEY, nextTip, readGuide } from '../guide/tips';
+import { LaterTip } from '../guide/LaterTip';
+import { nextTip, readGuide, skipFirst } from '../guide/tips';
 import { Sheet } from '../game/Sheet';
 import { WeekCard } from '../ranks/WeekCard';
 import { Calendar, MonthSeal } from './Calendar';
@@ -26,7 +26,7 @@ function readSeen(raw: unknown): Seen {
 function MiniBoard({ p }: { p: Puzzle }) {
   const clue = new Set(p.clueCells), given = new Set(p.given);
   return (
-    <div className="mini" style={{ gridTemplateColumns: `repeat(${p.cols}, 1fr)` }} aria-hidden="true">
+    <div className="mini" style={{ gridTemplateColumns: `repeat(${p.cols}, 1fr)`, aspectRatio: `${p.cols} / ${p.rows}` }} aria-hidden="true">
       {Array.from({ length: p.rows * p.cols }, (_, i) => <i key={i} className={clue.has(i) ? 'c' : given.has(i) ? 'g' : ''} />)}
     </div>
   );
@@ -136,8 +136,11 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schedule]);
 
-  const duel = schedule ? todayDuel(today, schedule, storage) : null;
-  const heroDay = duel?.next ?? today;
+  // Someone new starts with the first duel (a fixed seed, a test, doesn't lead there).
+  const [lead] = useState(() => { const f = readFlags(location.search); return !f.test || f.tips; });
+  const duel = schedule ? todayDuel(today, schedule, storage, lead) : null;
+  const first = duel?.state === 'first';
+  const heroDay = first ? FIRST : duel?.next ?? today;
   useEffect(() => {
     if (!schedule) return;
     let live = true;
@@ -147,7 +150,7 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
 
   // One time, after the first finished game (UI-DESIGN §3.6). A fixed seed (a test) leaves the guide out.
   const [guide, setGuide] = useState(() => readGuide(storage.get(GUIDE_KEY)));
-  const showCalendarTip = !readFlags(location.search).test && nextTip(new Set(guide.tips.concat('hint', 'word', 'swap')), { wrongOrPass: 0, dryTurns: 0, passes: 0, finished: results.length }) === 'calendar';
+  const showCalendarTip = !readFlags(location.search).test && nextTip(new Set(guide.tips.concat('clues', 'hint', 'word', 'swap')), { wrongOrPass: 0, dryTurns: 0, passes: 0, finished: results.length }) === 'calendar';
   const dismissTip = () => { const next = { ...guide, tips: [...guide.tips, 'calendar' as const] }; setGuide(next); storage.set(GUIDE_KEY, next); };
 
   const balance = platform.help.balance();
@@ -167,6 +170,7 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
   const action = duel ? duelAction(duel) ?? { href: '/play/ranks', label: 'See this week’s ranks' } : null;
   const sub = duel ? duelSubLine(duel) : null;
   const heroShare = duel?.state === 'playing' ? inProgress(today) : null;
+  const toDaily = first ? duelAction(todayDuel(today, schedule, storage, false))?.href ?? `/play/game/${today}` : null;
 
   return (
     <div className="duel-page duel-home">
@@ -197,14 +201,18 @@ export function Home({ platform, nav }: { platform: Platform; nav: Nav }) {
           <section className="page-card hero" id="duel-hero" aria-labelledby="duel-hero-line">
             {mini && <MiniBoard p={mini} />}
             <div className="hero-text">
-              <p className="hero-date">{longDate(today)}</p>
+              <p className="hero-date">{first ? 'Your first duel' : longDate(today)}</p>
               <p className="hero-line" id="duel-hero-line">{duelLine(duel)}</p>
               {sub && <p className="hero-sub">{sub}</p>}
+              {first && !duel.playing && <p className="hero-sub hi" lang="hi">प्रोफ़ेसर क्विल के साथ बारी-बारी से एक छोटी पहेली भरें।</p>}
               {heroShare !== null && <p className="hero-sub">{Math.round(heroShare * 100)}% of the board filled</p>}
               {flame > 0 && <p className="hero-flame"><Flame /> {flame} {flame === 1 ? 'day' : 'days'} won in a row</p>}
             </div>
             {action && (
               <a className="bigbtn pri" id="duel-hero-btn" href={action.href} onClick={(e) => { e.preventDefault(); nav(action.href); }}>{action.label}</a>
+            )}
+            {toDaily && (
+              <a className="page-link hero-skip" id="duel-skip-first" href={toDaily} onClick={(e) => { e.preventDefault(); skipFirst(platform); nav(toDaily); }}>I know the game: play today’s duel</a>
             )}
           </section>
 

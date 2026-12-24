@@ -9,14 +9,17 @@
     --pg1: #fbf6e8; --pg2: #f1e9d6; --gutter: #d8c494;
     max-width: 1180px; width: calc(100% - 40px); height: min(720px, calc(100% - 32px)); border-radius: 4px; box-shadow: 0 18px 40px rgba(0, 0, 0, .5);
     background: linear-gradient(to right, var(--pg1), var(--pg2) 44%, var(--gutter) 50%, var(--pg2) 56%, var(--pg1));
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-    grid-template-areas: "top score" "board clues" "board rack" "board actions" "board keys";
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "top score" "board guide" "board clues" "board rack" "board actions" "board keys";
     column-gap: 40px; padding: 8px 20px 12px;
   }
   html[data-light="evening"] .duel-game { --pg1: #cdb991; --pg2: #c2ad84; --gutter: #9a7f55; }
   .duel-game .duel-top { grid-area: top; }
   .duel-game .duel-score { grid-area: score; align-self: center; padding: 4px 0 8px; }
   .duel-game .duel-boardarea { grid-area: board; }
+  .duel-game .duel-guidecard { grid-area: guide; margin: 0 0 8px; }
+  html[data-light="evening"] .duel-guidecard { background: #dccaa0; box-shadow: none; }
+  html[data-light="evening"] .duel-guidecard .coach-hi { color: #3f3020; }
   .duel-game .duel-rackbar { grid-area: rack; margin: 8px 0 0; }
   .duel-game .duel-actions { grid-area: actions; padding: 10px 0 6px; }
   .duel-cluelist { grid-area: clues; display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; min-height: 0; overflow-y: auto; color: var(--ink); }

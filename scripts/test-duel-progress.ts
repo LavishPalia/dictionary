@@ -1,9 +1,10 @@
 // The Duel's progress rules (src/duel/progress.ts): IST days, won days, the streak and the day Play opens.
 // Usage: npx tsx scripts/test-duel-progress.ts
 import { RULES_ID } from '../src/duel/engine';
-import { entryVisible, matchingSave, todayDuel } from '../src/duel/platform/web/entry';
-import type { Storage } from '../src/duel/platform/types';
-import { addDays, bestFor, calendarMonth, istToday, monthRange, playDate, readResults, streak, wonDays, type DuelResult } from '../src/duel/progress';
+import { duelAction, duelLine, duelSubLine, entryVisible, matchingSave, newcomer, todayDuel } from '../src/duel/platform/web/entry';
+import type { Platform, Storage } from '../src/duel/platform/types';
+import { addDays, bestFor, calendarMonth, FIRST, FIRST_KEY, guideDone, istToday, monthRange, playDate, readResults, streak, wonDays, type DuelResult } from '../src/duel/progress';
+import { endFirst, skipFirst } from '../src/duel/ui/guide/tips';
 import { parsePath } from '../src/duel/ui/router';
 
 let failures = 0;
@@ -73,39 +74,76 @@ const T = '2026-11-04';
 const SCHED = { dates: { '2026-11-02': 'p0002.v1', '2026-11-03': 'p0003.v1', [T]: 'p0004.v1' }, files: {} };
 const save = (puzzleId: string, you: number, quill: number, over = false) => ({ puzzleId, puzzleVersion: 1, rules: RULES_ID, seed: 1, log: [], startedAt: '', score: { you, quill }, over });
 const G = `panna_duel_game:${T}`;
-let td = todayDuel(T, SCHED, mem());
+/** Someone who has finished or skipped the first duel. */
+const known = (entries: Record<string, unknown> = {}) => mem({ panna_duel_guide: { coach: true, tips: [] }, ...entries });
+let td = todayDuel(T, SCHED, known());
 check('card: no save → new, a daily', td.state === 'new' && !td.practice);
-td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 24, 19) }));
+td = todayDuel(T, SCHED, known({ [G]: save('p0004', 24, 19) }));
 check('card: a game under way → playing 24 to 19', td.state === 'playing' && td.you === 24 && td.quill === 19, td);
 td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 55, 41, true), panna_duel_results: [r(T, 55, 41), r('2026-11-03', 50, 40)] }));
 check('card: won today → won, next is the latest open day', td.state === 'won' && td.you === 55 && td.next === '2026-11-02', td);
 check('card: the streak counts today and yesterday', td.streak === 2, td.streak);
 td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 38, 41, true), panna_duel_results: [r(T, 38, 41)] }));
 check('card: lost → over 38 to 41', td.state === 'over' && td.you === 38 && td.quill === 41, td);
-td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 40, 40, true) }));
+td = todayDuel(T, SCHED, known({ [G]: save('p0004', 40, 40, true) }));
 check('card: a tie is over, not won', td.state === 'over' && td.you === 40, td);
 td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 3, 2), panna_duel_results: [r(T, 55, 41)] }));
 check('card: replaying a won day keeps the win', td.state === 'won' && td.you === 55 && td.replaying, td);
-td = todayDuel(T, SCHED, mem({ [G]: save('p0004', 50, 40, true) }));
+td = todayDuel(T, SCHED, known({ [G]: save('p0004', 50, 40, true) }));
 check('card: a won save without its result row still counts as won', td.state === 'won' && td.you === 50, td);
-td = todayDuel(T, { ...SCHED, dates: { ...SCHED.dates, [T]: 'p0004.v2' } }, mem({ [G]: save('p0004', 24, 19) }));
+td = todayDuel(T, { ...SCHED, dates: { ...SCHED.dates, [T]: 'p0004.v2' } }, known({ [G]: save('p0004', 24, 19) }));
 check('card: a save of an older version → new', td.state === 'new', td);
-td = todayDuel(T, SCHED, mem({ [G]: { ...save('p0004', 24, 19), rules: 'older' } }));
+td = todayDuel(T, SCHED, known({ [G]: { ...save('p0004', 24, 19), rules: 'older' } }));
 check('card: a save from other rules → new, as the game starts afresh', td.state === 'new', td);
-td = todayDuel(T, null, mem({ [G]: { ...save('p0004', 24, 19), rules: 'older' } }));
+td = todayDuel(T, null, known({ [G]: { ...save('p0004', 24, 19), rules: 'older' } }));
 check('card: a save from other rules → new, even with the schedule unknown', td.state === 'new', td);
 td = todayDuel('2026-11-05', SCHED, mem({ panna_duel_results: [r('2026-11-03', 50, 40)] }));
 check('card: no puzzle today but an open past daily → next is that day', td.state === 'new' && td.practice && td.next === '2026-11-04', td);
-td = todayDuel(T, SCHED, mem({ [G]: save('p0001', 24, 19) }));
+td = todayDuel(T, SCHED, known({ [G]: save('p0001', 24, 19) }));
 check("card: a practice save on a day that now has its daily → new", td.state === 'new' && !td.practice, td);
-td = todayDuel(T, { dates: {}, files: {} }, mem());
+td = todayDuel(T, { dates: {}, files: {} }, known());
 check('card: today unscheduled → practice', td.state === 'new' && td.practice);
-td = todayDuel(T, { dates: {}, files: {} }, mem({ [G]: save('p0001', 30, 20, true) }));
+td = todayDuel(T, { dates: {}, files: {} }, known({ [G]: save('p0001', 30, 20, true) }));
 check('card: a won practice game → won, no next', td.state === 'won' && td.practice && td.next === null, td);
-td = todayDuel(T, null, mem({ [G]: save('p0004', 24, 19) }));
+td = todayDuel(T, null, known({ [G]: save('p0004', 24, 19) }));
 check("card: schedule unknown → today's save is trusted", td.state === 'playing' && !td.practice, td);
-td = todayDuel(T, SCHED, mem({ [G]: { junk: true } }));
+td = todayDuel(T, SCHED, known({ [G]: { junk: true } }));
 check('card: a broken save → new', td.state === 'new');
+
+// ── Someone new to the game: their way in is the first duel ──
+const F = `panna_duel_game:${FIRST}`, moved = [{ t: 'pass' }];
+const first = (you: number, quill: number, over = false, log: unknown[] = moved) => ({ ...save('first', you, quill, over), log });
+check('new: nothing stored', newcomer(mem(), T) && newcomer(mem({ panna_duel_guide: { coach: false, tips: ['hint'] } }), T) && newcomer(mem({ panna_duel_guide: 'junk' }), T));
+check('new: not once the first duel is finished or skipped', !newcomer(known(), T) && guideDone({ coach: true }) && !guideDone(null) && !guideDone({ coach: 'yes' }));
+check('new: not with a finished daily, won or lost', !newcomer(mem({ panna_duel_results: [r('2026-11-02', 10, 41)] }), T));
+check('new: not once the first duel is over, even if the page closed before it said so', !newcomer(mem({ [F]: first(29, 21, true) }), T));
+check('new: still so in the middle of the first duel', newcomer(mem({ [F]: first(7, 2) }), T));
+check('new: a move made on that day keeps it, a deal only looked at does not', !newcomer(mem({ [G]: { ...save('p0004', 3, 2), log: moved } }), T) && newcomer(mem({ [G]: save('p0004', 0, 0) }), T));
+check('new: …and that is about that day alone', newcomer(mem({ [G]: { ...save('p0004', 3, 2), log: moved } }), '2026-11-02'));
+td = todayDuel(T, SCHED, mem());
+check('card: someone new → the first duel', td.state === 'first' && !td.playing && duelLine(td) === 'A two-minute word duel' && JSON.stringify(duelAction(td)) === JSON.stringify({ href: '/play/game/first', label: 'Play your first duel' }) && /small crossword/.test(duelSubLine(td) ?? ''), td);
+td = todayDuel(T, SCHED, mem({ [F]: first(7, 2) }));
+check('card: …under way → its score, and Continue', td.state === 'first' && td.playing && duelLine(td) === 'You lead 7 to 2' && duelAction(td)?.label === 'Continue your first duel' && duelAction(td)?.href === '/play/game/first', td);
+td = todayDuel(T, SCHED, mem({ [F]: first(0, 0, false, []) }));
+check('card: …only looked at → as if new', td.state === 'first' && !td.playing, td);
+td = todayDuel(T, SCHED, mem({ [F]: { ...first(7, 2), rules: 'older' } }));
+check('card: …saved under other rules → as if new', td.state === 'first' && !td.playing && td.you === 0, td);
+td = todayDuel(T, SCHED, mem({ [F]: first(21, 29, true) }));
+check('card: the first duel over → today’s', td.state === 'new' && duelLine(td) === 'Today’s puzzle is ready', td);
+check('card: no first duel where nobody is led to it', todayDuel(T, SCHED, mem(), false).state === 'new');
+check('card: the schedule unknown → still the first duel, which needs none', todayDuel(T, null, mem()).state === 'first');
+check('first: the save key is its puzzle\'s', matchingSave(first(7, 2), FIRST_KEY) !== null);
+{
+  const storage = mem({ panna_duel_guide: { coach: false, tips: ['hint'] } }), sent: string[] = [];
+  const platform = { storage, track: (name: string, props: Record<string, unknown>) => { sent.push([name, ...Object.values(props)].join(':')); } } as unknown as Platform;
+  skipFirst(platform);
+  skipFirst(platform);
+  check('first: skipping it is kept, along with the tips read', JSON.stringify(storage.get('panna_duel_guide')) === '{"coach":true,"tips":["hint"]}' && !newcomer(storage, T), storage.get('panna_duel_guide'));
+  check('first: …and counted once', sent.join() === 'duel_progress:first:skipped', sent);
+  const other = mem();
+  endFirst(other);
+  check('first: so is finishing it', guideDone(other.get('panna_duel_guide')) && !newcomer(other, T));
+}
 
 // The calendar
 {
