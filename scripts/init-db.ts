@@ -19,7 +19,7 @@ import { EXPANDED_PAGES } from './expanded-entries';
 import { SOURCES_DIR, WordNet, loadAgid, verifyChecksums } from './lib/lexicon';
 import { ExampleRow, toExampleDbRows } from './lib/examples';
 import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrections } from './lib/corrections';
-import { GeminiRow, findRelated, mergeGeminiLinks, wnPosesOf } from './lib/related';
+import { GeminiRow, applyHandLinks, findRelated, mergeGeminiLinks, wnPosesOf } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
 import { wordLinks } from './lib/word-links';
 import { HINDI_SPELLINGS } from './lib/hindi-spellings';
@@ -227,13 +227,13 @@ CREATE TABLE forms (
   PRIMARY KEY (normalized_form, lemma_id)
 );
 
--- Similar and opposite words (WordNet 3.1 first, then Gemini's; scripts/lib/related.ts); both ends are Panna entries.
+-- Similar and opposite words (WordNet 3.1 first, then Gemini's, or a list written by hand; scripts/lib/related.ts); both ends are Panna entries.
 CREATE TABLE related (
   entry_id TEXT NOT NULL REFERENCES entries(id),
   kind TEXT NOT NULL CHECK (kind IN ('similar', 'opposite')),
   rank INTEGER NOT NULL,
   related_id TEXT NOT NULL REFERENCES entries(id),
-  source TEXT NOT NULL DEFAULT 'wordnet' CHECK (source IN ('wordnet', 'gemini')),
+  source TEXT NOT NULL DEFAULT 'wordnet' CHECK (source IN ('wordnet', 'gemini', 'hand')),
   PRIMARY KEY (entry_id, kind, rank)
 );
 
@@ -308,7 +308,10 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     : [];
   const posesOf = new Map(laid.map((e) => [e.normalized, wnPosesOf(e.pos)]));
   const samePos = (a: string, b: string) => posesOf.get(a)!.some((p) => posesOf.get(b)!.includes(p));
-  const related = [...mergeGeminiLinks(wordnetLinks, geminiRows, (w) => entryByWord.has(w), freqRank, samePos)]
+  const isEntry = (word: string) => entryByWord.has(word);
+  const links = mergeGeminiLinks(wordnetLinks, geminiRows, isEntry, freqRank, samePos);
+  applyHandLinks(links, new Map(corrections.flatMap((c) => (c.related ? [[c.normalized, c.related]] : []))), isEntry, freqRank, samePos);
+  const related = [...links]
     .flatMap(([word, r]) => (['similar', 'opposite'] as const).flatMap((kind) => r[kind].map((link, rank) => ({
       entry_id: entryByWord.get(word)!.id, kind, rank, related_id: entryByWord.get(link.word)!.id, source: link.source,
     }))));

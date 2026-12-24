@@ -81,9 +81,9 @@ Generated rows stay at `reviewed: 0` until a native Hindi speaker checks them. T
 ## Corrections
 
 `corrections.jsonl` holds the hand-made fixes, one row per word, applied after every generated layer so that they
-survive regenerating it: new values for fields of an entry (`entry`), a new example (`example`), or a whole word that
-was left out (`add: true`, with a `rank` like those in `lemmas.jsonl`; Hindi search, Review and "Understand a sentence"
-go by it). `note` says why. The build stops at a mistake, and at a file whose hash isn't the one in `checksums.json`.
+survive regenerating it: new values for fields of an entry (`entry`), a new example (`example`), its similar and opposite
+words (`related`, in place of the generated ones), or a whole word that was left out (`add: true`, with a `rank` like
+those in `lemmas.jsonl`; Hindi search, Review and "Understand a sentence" go by it). `note` says why. The build stops at a mistake, and at a file whose hash isn't the one in `checksums.json`.
 
 * **Names have capitals** (*Christmas*, *an African mammal*). The generated text came back in lower case, so the build
   puts them in from the lists in `scripts/lib/names.ts`.

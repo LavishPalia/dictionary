@@ -166,7 +166,7 @@ const OTHER_SENSE = new Set(`
   return others.split(' ').map((other) => pairKey(word, other));
 }));
 
-export type RelatedSource = 'wordnet' | 'gemini';
+export type RelatedSource = 'wordnet' | 'gemini' | 'hand';
 export interface SourcedLink { word: string; source: RelatedSource }
 export interface SourcedRelated { similar: SourcedLink[]; opposite: SourcedLink[] }
 /** One line of data/sources/related-gemini.jsonl. */
@@ -224,4 +224,40 @@ export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[
   // Drop entries that ended up empty (a skipped link can leave one behind).
   for (const [word, l] of out) if (!l.similar.length && !l.opposite.length) out.delete(word);
   return out;
+}
+
+/**
+ * Puts the lists written by hand (`related` in corrections.jsonl) in place of the generated ones. They speak for both
+ * sides: another word keeps its link to such a word only if the hand-written list has it too. An opposite works both ways,
+ * like Gemini's, unless the other word has its own list or a full one, or this word is too rare to show there.
+ */
+export function applyHandLinks(links: Map<string, SourcedRelated>, hand: Map<string, Partial<Related>>, isEntry: (word: string) => boolean, rank: Map<string, number>,
+  samePos: (a: string, b: string) => boolean): void {
+  const KINDS = ['similar', 'opposite'] as const;
+  for (const [word, l] of links) {
+    for (const kind of KINDS) l[kind] = l[kind].filter((x) => !hand.has(x.word) || hand.get(x.word)![kind]?.includes(word));
+  }
+  for (const [word, lists] of hand) {
+    const sourced = { similar: [] as SourcedLink[], opposite: [] as SourcedLink[] };
+    for (const kind of KINDS) {
+      for (const other of lists[kind] ?? []) {
+        const fail = (why: string) => { throw new Error(`corrections.jsonl: "${word}": the ${kind} word "${other}" ${why}`); };
+        if (!isEntry(other)) fail('is not in the book');
+        if (!samePos(word, other)) fail('is another part of speech');
+        if (hand.get(other)?.[kind === 'similar' ? 'opposite' : 'similar']?.includes(word)) fail(`calls "${word}" the reverse`);
+        sourced[kind].push({ word: other, source: 'hand' });
+      }
+    }
+    links.set(word, sourced);
+  }
+  for (const [word, { opposite }] of hand) {
+    if ((rank.get(word) ?? Infinity) > GEMINI_RARE_RANK) continue;
+    for (const other of opposite ?? []) {
+      const l = links.get(other) ?? { similar: [], opposite: [] };
+      if (hand.has(other) || l.opposite.length >= MAX_OPPOSITE || l.opposite.some((x) => x.word === word)) continue;
+      l.opposite.push({ word, source: 'hand' });
+      links.set(other, l);
+    }
+  }
+  for (const [word, l] of links) if (!l.similar.length && !l.opposite.length) links.delete(word);
 }
