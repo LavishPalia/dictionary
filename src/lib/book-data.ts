@@ -467,6 +467,12 @@ export interface QuizCard {
 const toOption = (r: EntryRow): QuizOption =>
   ({ headword: r.headword, normalized: r.normalized, pos: r.pos, meaning_hi: r.meaning_hi, definition_en: r.definition_en });
 
+/** Ids of the words an entry is linked with, from either side: the ones it lists, and the ones that list it. */
+function linkedIds(entryId: string, kind: 'similar' | 'opposite'): string[] {
+  return (db().prepare(`SELECT related_id AS id FROM related WHERE entry_id = ? AND kind = ?
+    UNION SELECT entry_id FROM related WHERE related_id = ? AND kind = ?`).all(entryId, kind, entryId, kind) as { id: string }[]).map((r) => r.id);
+}
+
 /** `checked` leaves out Gemini's. */
 function relatedRows(entryId: string, kind: 'similar' | 'opposite', checked = false): HindiSearchRow[] {
   return db().prepare(`SELECT e.* FROM related r JOIN entries e ON e.id = r.related_id
@@ -476,15 +482,19 @@ function relatedRows(entryId: string, kind: 'similar' | 'opposite', checked = fa
 /**
  * The opposite question for a word, or undefined if it has no opposite. Wrong options are the word's own similar
  * words first (tempting, and clearly not opposites), then words of the same type and frequency. None is another of
- * its opposites, or similar to one, so exactly one option is right.
+ * its opposites, similar to one, or the opposite of a word similar to it, whichever of the two lists the other, so
+ * exactly one option is right.
  */
 function oppositeQuestion(row: HindiSearchRow, nearest: HindiSearchRow[], random: () => number): QuizCard['opposite'] {
   // Gemini opposites stay out of Review until the native review of data/sources/RELATED_GEMINI_REVIEW.csv: the right
   // answer is always one of WordNet's or one written by hand. Every opposite is still kept out of the wrong options.
-  const opposites = relatedRows(row.id, 'opposite');
   const [answer] = relatedRows(row.id, 'opposite', true);
   if (!answer) return undefined;
-  const excluded = new Set([row.normalized, ...opposites.flatMap((o) => [o.normalized, ...relatedRows(o.id, 'similar').map((s) => s.normalized)])]);
+  const excluded = new Set([
+    row.id,
+    ...linkedIds(row.id, 'opposite').flatMap((o) => [o, ...linkedIds(o, 'similar')]),
+    ...linkedIds(row.id, 'similar').flatMap((s) => linkedIds(s, 'opposite')),
+  ]);
   const picked: HindiSearchRow[] = [];
   const similar = relatedRows(row.id, 'similar');
   const fillers = nearest.slice(0, 12);
@@ -493,7 +503,7 @@ function oppositeQuestion(row: HindiSearchRow, nearest: HindiSearchRow[], random
     [fillers[i], fillers[j]] = [fillers[j], fillers[i]];
   }
   for (const c of [...similar, ...fillers]) {
-    if (picked.length < 3 && !excluded.has(c.normalized) && !picked.some((p) => p.normalized === c.normalized)) picked.push(c);
+    if (picked.length < 3 && !excluded.has(c.id) && !picked.some((p) => p.id === c.id)) picked.push(c);
   }
   return picked.length === 3 ? { answer: toOption(answer), distractors: picked.map(toOption) } : undefined;
 }
@@ -519,8 +529,8 @@ export function meaningInSentence(meaningSearch: string, hiSentence: string): bo
 
 /**
  * Review cards for saved words. Wrong options share the word's part of speech and are close to it in frequency
- * (so they look like real alternatives), and never share a Hindi meaning or meaning-word with it (so there is
- * exactly one right answer). `random` is injectable so tests can make the choice repeatable.
+ * (so they look like real alternatives), and are never similar to it or share a Hindi meaning or meaning-word with it
+ * (so there is exactly one right answer). `random` is injectable so tests can make the choice repeatable.
  */
 export function getQuizCards(headwords: string[], random: () => number = Math.random): QuizCard[] {
   const cards: QuizCard[] = [];
@@ -551,7 +561,8 @@ export function getQuizCards(headwords: string[], random: () => number = Math.ra
     // translated in it, and options stay lower case (a capital would show in a lower-case gap).
     const ex = db().prepare('SELECT hi FROM examples WHERE entry_id = ? AND exact = 1').get(row.id) as { hi: string } | undefined;
     const picked: HindiSearchRow[] = [];
-    const usable = (c: HindiSearchRow) => c.meaning_hi.trim()
+    const similar = new Set(linkedIds(row.id, 'similar'));
+    const usable = (c: HindiSearchRow) => c.meaning_hi.trim() && !similar.has(c.id)
       && (!ex || (c.headword === c.headword.toLowerCase() && !meaningInSentence(c.meaning_hi_search, ex.hi))) && c.definition_en.trim()
       && c.definition_en !== row.definition_en
       // Not a form of the word itself (accept/acceptance): in a fill-in-the-blank sentence it could fit too.

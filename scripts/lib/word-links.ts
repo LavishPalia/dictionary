@@ -17,7 +17,7 @@ campus campi · palazzo palazzi · soprano soprani · embolus emboli · succubus
 mucosa mucosae · reticulum reticula · hematoma hematomata · pneumothorax pneumothoraces · snarky snarkier snarkiest · bendy bendier bendiest
 hoppy hoppier hoppiest · pouty poutier poutiest · punky punkier punkiest · witchy witchier witchiest
 radicalize radicalise radicalises radicalised radicalising · demonetization demonetize demonetise demonetized demonetised · nonmetal non-metal non-metals
-wicketkeeper wicket-keeper wicket-keepers · non-alignment nonalignment non-aligned nonaligned · chapati chapatti chapathi chapattis · diwali divali deepavali · bogey bogie bogies
+wicketkeeper wicket-keeper wicket-keepers · non-alignment nonalignment non-aligned nonaligned · chapati chapatti chapathi chapattis · diwali divali deepavali
 ayurveda ayurved ayurvedic · bifocals bifocal · login logins log-in log-ins · podcast podcasts podcasting · vlog vlogs vlogger vloggers vlogging
 chatbot chatbots · emoji emojis · hashtag hashtags · inbox inboxes · marksheet marksheets · screenshot screenshots · selfie selfies
 smartphone smartphones · username usernames · webinar webinars`.trim().split(/ · |\n/).map((group) => group.split(' '));
