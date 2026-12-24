@@ -2,6 +2,7 @@
 // other spellings, and pairs that only look alike.
 // Usage: npm run test:word-links   (after npm run build:data)
 import Database from 'better-sqlite3';
+import { searchWords } from '../src/lib/book-data';
 import { DB_PATH } from './init-db';
 
 let failures = 0;
@@ -34,6 +35,11 @@ check('forms that the word lists leave out lead to their word', hyphened.length 
 const lookalikes = present('honest hone · modest mode · earnest earn · shoulder should · finer fin · inner in · outer out · porter port · moped mop · forest fore · interest inter · eagre eager · prise prize · ' +
   'butter but · offer off · evening even · liver live · customer custom · goa goon · caves cafe · united unit · cared car · dining din · rating rat · hoping hop · pulled pul');
 check('a word that only looks like a form of another does not lead to it', lookalikes.length === 0, lookalikes);
+
+const first = (query: string) => searchWords(query, 5)[0]?.normalized;
+const typed = [['café', 'cafe'], ['blasé', 'blase'], ['vis-à-vis', 'vis-a-vis'], ['naïveté', 'naivete'], ['etc.', 'etc'], ['happy,', 'happy'], ['“happy”', 'happy'], ['(happy)', 'happy'], ['X-Ray', 'x-ray']]
+  .filter(([query, word]) => first(query) !== word).map(([query]) => `${query} → ${first(query)}`);
+check('accents, and marks around a word, do not hide it from search', typed.length === 0, typed);
 
 // "own" headwords keep their link (search shows "meet" under "meeting"), but a sentence explains them as themselves.
 const isOwn = db.prepare('SELECT count(*) n, sum(own) own FROM forms WHERE normalized_form = ?');
