@@ -15,7 +15,7 @@ const PORT = 9367;
 const BASE = 'http://localhost:3000';
 const USER_DATA = path.join(process.cwd(), 'scratch', `panna-privacy-edge-${process.pid}-${Date.now()}`);
 const CONTACT = 'panna.dictionary@gmail.com';
-const PRIVACY_SECTIONS = ['on-device', 'server', 'usage-counts', 'reports', 'delete', 'contact'];
+const PRIVACY_SECTIONS = ['on-device', 'server', 'lookups', 'usage-counts', 'reports', 'delete', 'contact'];
 let checks = 0;
 let failures = 0;
 function check(label, ok, detail) {
@@ -50,7 +50,22 @@ async function main() {
   check('/privacy: the reports clause is scoped to reports', /stored with a report/.test(sectionOf('reports')));
   // The Credits path a reader follows to find this device's usage-counts nickname.
   const CREDITS_PATH = /⋯ → Sources &(amp;)? credits/;
-  check('/privacy: usage counts name the operating system too', /operating system/.test(sectionOf('usage-counts')));
+  check('/privacy: usage counts name the operating system, language and memory too', ['operating system', 'language', 'memory'].every((t) => sectionOf('usage-counts').includes(t)));
+  // PostHog works out a rough location from the address it is sent, and keeps it: said in both languages.
+  check('/privacy: usage counts say roughly where you are is kept, and the IP address is not', /city and postcode area/.test(sectionOf('usage-counts')) && /not the address/.test(sectionOf('usage-counts'))
+    && /पिन कोड/.test(sectionOf('usage-counts')) && /IP पता नहीं रखा जाता/.test(sectionOf('usage-counts')));
+  // How long each thing is kept (Play asks), in both languages.
+  check('/privacy: usage counts say how long they are kept', /about a year/.test(sectionOf('usage-counts')) && /एक साल/.test(sectionOf('usage-counts')));
+  check('/privacy: the server section says how long the record and the moves are kept', /until you delete it/.test(sectionOf('server')) && /30 days old/.test(sectionOf('server')) && /30 दिन/.test(sectionOf('server')));
+  check('/privacy: the reports section says how long reports are kept', /as long as they help/.test(sectionOf('reports')));
+  check('/privacy: looking up words covers voice search and shared text', /speech service/.test(sectionOf('lookups')) && /tap the mic/.test(sectionOf('lookups')) && /share text/.test(sectionOf('lookups')) && /माइक/.test(sectionOf('lookups')));
+  check('/privacy: #on-device names the notes, ribbons, settings and offline copies', ['margin notes', 'ribbons and folded pages', 'settings', 'without a connection'].every((t) => sectionOf('on-device').includes(t)));
+  check('/privacy says that what is sent travels encrypted', (privacyHtml.match(/HTTPS/g) ?? []).length >= 2);
+  // Clearing the device erases the nickname, so asking for the usage counts comes before it, in both languages.
+  const inOrder = (html, a, b) => html.indexOf(a) >= 0 && html.indexOf(a) < html.indexOf(b);
+  const countsFirst = (html) => inOrder(html, 'Your usage counts.', 'Everything on this device:') && inOrder(html, 'आपके इस्तेमाल की गिनती', 'इस डिवाइस पर रखी हर चीज़')
+    && html.includes('step 2 says how to ask') && html.includes('दूसरे कदम');
+  check('/privacy: #delete asks for the usage counts before the device is cleared', countsFirst(sectionOf('delete')));
   check('/privacy: usage counts say where to find this device’s nickname', CREDITS_PATH.test(sectionOf('usage-counts')) && /nickname/.test(sectionOf('usage-counts')));
   check('/privacy: no hash is called one-way (it is unsalted)', !/one-way|एक-तरफ़ा/.test(privacyHtml));
   check('/privacy: the server section names the times and each game’s details', /last used/.test(sectionOf('server')) && /Professor Quill/.test(sectionOf('server')));
@@ -76,6 +91,8 @@ async function main() {
   check('/delete-data: no claim that clearing app data removes reading data', !WRONG_CLAIM.test(delHtml));
   check('/delete-data says what stays, and for how long', STAYS.every((t) => delHtml.includes(t)), STAYS.filter((t) => !delHtml.includes(t)));
   check('/delete-data says where to find the nickname', CREDITS_PATH.test(delHtml));
+  check('/delete-data asks for the usage counts before the device is cleared', countsFirst(delHtml));
+  check('/delete-data says what to do once the device is already cleared', /already cleared this\s+device/.test(delHtml) && /पहले ही साफ़/.test(delHtml));
 
   // ── 2. In a browser ──
   const edge = spawn(EDGE_PATH, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`,
@@ -182,7 +199,8 @@ async function main() {
     check('the Credits modal links to /privacy', Boolean(link), link);
     const notice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
     check('the Credits notice still gives the contact address', notice.includes(CONTACT), notice);
-    check('the Credits notice names the browser and device details', notice.includes('browser and operating system') && notice.includes('screen size and time zone') && notice.includes('टाइम ज़ोन'), notice);
+    check('the Credits notice names the browser and device details', notice.includes('browser, operating system and language') && notice.includes('screen size, memory and time zone') && notice.includes('टाइम ज़ोन') && notice.includes('मेमोरी'), notice);
+    check('the Credits notice says roughly where you are is noted, in English and Hindi', notice.includes('roughly where you are') && notice.includes('आप मोटे तौर पर कहाँ हैं'), notice);
     // A local build doesn't count, so there is no nickname to give.
     check('Credits, counting off: the notice says so, and gives no nickname', notice.includes('Usage counts are off on this device') && !(await evaluate(`Boolean(document.querySelector('.usage-nickname'))`)), notice);
     const creditsLatin = await evaluate(`[...document.querySelectorAll('[aria-labelledby="credits-title"] [lang="hi"]')].filter((el) => el.textContent.includes('Panna')).map((el) => el.textContent.slice(0, 60))`);
@@ -203,12 +221,26 @@ async function main() {
     await sleep(500);
     await click('#menu-btn'); await sleep(500);
     await click('#open-credits-btn'); await sleep(600);
+    const eqNick = (found) => Array.isArray(found) && found.length === 2 && found.every((n) => n === 'Blush Otter abc');
     const nick = await evaluate(`[...document.querySelectorAll('.usage-nickname')].map((el) => el.textContent.trim())`);
     const onNotice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
-    check('Credits, counting on: the notice shows this device’s nickname, in English and Hindi', Array.isArray(nick) && nick.length === 2 && nick.every((n) => n === 'Blush Otter abc'), nick);
+    check('Credits, counting on: the notice shows this device’s nickname, in English and Hindi', eqNick(nick), nick);
     check('…and asks for it with a deletion request', /Include it when you write/.test(onNotice) && !onNotice.includes('Usage counts are off'), onNotice);
+    // ── 3c. Counting switched off later: the counts from before are still held, so the nickname still shows ──
+    await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('panna_settings') || '{}'); localStorage.setItem('panna_settings', JSON.stringify({ ...s, analytics: false })); return true; })()`);
+    await send('Page.navigate', { url: `${BASE}/page/${CALM_PAGE}` });
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      if (await evaluate(`(() => { const el = document.querySelector('#menu-btn'); return Boolean(el && Object.keys(el).some((k) => k.startsWith('__reactFiber$'))); })()`)) break;
+    }
+    await sleep(500);
+    await click('#menu-btn'); await sleep(500);
+    await click('#open-credits-btn'); await sleep(600);
+    const offNick = await evaluate(`[...document.querySelectorAll('.usage-nickname')].map((el) => el.textContent.trim())`);
+    const offNotice = await evaluate(`document.querySelector('#usage-counts-notice')?.textContent ?? ''`);
+    check('Credits, counting switched off: it says so, and still gives the nickname', eqNick(offNick) && offNotice.includes('Usage counts are off on this device') && offNotice.includes('इस डिवाइस पर Usage counts बंद है'), { offNick, offNotice });
     await send('Network.setBlockedURLs', { urls: [] });
-    await evaluate(`(() => { for (const k of Object.keys(localStorage)) if (k === 'panna_analytics_test' || k.startsWith('ph_')) localStorage.removeItem(k); return true; })()`);
+    await evaluate(`(() => { localStorage.removeItem('panna_settings'); for (const k of Object.keys(localStorage)) if (k === 'panna_analytics_test' || k.startsWith('ph_')) localStorage.removeItem(k); return true; })()`);
 
     // ── 4. The Credits modal's Google Play link: for a browser reader on Android, once the listing's address is set ──
     // (window.__pannaPlayStoreUrl stands in for src/lib/play-store.ts's PLAY_STORE_URL, empty until the app is live.)

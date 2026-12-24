@@ -176,11 +176,13 @@ async function main() {
     /**
      * Serves a stand-in schedule (p0000 on 30 and 31 Oct) or fails the schedule request, through CDP's Fetch domain,
      * so dated puzzles are tested without publishing anything. route(null) goes back to the real files.
-     * Under 'forget' or 'forget-offline', deleting the player's record answers 204 or fails as offline.
+     * Under 'forget' or 'forget-offline', deleting the player's record answers 204 or fails as offline; under
+     * 'forget-slow' it waits for answerForget().
      */
     // A paused request can be gone by the time we answer it (the page navigated away, or route(null) turned Fetch off): not a test failure.
     const quiet = (promise) => promise.catch((e) => { if (!/Invalid InterceptionId|Fetch domain is not enabled/.test(String(e?.message))) throw e; });
     let routing = null;
+    let answerForget = null;
     socket.addEventListener('message', (event) => {
       const m = JSON.parse(event.data);
       if (m.method !== 'Fetch.requestPaused' || !routing) return;
@@ -188,8 +190,10 @@ async function main() {
       const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64');
       const ok = (body) => quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: b64(body) }));
       if (request.method === 'DELETE' && request.url.endsWith('/api/duel/players/me')) {
+        const done = () => quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [], body: '' }));
         if (routing === 'forget-offline') void quiet(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
-        else void quiet(send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: [], body: '' }));
+        else if (routing === 'forget-slow') answerForget = done;
+        else void done();
       } else if (request.url.includes('/duel/schedule.json')) {
         if (routing === 'fail') void quiet(send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }));
         else void ok(FIXTURE_SCHEDULE);
@@ -734,8 +738,21 @@ async function main() {
     await tap('#forget-yes');
     check('settings: offline, Delete says so and keeps the name', await waitFor(`document.querySelector('#forget-err')?.textContent === 'Couldn’t reach Panna. Try again when you’re online.'`)
       && await evaluate(`JSON.parse(localStorage.getItem('panna_duel_player'))?.name === 'Tea Lover'`));
-    await route('forget');
+    // While the delete is on its way it can't be called back, so nothing on the sheet says it can.
+    await route('forget-slow');
     await tap('#forget-yes');
+    const deleting = `(() => { const q = (s) => document.querySelector(s); return Boolean(q('#duel-forget')) && q('#forget-yes').textContent === 'Deleting…'
+      && q('#forget-yes').getAttribute('aria-disabled') === 'true' && q('#forget-keep').getAttribute('aria-disabled') === 'true'; })()`;
+    check('settings: while it deletes, the button says so and Keep is off', await waitFor(deleting));
+    check('settings: …and the focus stays in the sheet', await evaluate(`Boolean(document.activeElement?.closest('.duel-sheet'))`), await evaluate('document.activeElement?.outerHTML.slice(0, 80)'));
+    await axe('settings, while it deletes');
+    await tap('#forget-keep');
+    await key('Escape');
+    await evaluate(`document.querySelector('.duel-scrim').click(); true`);
+    await tap('#forget-yes');
+    await sleep(200);
+    check('settings: …Keep, Escape, a tap outside and a second Delete do nothing', await evaluate(deleting));
+    await answerForget?.();
     check('settings: after Delete the name row shows the no-name text', await waitFor(`document.querySelector('#set-name')?.innerText.includes('after your first finished game')`));
     check('settings: after Delete the focus is on the name row', await waitFor(`document.activeElement?.id === 'set-name'`));
     check('settings: the row and the sheet are gone, and the device forgot the player but not its games',

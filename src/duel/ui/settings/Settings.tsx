@@ -70,11 +70,16 @@ export function Settings({ platform, nav, back }: { platform: Platform; nav: Nav
   );
 }
 
-/** Play's account deletion: the server's record of this player goes; what's on the device stays. Keep has the focus. */
+/**
+ * Play's account deletion: the server's record of this player goes; what's on the device stays. Keep has the focus.
+ * Once Delete is on its way it can't be called back, so until the answer comes nothing here offers to: Keep, Escape and
+ * a tap outside wait. The buttons are aria-disabled, not disabled, so the focus stays on Delete, inside the sheet.
+ */
 function ForgetSheet({ net, onClose, onDone }: { net: DuelNet; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const forget = async () => {
+    if (busy) return;
     setBusy(true);
     setFailed(false);
     const result = await net.forget();
@@ -82,15 +87,16 @@ function ForgetSheet({ net, onClose, onDone }: { net: DuelNet; onClose: () => vo
     if (result.ok) onDone();
     else setFailed(true);
   };
+  const keep = () => { if (!busy) onClose(); };
   return (
-    <Sheet focus="#forget-keep" onClose={onClose}>
+    <Sheet focus="#forget-keep" onClose={keep}>
       {(titleId) => (
         <div className="rename" id="duel-forget">
           <h3 id={titleId}>Delete your leaderboard record?</h3>
           <p>This removes your name, scores and games from Panna’s server. Your streak and hints on this device stay.</p>
           <p className="rename-err" id="forget-err" role="alert">{failed ? 'Couldn’t reach Panna. Try again when you’re online.' : ''}</p>
-          <button type="button" className="bigbtn pri" id="forget-yes" disabled={busy} onClick={() => void forget()}>Delete</button>
-          <button type="button" className="bigbtn sec" id="forget-keep" onClick={onClose}>Keep</button>
+          <button type="button" className="bigbtn pri" id="forget-yes" aria-disabled={busy} onClick={() => void forget()}>{busy ? 'Deleting…' : 'Delete'}</button>
+          <button type="button" className="bigbtn sec" id="forget-keep" aria-disabled={busy} onClick={keep}>Keep</button>
         </div>
       )}
     </Sheet>

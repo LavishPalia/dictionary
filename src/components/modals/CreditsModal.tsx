@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { usageCountsNickname } from '@/lib/analytics';
+import { usageCountsHere } from '@/lib/analytics';
 import { APP_NAME, APP_NAME_HI } from '@/lib/app-name';
 import { DELETION_CONTACT } from '@/lib/contact';
 import { playStoreLink } from '@/lib/play-store';
@@ -15,12 +15,12 @@ interface CreditsModalProps {
 export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) => {
   // The Play listing, for a browser reader on Android: worked out in the browser, never on the server.
   const [playStore, setPlayStore] = useState('');
-  // This device's usage-counts nickname (null: counting is off here; '': none made yet), read in the browser too.
-  const [nickname, setNickname] = useState<string | null | undefined>(undefined);
+  // Whether counting is on here, and this device's usage-counts nickname ('': none made yet), read in the browser too.
+  const [counts, setCounts] = useState<ReturnType<typeof usageCountsHere>>();
   useEffect(() => {
     if (!isOpen) return;
     setPlayStore(playStoreLink(navigator.userAgent, currentSurface()));
-    setNickname(usageCountsNickname());
+    setCounts(usageCountsHere());
   }, [isOpen]);
 
   useEffect(() => {
@@ -65,15 +65,15 @@ export const CreditsModal: React.FC<CreditsModalProps> = ({ isOpen, onClose }) =
           </section>
           <section id="usage-counts-notice" style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>
             <h3 style={{ margin: '0 0 5px', color: 'var(--crimson)', font: '18px var(--font-fell)' }}>Usage counts</h3>
-            <p style={{ margin: '0 0 7px', fontSize: '14px' }}>To see how the book is used, {APP_NAME} counts visits and actions anonymously with PostHog: a random number for this device, a made-up nickname, the screens you open, how long the first one took to load (with your connection type), the campaign tag of a link that brought you here, whether a search found a word, and how many words you save or review, never which words or what you searched. It also notes which browser and operating system you use, the kind of device, its screen size and time zone, the site that sent you, and how {APP_NAME} was opened. Your name is sent only if you tick “Share my name” on your bookplate. No email, IP address or search text is recorded. Turn it off any time in ⋯ → Usage counts. To have your data deleted, write to <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span>.
-              {nickname === null && <> Usage counts are off on this device.</>}
-              {nickname === '' && <> This device has no usage-counts nickname yet.</>}
-              {nickname && <> This device’s usage-counts nickname is <b className="usage-nickname">{nickname}</b>. Include it when you write to have your usage counts deleted.</>}
+            <p style={{ margin: '0 0 7px', fontSize: '14px' }}>To see how the book is used, {APP_NAME} counts visits and actions, without your name, with PostHog: a random number for this device, a made-up nickname, the screens you open and for how long, how long the first one took to load (with your connection type), the campaign tag of a link that brought you here, whether a search found a word, how many words you save or review, and how your Duel games go, never which words or what you searched. It also notes your browser, operating system and language, the kind of device, its screen size, memory and time zone, roughly where you are (such as your city, worked out from your internet address, which isn’t kept), the site that sent you, and how {APP_NAME} was opened. Your name is sent only if you tick “Share my name” on your bookplate. No email, IP address or search text is recorded. Turn it off any time in ⋯ → Usage counts. To have your data deleted, write to <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span>.
+              {counts && !counts.on && <> Usage counts are off on this device.</>}
+              {counts?.on && !counts.nickname && <> This device has no usage-counts nickname yet.</>}
+              {counts?.nickname && <> This device’s usage-counts nickname is <b className="usage-nickname">{counts.nickname}</b>. Include it when you write to have your usage counts deleted.</>}
               {' '}Read the full <a href="/privacy" style={{ color: 'var(--crimson)' }}>privacy policy</a>.</p>
-            <p lang="hi" style={{ margin: 0, fontSize: '14px' }}>{APP_NAME_HI} बिना नाम के गिनता है कि किताब कैसे इस्तेमाल होती है: कितनी बार खोली गई, पहली स्क्रीन खुलने में कितना समय लगा, आप किस लिंक से आए (उसका कैम्पेन टैग), खोज में शब्द मिला या नहीं, और कितने शब्द सहेजे गए, पर कौन-से शब्द या आपने क्या खोजा, यह कभी नहीं। साथ में यह भी दर्ज होता है कि आप कौन-सा ब्राउज़र और ऑपरेटिंग सिस्टम इस्तेमाल करते हैं, किस तरह का डिवाइस (उसकी स्क्रीन का आकार, टाइम ज़ोन), आप किस साइट से आए, और {APP_NAME_HI} कैसे खोला गया। आपका नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my name” पर टिक करें। इसे कभी भी ⋯ → Usage counts में बंद करें। अपना डेटा मिटवाने के लिए <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span> पर लिखें।
-              {nickname === null && <> इस डिवाइस पर Usage counts बंद है।</>}
-              {nickname === '' && <> इस डिवाइस का अभी कोई Usage counts उपनाम नहीं बना है।</>}
-              {nickname && <> इस डिवाइस का Usage counts उपनाम <b className="usage-nickname">{nickname}</b> है। Usage counts का डेटा मिटवाने के लिए लिखते समय इसे ज़रूर बताएँ।</>}
+            <p lang="hi" style={{ margin: 0, fontSize: '14px' }}>{APP_NAME_HI} बिना नाम के गिनता है कि किताब कैसे इस्तेमाल होती है: कौन-सी स्क्रीन खोली गई और कितनी देर, पहली स्क्रीन खुलने में कितना समय लगा, आप किस लिंक से आए (उसका कैम्पेन टैग), खोज में शब्द मिला या नहीं, कितने शब्द सहेजे या दोहराए गए, और Duel के खेल कैसे रहे, पर कौन-से शब्द या आपने क्या खोजा, यह कभी नहीं। साथ में यह भी दर्ज होता है: आपका ब्राउज़र, ऑपरेटिंग सिस्टम और भाषा, किस तरह का डिवाइस है (उसकी स्क्रीन का आकार, मेमोरी, टाइम ज़ोन), आप मोटे तौर पर कहाँ हैं (जैसे आपका शहर; यह अंदाज़ा आपके इंटरनेट पते से लगता है, जो रखा नहीं जाता), आप किस साइट से आए, और {APP_NAME_HI} कैसे खोला गया। आपका नाम तभी भेजा जाता है जब आप अपनी बुकप्लेट पर “Share my name” पर टिक करें। इसे कभी भी ⋯ → Usage counts में बंद करें। अपना डेटा मिटवाने के लिए <span style={{ whiteSpace: 'nowrap' }}>{DELETION_CONTACT}</span> पर लिखें।
+              {counts && !counts.on && <> इस डिवाइस पर Usage counts बंद है।</>}
+              {counts?.on && !counts.nickname && <> इस डिवाइस का अभी कोई Usage counts उपनाम नहीं बना है।</>}
+              {counts?.nickname && <> इस डिवाइस का Usage counts उपनाम <b className="usage-nickname">{counts.nickname}</b> है। Usage counts का डेटा मिटवाने के लिए लिखते समय इसे ज़रूर बताएँ।</>}
               {' '}पूरी जानकारी <a href="/privacy" style={{ color: 'var(--crimson)' }}>निजता नीति</a> में है।</p>
           </section>
           <section style={{ borderTop: '1px solid var(--rule)', paddingTop: '12px' }}>

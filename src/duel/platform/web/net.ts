@@ -249,23 +249,21 @@ export function webNet(storage: Storage, fetchFn: typeof fetch = (...a) => fetch
       // Its own turn: a game sent after the delete would make the record again.
       return exclusive(async () => {
         const p = player();
-        if (!p?.name) return offline;
-        try {
+        // No player here any more: another tab has deleted the record, so only this device's copies are left to clear.
+        if (p) {
           const res = await call('players/me', { method: 'DELETE', headers: auth(p) });
           // 401: this id and token match no record, so it is already gone (a delete whose reply was lost).
           if (!res.ok && res.status !== 401) {
             const body = await res.json().catch(() => ({})) as { error?: string };
             return { ok: false as const, error: body.error ?? 'offline' };
           }
-          // Unsent games go too: sent later, they would make the record again.
-          for (const key of [PLAYER_KEY, OUTBOX_KEY, BOARD_KEY, WEEK_KEY, REJECTED_KEY]) storage.remove(key);
-          held = [];
-          credited.clear();
-          changed();
-          return { ok: true as const };
-        } catch {
-          return offline;
         }
+        // Unsent games go too: sent later, they would make the record again.
+        for (const key of [PLAYER_KEY, OUTBOX_KEY, BOARD_KEY, WEEK_KEY, REJECTED_KEY]) storage.remove(key);
+        held = [];
+        credited.clear();
+        changed();
+        return { ok: true as const };
       }).catch(() => offline);
     },
     markSeen(rank: number | null, points: number) {

@@ -389,6 +389,33 @@ async function main() {
     check('the next finished game registers a new identity, and the old queue is not sent', !!net.player()?.name && net.player()!.id !== gone.id && srv.seeds.join() === '113', { player: net.player(), seeds: srv.seeds });
   }
   {
+    // Two tabs: the other one has just deleted the record, so this one has no player left. That is done, not an error.
+    await db.clear();
+    const store = memory(), srv = server(), one = webNet(store, srv.fetch), two = webNet(store, srv.fetch);
+    one.enqueue(game(114));
+    await one.flush();
+    const first = await one.forget();
+    await two.board('this'); // the second tab still shows the board, and keeps a copy of it
+    srv.log.length = 0;
+    let told = 0;
+    const stop = two.subscribe(() => { told++; });
+    const second = await two.forget();
+    stop();
+    check('forget in a second tab, after the first: ok, with nothing to ask the server', first.ok && second.ok && srv.log.length === 0, { first, second, log: srv.log });
+    check('and that tab is told, and its copies go too', told > 0 && [...store.map.keys()].length === 0, { told, keys: [...store.map.keys()] });
+  }
+  {
+    // The server made the player but the reply was lost, so the device has an identity with no name yet: still deleted.
+    await db.clear();
+    const store = memory(), srv = server(), net = webNet(store, srv.fetch);
+    net.enqueue(game(115));
+    await net.flush();
+    store.set(PLAYER_KEY, { ...net.player()!, name: null });
+    const r = await net.forget();
+    const players = (await query<{ n: number }>('select count(*)::int as n from players'))[0].n;
+    check('forget with no name on the device yet: the server still deletes the player', r.ok && players === 0 && !store.has(PLAYER_KEY), { r, players });
+  }
+  {
     // A game a full disk couldn't store is held in memory: forgetting drops it too.
     const disk = memory();
     const set = disk.set;

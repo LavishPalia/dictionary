@@ -414,6 +414,14 @@ async function main() {
     check('off: a fresh open sends nothing', requests.length === count, requests.slice(count).map((r) => r.url));
     await openMenu();
     check('off: the switch stays off after a reload', (await switchState())?.checked === 'false');
+    // The counts from before are still held, so Credits still gives the nickname a reader quotes to have them deleted.
+    const heldAs = events().map((e) => (e.$set ?? e.properties?.$set)?.nickname).filter(Boolean).at(-1);
+    await evaluate(`document.querySelector('#open-credits-btn').click(); true`);
+    await sleep(600);
+    const quoted = await evaluate(`[...document.querySelectorAll('.usage-nickname')].map((el) => el.textContent.trim())`);
+    check('off: Credits still gives the nickname the counts went under', Boolean(heldAs) && quoted?.length === 2 && quoted.every((n) => n === heldAs), { heldAs, quoted });
+    await key('Escape'); await sleep(400);
+    await openMenu();
     await evaluate(`document.querySelector('#usage-counts-switch').click(); true`);
     await sleep(300);
     await closeMenu();

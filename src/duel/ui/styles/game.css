@@ -202,7 +202,7 @@
   font: 18px var(--font-fell-sc); letter-spacing: .4px; position: relative; }
 .duel-sheet .bigbtn small { font: italic 13px var(--font-fell); letter-spacing: 0; opacity: .9; }
 .duel-sheet .bigbtn.pri { background: linear-gradient(#8b2b22, #5b1f19); color: var(--onb); border: 1.5px solid var(--brass); box-shadow: 0 3px 0 #2e0e0a; }
-.duel-sheet .bigbtn.pri:disabled { filter: grayscale(.6); opacity: .6; }
+.duel-sheet .bigbtn.pri:disabled, .duel-sheet .bigbtn[aria-disabled="true"] { filter: grayscale(.6); opacity: .6; }
 .duel-sheet .bigbtn.sec { background: rgba(255, 255, 255, .35); border: 1.5px dashed rgba(94, 74, 51, .55); color: var(--inks); }
 .duel-sheet .soon { position: absolute; right: 10px; top: -9px; background: #3d5a2a; color: #f4e6c5; font: 11px var(--font-fell-sc); letter-spacing: .6px; padding: 2px 8px; border-radius: 999px; }
 .duel-sheet .bal { display: flex; justify-content: center; gap: 12px; margin: 10px 0 8px; }

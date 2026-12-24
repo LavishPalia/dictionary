@@ -91,15 +91,17 @@ export function usageCountsChosen(): boolean {
 }
 
 /**
- * This device's usage-counts nickname, for the Credits notice (a reader asking for their counts to be deleted quotes
- * it): null while counting is off here, '' before PostHog has given this device an id. The same nicknameFor() value
- * load() sends, read from PostHog's own stored id when it hasn't loaded yet in this open.
+ * Whether counting is on here, and this device's usage-counts nickname ('' if it has none), for the Credits notice: a
+ * reader asking for their counts to be deleted quotes it, also after switching counting off, which leaves PostHog's
+ * stored id in place. It is the nicknameFor() value load() sends; before PostHog has loaded it comes from that id, or
+ * from the one a beacon made.
  */
-export function usageCountsNickname(): string | null {
-  if (!allowed()) return null;
-  if (nickname) return nickname;
-  const stored = readJson(`ph_${getTarget()!.token}_posthog`) as { distinct_id?: unknown } | null;
-  return stored && typeof stored.distinct_id === 'string' && stored.distinct_id ? nicknameFor(stored.distinct_id) : '';
+export function usageCountsHere(): { on: boolean; nickname: string } {
+  const token = getTarget()?.token;
+  if (!token) return { on: false, nickname: '' };
+  const stored = readJson(phKey(token)) as { distinct_id?: unknown } | null;
+  const id = stored?.distinct_id || (readJson(BOOT_KEY) as BootState | null)?.id;
+  return { on: allowed(), nickname: nickname || (typeof id === 'string' && id ? nicknameFor(id) : '') };
 }
 
 /** Counting may run on this device right now. */
