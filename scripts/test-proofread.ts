@@ -1,7 +1,7 @@
 // Checks how an answer of the proofreading pass (scripts/lib/proofread.ts) becomes a suggested correction; no network.
 // Usage: npm run test:proofread
 import fs from 'fs';
-import { addCorrections, changes, nextBatch, proofLine, readAnswers, suggestionLine, toCorrection, type ProofEntry, type Reading } from './lib/proofread';
+import { addCorrections, changes, corrected, nextBatch, proofLine, readAnswers, readDecisions, suggestionLine, toCorrection, type ProofEntry, type Reading } from './lib/proofread';
 import { validateCorrection, type Correction } from './lib/corrections';
 
 let failures = 0;
@@ -57,10 +57,20 @@ check('a fix to a word added by hand rewrites its row', row('apple').add === tru
 // Who reads what: the commonest unread first, never the same reader twice.
 const readings = new Map<string, Reading[]>([['pint', [{ model: 'a', findings: 0 }]]]);
 const all = [pint, swiss, jink];
-check('unread entries come first, commonest first', nextBatch(all, readings, 'b', 2, 1, new Set()).map((e) => e.normalized).join() === 'fondue,jink');
-check('a second reading goes to another reader', nextBatch(all, readings, 'b', 3, 2, new Set()).map((e) => e.normalized).join() === 'fondue,jink,pint'
-  && nextBatch(all, readings, 'a', 3, 2, new Set()).map((e) => e.normalized).join() === 'fondue,jink');
-check('entries another reader holds are left alone', nextBatch(all, readings, 'b', 3, 1, new Set(['fondue'])).map((e) => e.normalized).join() === 'jink');
+const next = (readers: string, model: string, size: number, reads: number, held: string[] = []) =>
+  nextBatch(all, readings, readers.split(','), model, size, reads, new Set(held)).map((e) => e.normalized).join();
+check('unread entries come first, commonest first', next('a,b', 'b', 2, 1) === 'fondue,jink');
+check('a second reading goes to another reader', next('a,b', 'b', 3, 2) === 'fondue,jink,pint' && next('a,b', 'a', 3, 2) === 'fondue,jink');
+check('what only a reader of another day read is read again, last', next('b,c', 'b', 3, 1) === 'fondue,jink,pint');
+check('entries another reader holds are left alone', next('a,b', 'b', 3, 1, ['fondue']) === 'jink');
+
+// The decisions of a person, some of them already written to corrections.jsonl.
+const { open, done, written } = readDecisions(['# first day', 'pint | y', 'jink | n', 'fondue | meaning | फ़ॉन्ड्यू | चीज़', '# applied 2026-12-24T17:00:00.000Z', 'pint | n', 'pint | y', 'pint | pos | v. t.']);
+check('decisions below the last "applied" line are open', [...open.keys()].join() === 'pint' && open.get('pint')!.yes && open.get('pint')!.own.pos === 'v. t.', [...open]);
+check('the ones above it are done, and only an accepted one changed the book', [...done.keys()].join() === 'pint,jink,fondue' && [...written.keys()].join() === 'pint,fondue' && written.get('pint') === '2026-12-24T17:00:00.000Z', [...written]);
+check('a line nobody can read stops', (() => { try { readDecisions(['pint | maybe']); return false; } catch { return true; } })());
+const fixed = corrected(pint, toCorrection(pint, { word: 'pint', meaning: 'पाइंट, माप' })!);
+check('a second reader sees the entry as it would read', fixed.meaning_hi === 'पाइंट, माप' && fixed.en === pint.en && fixed.hi === pint.hi && fixed.definition_en === pint.definition_en, fixed);
 
 // The mistakes planted among the entries to measure a reader.
 const planted = fs.readFileSync('scripts/fixtures/known-mistakes.jsonl', 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l) as ProofEntry);

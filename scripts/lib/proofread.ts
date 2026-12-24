@@ -135,6 +135,36 @@ export function toCorrection(e: ProofEntry, f: Finding): Correction | null {
     ...(Object.keys(entry).length ? { entry } : {}), ...(example ? { example } : {}) };
 }
 
+/** The entry as it would read with the correction. */
+export function corrected(e: ProofEntry, c: Correction): ProofEntry {
+  return { ...e, pos: c.entry?.pos ?? e.pos, definition_en: c.entry?.definition_en ?? e.definition_en, meaning_hi: c.entry?.meaning_hi ?? e.meaning_hi,
+    en: c.example?.en ?? e.en, hi: c.example?.hi ?? e.hi };
+}
+
+export interface Decision { yes: boolean; own: Partial<Finding> }
+const OWN = ['pos', 'definition', 'meaning', 'example_en', 'example_hi'];
+
+/**
+ * decisions.txt. A line "# applied <time>" stands where the decisions above it went into corrections.jsonl, so `open` holds
+ * only those below the last one; `done` says when each earlier word was dealt with, `written` when its text changed.
+ */
+export function readDecisions(lines: string[]): { open: Map<string, Decision>; done: Map<string, string>; written: Map<string, string> } {
+  const done = new Map<string, string>(), written = new Map<string, string>();
+  let open = new Map<string, Decision>();
+  for (const line of lines) {
+    const applied = /^# applied (\S+)/.exec(line)?.[1];
+    if (applied) { for (const [w, d] of open) { done.set(w, applied); if (d.yes) written.set(w, applied); } open = new Map(); }
+    if (line.startsWith('#')) continue;
+    const [word, what, ...rest] = line.split(' | ');
+    const d = open.get(word) ?? { yes: true, own: {} };
+    if (what === 'n' || what === 'y') d.yes = what === 'y';
+    else if (OWN.includes(what) && rest.length) d.own[what as 'meaning'] = rest.join(' | ').trim();
+    else throw new Error(`decisions.txt: ${line}`);
+    open.set(word, d);
+  }
+  return { open, done, written };
+}
+
 /** Adds corrections to the rows of corrections.jsonl: one row per word, sorted. */
 export function addCorrections(rows: Correction[], extra: Correction[]): Correction[] {
   const byWord = new Map(rows.map((r) => [r.normalized, r]));
@@ -146,9 +176,12 @@ export function addCorrections(rows: Correction[], extra: Correction[]): Correct
   return [...byWord.values()].sort((a, b) => (a.normalized < b.normalized ? -1 : 1));
 }
 
-/** The next entries for a reader: the least read first, then the commonest, and none it has read already. */
-export function nextBatch(entries: ProofEntry[], readings: Map<string, Reading[]>, model: string, size: number, reads: number, held: Set<string>): ProofEntry[] {
-  const count = (e: ProofEntry) => readings.get(e.normalized)?.length ?? 0;
-  return entries.filter((e) => !held.has(e.normalized) && count(e) < reads && !readings.get(e.normalized)?.some((r) => r.model === model))
-    .sort((a, b) => count(a) - count(b) || (a.freq_rank ?? 1e9) - (b.freq_rank ?? 1e9) || (a.normalized < b.normalized ? -1 : 1)).slice(0, size);
+/**
+ * The next entries for one of today's readers: those that fewer than `reads` of these readers have read, and not this one.
+ * What nobody has read at all comes first, then the commonest.
+ */
+export function nextBatch(entries: ProofEntry[], readings: Map<string, Reading[]>, readers: string[], model: string, size: number, reads: number, held: Set<string>): ProofEntry[] {
+  const by = (e: ProofEntry) => readings.get(e.normalized) ?? [];
+  return entries.filter((e) => !held.has(e.normalized) && by(e).filter((r) => readers.includes(r.model)).length < reads && !by(e).some((r) => r.model === model))
+    .sort((a, b) => by(a).length - by(b).length || (a.freq_rank ?? 1e9) - (b.freq_rank ?? 1e9) || (a.normalized < b.normalized ? -1 : 1)).slice(0, size);
 }
