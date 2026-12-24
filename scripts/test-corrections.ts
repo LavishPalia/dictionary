@@ -37,6 +37,11 @@ check('adding a word already in the book fails', throws(() => applyEntryCorrecti
 check('an unknown POS label fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { pos: 'verb' } }) !== null);
 check('a definition over 140 characters fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { definition_en: `${'a'.repeat(141)}.` } }) !== null);
 check('Hindi with Latin letters fails', validateCorrection({ normalized: 'trust', note: 'x', entry: { meaning_hi: 'भरोसा trust' } }) !== null);
+check('a definition may start with a name, but not with any other capital', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Japanese rolls of cold rice.' } }) === null
+  && validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'Rolls of cold rice.' } }) !== null);
+check('a definition with a name in lower case fails', validateCorrection({ normalized: 'sushi', note: 'x', entry: { definition_en: 'a japanese dish of cold rice.' } }) !== null);
+check('an added word can say how common it is, a fixed one cannot', validateCorrection({ ...add, rank: 9000 }) === null
+  && validateCorrection({ ...add, rank: 0 }) !== null && validateCorrection({ normalized: 'trust', note: 'x', rank: 5, entry: { pos: 'v. t.' } }) !== null);
 check('an added word missing a field fails', validateCorrection({ ...add, entry: { ...add.entry, meaning_hi: undefined } }) !== null);
 check('a correction without a note fails', validateCorrection({ normalized: 'trust', note: '', entry: { pos: 'v. t.' } }) !== null);
 

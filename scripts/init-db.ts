@@ -19,7 +19,7 @@ import { EXPANDED_PAGES } from './expanded-entries';
 import { SOURCES_DIR, WordNet, loadAgid, verifyChecksums } from './lib/lexicon';
 import { ExampleRow, toExampleDbRows } from './lib/examples';
 import { CORRECTIONS_FILE, applyEntryCorrections, correctExamples, loadCorrections } from './lib/corrections';
-import { GeminiRow, findRelated, mergeGeminiLinks } from './lib/related';
+import { GeminiRow, findRelated, mergeGeminiLinks, wnPosesOf } from './lib/related';
 import { GeneratedGloss, toPhase4Entry } from './lib/phase4';
 import { wordLinks } from './lib/word-links';
 import { speller } from './phonetics';
@@ -295,6 +295,8 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     const { lemma, rank } = JSON.parse(line) as { lemma: string; rank: number };
     if (!freqRank.has(lemma)) freqRank.set(lemma, rank);
   }
+  const corrections = loadCorrections();
+  for (const { normalized, rank } of corrections) if (rank && !freqRank.has(normalized)) freqRank.set(normalized, rank);
   const entryByWord = new Map(laid.map((e) => [e.normalized, e]));
   const wordnet = new WordNet();
   const wordnetLinks = findRelated(wordnet, new Map(laid.map((e) => [e.normalized, e.pos])), freqRank);
@@ -302,7 +304,9 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
   const geminiRows: GeminiRow[] = fs.existsSync(RELATED_GEMINI_FILE)
     ? fs.readFileSync(RELATED_GEMINI_FILE, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as GeminiRow)
     : [];
-  const related = [...mergeGeminiLinks(wordnetLinks, geminiRows, (w) => entryByWord.has(w), freqRank)]
+  const posesOf = new Map(laid.map((e) => [e.normalized, wnPosesOf(e.pos)]));
+  const samePos = (a: string, b: string) => posesOf.get(a)!.some((p) => posesOf.get(b)!.includes(p));
+  const related = [...mergeGeminiLinks(wordnetLinks, geminiRows, (w) => entryByWord.has(w), freqRank, samePos)]
     .flatMap(([word, r]) => (['similar', 'opposite'] as const).flatMap((kind) => r[kind].map((link, rank) => ({
       entry_id: entryByWord.get(word)!.id, kind, rank, related_id: entryByWord.get(link.word)!.id, source: link.source,
     }))));
@@ -312,7 +316,7 @@ export function buildDatabase(outPath = DB_PATH): BuildReport {
     ? fs.readFileSync(examplesFile, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l) as ExampleRow)
     : [];
   const formsOf = new Map([...agid.lemmaForms].map(([lemma, byPos]) => [lemma, [...byPos.values()].flatMap((set) => [...set])]));
-  const examples = toExampleDbRows(process.env.EXAMPLES_FILE ? exampleRows : correctExamples(exampleRows, loadCorrections(), formsOf), entryByWord);
+  const examples = toExampleDbRows(process.env.EXAMPLES_FILE ? exampleRows : correctExamples(exampleRows, corrections, formsOf), entryByWord);
 
   // Content hash of everything the client can see; used to version /api/page caching.
   const dataVersion = crypto.createHash('sha256')

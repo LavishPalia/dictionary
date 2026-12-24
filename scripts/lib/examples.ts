@@ -1,4 +1,5 @@
 import { OTHER_SCRIPT } from './gloss';
+import { withCapitals } from './names';
 
 export interface ExampleRequest { headword: string; normalized: string; pos: string; definition_en: string; meaning_hi: string; forms: string[] }
 export interface ExampleResult { headword: string; example_en: string; example_hi: string }
@@ -55,7 +56,7 @@ export function toExampleDbRows(rows: ExampleRow[], entryByWord: Map<string, { i
     if (!en || !hi || en !== r.en) continue;
     if (!Number.isInteger(r.start) || !Number.isInteger(r.length) || r.start < 0 || r.length < 1 || r.start + r.length > en.length) continue;
     if (r.exact && en.slice(r.start, r.start + r.length).toLowerCase() !== r.normalized) continue;
-    out.set(entry.id, { entry_id: entry.id, en, hi, blank_start: r.start, blank_len: r.length, exact: r.exact ? 1 : 0 });
+    out.set(entry.id, { entry_id: entry.id, en: withCapitals(en, r.normalized), hi, blank_start: r.start, blank_len: r.length, exact: r.exact ? 1 : 0 });
   }
   return [...out.values()].sort((a, b) => (a.entry_id < b.entry_id ? -1 : 1));
 }

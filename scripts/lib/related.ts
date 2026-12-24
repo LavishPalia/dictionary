@@ -100,6 +100,39 @@ export function findRelated(wn: WordNet, posByWord: Map<string, string>, rank: M
   return out;
 }
 
+const pairKey = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
+
+/**
+ * Pairs that hold for another sense than the one Panna prints: its "mole" is a mark on the skin, not a spy, and its
+ * "buns" are bread. They are never linked, as similar or as opposite, either way round. A word whose printed sense is
+ * changed (corrections.jsonl) may need a line here: its Gemini words were chosen for the old sense.
+ */
+const OTHER_SENSE = new Set(`
+  ass: backside bottom buns seat stern
+  beaver: beard whiskers
+  buns: backside bottom buttocks derriere hindquarters keister prat seat stern tush
+  chaser: pursuer
+  cock: faucet hammer valve
+  dating: calculation
+  elements: storm weather
+  eyes: perspective view
+  figure: fig
+  gulp: blow
+  hoops: basketball
+  leaflet: cusp
+  mint: deal lot mass mountain pile
+  mole: agent informer mol spy
+  regrets: acceptance
+  screw: jailer
+  tank: vest
+  undigested: understood
+  unintentional: fashioned intentional
+  visionary: airy impractical windy
+`.trim().split('\n').flatMap((line) => {
+  const [word, others] = line.trim().split(': ');
+  return others.split(' ').map((other) => pairKey(word, other));
+}));
+
 export type RelatedSource = 'wordnet' | 'gemini';
 export interface SourcedLink { word: string; source: RelatedSource }
 export interface SourcedRelated { similar: SourcedLink[]; opposite: SourcedLink[] }
@@ -107,19 +140,22 @@ export interface SourcedRelated { similar: SourcedLink[]; opposite: SourcedLink[
 export interface GeminiRow { normalized: string; similar: string[]; opposite: string[]; model?: string }
 
 /**
- * Adds Gemini's links after WordNet's (WordNet's are unchanged and keep their ranks). pure and deterministic:
+ * Adds Gemini's links after WordNet's (WordNet's keep their order, less any OTHER_SENSE pair). pure and deterministic:
  * rows are processed sorted by normalized, words in file order. Defensive: a word that is not an entry, is the word
  * itself, or is already linked (either kind) is skipped; the caps count WordNet's links first.
  * Opposites also work both ways: if A is opposite B, B gets A too, unless B is full, or already links A.
  * Similar links are not made two-way.
- * A Gemini link (either direction) is kept only when the word linked TO has freq_rank <= GEMINI_RARE_RANK.
+ * A Gemini link (either direction) is kept only when the word linked TO has freq_rank <= GEMINI_RARE_RANK, and while
+ * both words still have a part of speech in common: a correction can turn "right", printed as an adverb, into an adjective.
  */
-export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[], isEntry: (word: string) => boolean, rank: Map<string, number>): Map<string, SourcedRelated> {
+export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[], isEntry: (word: string) => boolean, rank: Map<string, number>,
+  samePos: (a: string, b: string) => boolean = () => true): Map<string, SourcedRelated> {
   const out = new Map<string, SourcedRelated>();
   for (const [word, r] of [...wordnet].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    const printed = (w: string) => !OTHER_SENSE.has(pairKey(word, w));
     out.set(word, {
-      similar: r.similar.map((w) => ({ word: w, source: 'wordnet' as const })),
-      opposite: r.opposite.map((w) => ({ word: w, source: 'wordnet' as const })),
+      similar: r.similar.filter(printed).map((w) => ({ word: w, source: 'wordnet' as const })),
+      opposite: r.opposite.filter(printed).map((w) => ({ word: w, source: 'wordnet' as const })),
     });
   }
   const linksOf = (word: string): SourcedRelated => {
@@ -131,8 +167,9 @@ export function mergeGeminiLinks(wordnet: Map<string, Related>, rows: GeminiRow[
   const lists = (word: string, kind: 'similar' | 'opposite', other: string) => !!out.get(word)?.[kind].some((x) => x.word === other);
   const add = (word: string, kind: 'similar' | 'opposite', other: string): boolean => {
     const l = linksOf(word);
-    if (other === word || !isEntry(word) || !isEntry(other) || linked(l, other)) return false;
+    if (other === word || !isEntry(word) || !isEntry(other) || linked(l, other) || OTHER_SENSE.has(pairKey(word, other))) return false;
     if ((rank.get(other) ?? Infinity) > GEMINI_RARE_RANK) return false; // the word being linked to must be common
+    if (!samePos(word, other)) return false;
     // Never contradict: a pair is not similar (either way round) and opposite at once.
     const clash: 'similar' | 'opposite' = kind === 'similar' ? 'opposite' : 'similar';
     if (lists(other, clash, word)) return false;

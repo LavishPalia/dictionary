@@ -1,13 +1,15 @@
 // Hand-made corrections (data/sources/corrections.jsonl), applied by the build after every generated layer, so they
 // survive regenerating the glosses or examples. One row per word:
-//   { normalized, note, entry?: { field: value, … }, add?: true, example?: { en, hi } }
-// `entry` fixes fields of a word in the book; with `add: true` it is a whole new word. `example` replaces the word's
-// example sentence. Mistakes (a word not in the book, a bad label, Latin letters in the Hindi) stop the build.
+//   { normalized, note, entry?: { field: value, … }, add?: true, rank?: n, example?: { en, hi } }
+// `entry` fixes fields of a word in the book; with `add: true` it is a whole new word, and `rank` says how common it is
+// (as in lemmas.jsonl, which left it out). `example` replaces the word's example sentence. Mistakes (a word not in the
+// book, a bad label, Latin letters in the Hindi, a name in lower case) stop the build.
 import fs from 'fs';
 import path from 'path';
 import { SOURCES_DIR } from './lexicon';
 import { MAX_DEF, MAX_HI, charLen, OTHER_SCRIPT } from './gloss';
 import { findWord, validateExample, type ExampleRow } from './examples';
+import { isName, withCapitals } from './names';
 import type { DictionaryEntry } from '../../src/lib/types';
 
 export const CORRECTIONS_FILE = path.join(SOURCES_DIR, 'corrections.jsonl');
@@ -22,6 +24,8 @@ export interface Correction {
   /** Why: shown in review, required. */
   note: string;
   add?: boolean;
+  /** Of an added word: 1 = the most common word of all. */
+  rank?: number;
   entry?: Partial<Record<EntryField, string>>;
   example?: { en: string; hi: string };
 }
@@ -41,10 +45,15 @@ export function validateCorrection(c: Correction): string | null {
   const e = c.entry ?? {};
   for (const key of Object.keys(e)) if (!ENTRY_FIELDS.includes(key as EntryField)) return `unknown entry field "${key}"`;
   if (c.add && ENTRY_FIELDS.some((f) => !e[f]?.trim())) return 'an added word needs headword, pos, pronunciation_deva, definition_en and meaning_hi';
+  if (c.rank !== undefined && (!c.add || !Number.isInteger(c.rank) || c.rank < 1)) return 'rank is a whole number from 1, for an added word';
   if (e.headword !== undefined && e.headword.trim().toLowerCase() !== c.normalized) return 'headword does not match normalized';
   if (e.pos !== undefined && !POS_LABELS.has(e.pos)) return `pos "${e.pos}" is not an allowed label`;
-  if (e.definition_en !== undefined && (charLen(e.definition_en) > MAX_DEF || !/^[a-z].*\.$/.test(e.definition_en)))
-    return `definition_en must start lower case, end with a period and be at most ${MAX_DEF} characters`;
+  if (e.definition_en !== undefined) {
+    const first = /^[A-Za-z]+/.exec(e.definition_en)?.[0] ?? '';
+    if (charLen(e.definition_en) > MAX_DEF || !e.definition_en.endsWith('.') || !(first && (first === first.toLowerCase() || isName(first))))
+      return `definition_en must start lower case (or with a name), end with a period and be at most ${MAX_DEF} characters`;
+    if (withCapitals(e.definition_en, c.normalized) !== e.definition_en) return `definition_en has a name in lower case: "${withCapitals(e.definition_en, c.normalized)}"`;
+  }
   for (const f of ['meaning_hi', 'pronunciation_deva'] as const) {
     const v = e[f];
     if (v !== undefined && (!DEVANAGARI.test(v) || OTHER_SCRIPT.test(v))) return `${f} must be Devanagari only`;

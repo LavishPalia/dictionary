@@ -102,6 +102,15 @@ check('merging is deterministic', JSON.stringify([...merged]) === JSON.stringify
 check('merging without Gemini rows keeps only WordNet links', [...mergeGeminiLinks(wnFixture, [], (w) => fixtureWords.has(w), fixtureRank)]
   .every(([, l]) => [...l.similar, ...l.opposite].every((x) => x.source === 'wordnet')));
 
+// Panna's mole is a mark on the skin, and its "right" was once printed as an adverb.
+const sense = mergeGeminiLinks(new Map([['mole', { similar: ['mol'], opposite: [] }]]),
+  [{ normalized: 'mole', similar: ['spy', 'spot'], opposite: [] }, { normalized: 'spy', similar: ['mole'], opposite: [] },
+    { normalized: 'right', similar: ['exactly', 'correct'], opposite: [] }], () => true, new Map(['mole', 'spy', 'spot', 'exactly', 'correct'].map((w) => [w, 1])),
+  (a, b) => ![a, b].includes('exactly'));
+check('a pair that holds only for a sense Panna does not print is never linked, either way round',
+  sense.get('mole')?.similar.map((l) => l.word).join() === 'spot' && !sense.has('spy'), [...sense]);
+check('a Gemini link goes when the two words no longer share a part of speech', sense.get('right')?.similar.map((l) => l.word).join() === 'correct', sense.get('right'));
+
 // The built database.
 const db = new Database('data/dictionary.db', { readonly: true });
 const rows = db.prepare(`SELECT e.normalized w, r.kind, t.normalized o, e.pos wp, t.pos op FROM related r
@@ -119,6 +128,7 @@ check('WordNet links of sample words are kept with source wordnet', cols.include
   return (db.prepare(`SELECT count(*) n FROM related r JOIN entries e ON e.id = r.entry_id JOIN entries t ON t.id = r.related_id
     WHERE e.normalized = ? AND t.normalized = ? AND r.kind = 'opposite' AND r.source = 'wordnet'`).get(w, o) as { n: number }).n === 1;
 }));
+check('mole is not a spy, mint is not a lot, and buns are only bread', !rows.some((r) => ['mole spy', 'spy mole', 'mint lot', 'buns seat', 'tush buns'].includes(`${r.w} ${r.o}`)));
 check('above ↔ below in the book', rows.some((r) => r.w === 'above' && r.kind === 'opposite' && r.o === 'below')
   && rows.some((r) => r.w === 'below' && r.kind === 'opposite' && r.o === 'above'));
 

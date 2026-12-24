@@ -13,6 +13,7 @@ only needed to regenerate `lemmas.jsonl` and `own-words.txt`; re-fetch them with
 | `coverage-stats.json` | Coverage of the lemma list by band (content vs function words, CMUdict gaps) | `npm run data:lemmas` | — |
 | `blocklist.txt` | Slurs and explicit vulgarity excluded from headwords | hand-written | Project Panna |
 | `closed-class-words.jsonl` | ~300 function words (pronouns, prepositions, determiners, conjunctions, modals, numbers, interjections) that override generated entries | hand-written | Project Panna / Original Editorial |
+| `corrections.jsonl` | Hand-made fixes to generated entries, and words the generators left out | hand-written | Project Panna |
 | `pilot/` | Phase 1 Gemini gloss pilot: 200 stratified entries, review sheet, summary | `npm run data:pilot` | machine-generated (Gemini) from WordNet 3.1 senses |
 | `review-queue.jsonl` | Entries that failed the length/validation gate after 3 attempts — fix by hand, never truncate | gloss generator | — |
 | `checksums.json` | SHA-256 of pinned inputs | — | — |
@@ -76,3 +77,19 @@ automatically; set `PHASE4_MAX_REQUESTS=1` for a one-batch run. Batches default 
 `GEMINI_BATCH_SIZE`. The generated review sheet `PHASE4_TOP5000_REVIEW.csv` is written after full generation.
 Generated rows stay at `reviewed: 0` until a native Hindi speaker checks them. The generator never runs as part of
 `build:data`, `dev`, or `build`.
+
+## Corrections
+
+`corrections.jsonl` holds the hand-made fixes, one row per word, applied after every generated layer so that they
+survive regenerating it: new values for fields of an entry (`entry`), a new example (`example`), or a whole word that
+was left out (`add: true`, with a `rank` like those in `lemmas.jsonl`; Hindi search, Review and "Understand a sentence"
+go by it). `note` says why. The build stops at a mistake, and at a file whose hash isn't the one in `checksums.json`.
+
+* **Names have capitals** (*Christmas*, *an African mammal*). The generated text came back in lower case, so the build
+  puts them in from the lists in `scripts/lib/names.ts`.
+* **Similar and opposite words fit the sense that is printed.** A pair that holds only for another sense (*mint* and
+  *deal*) goes in `OTHER_SENSE` in `scripts/lib/related.ts`; a generated pair is dropped once the two words no longer
+  share a part of speech.
+
+Checks: `npm run test:corrections` (every row) and `npm run test:book-text` (the text of the whole book: "a" or "an",
+doubled words, capitals, broken letters).
