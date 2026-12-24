@@ -318,6 +318,33 @@ async function main() {
     await send('Page.navigate', { url: `${BASE}/play` });
     check('Play counts as a page view at /play', await waitFor(() => named('$pageview').some((e) => e.properties?.screen === 'play' && e.properties?.$pathname === '/play'), 20000));
 
+    // ── The first duel: its start, how far it got and how it ended, and never a word, a letter or a square ──
+    await settle();
+    mark = events().length;
+    await send('Page.navigate', { url: `${BASE}/play/game/first?seed=4897` }); // the deal its guide leads through
+    const shows = async (expr, ms = 20000) => { for (let t = 0; t < ms; t += 150) { try { if (await evaluate(expr)) return true; } catch {} await sleep(150); } return false; };
+    const says = (k) => shows(`document.querySelector('#duel-guide')?.dataset.k === '${k}' && !document.querySelector('.duel-game.busy')`);
+    const turn = async (moves) => {
+      for (const [letter, cell] of moves) {
+        await evaluate(`[...document.querySelectorAll('.duel-slot .duel-tile')].find((x) => x.textContent === '${letter}').click(); true`);
+        await evaluate(`document.querySelector('.duel-board [data-cell="${cell}"]').click(); true`);
+        await shows(`Boolean(document.querySelector('.duel-board [data-cell="${cell}"] .duel-tile.pend'))`, 4000);
+      }
+      await evaluate(`document.querySelector('[data-act="submit"]').click(); true`);
+    };
+    await says('tile');
+    await turn([['T', 7], ['A', 8], ['R', 9]]);
+    await says('your-turn');
+    await turn([['H', 11], ['I', 16], ['P', 21], ['E', 22], ['D', 17]]);
+    check('the first duel is played to its end', await shows(`Boolean(document.querySelector('.duel-end'))`, 40000), await evaluate('location.href'));
+    await waitFor(() => named('duel_finished', mark).length > 0);
+    const duel = events().slice(mark).filter((e) => e.event.startsWith('duel_'));
+    // (Batches can arrive in any order; test:duel-controller pins the order they are counted in.)
+    const sentOnce = duel.map((e) => [e.event, e.properties?.mode, e.properties?.step ?? e.properties?.result ?? ''].join(' ').trim()).sort();
+    check('it sends its start, each step and how it ended, each once', eq(sentOnce, ['duel_finished first won', 'duel_progress first half', 'duel_progress first quarter', 'duel_progress first submit',
+      'duel_progress first three_quarters', 'duel_progress first tile', 'duel_started first']), sentOnce);
+    check('…and nothing else of ours in them', duel.every((e) => Object.keys(e.properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id', 'mode', 'step', 'result'].includes(k))), duel.map((e) => Object.keys(e.properties)));
+
     // ── 4c. A reader who leaves before PostHog has loaded: the beacon ──
     // A fresh device (no PostHog state), with PostHog held back as on a slow first open; the page is left at once.
     await settle();
@@ -378,7 +405,7 @@ async function main() {
     check('no payload holds a headword, the search text, Hindi typed, a page address or the share text', leaks.length === 0 && pagePaths.length === 0, { leaks, pagePaths });
     check('no payload carries a page title', !/"\$?title"\s*:/.test(everything));
     check('every payload decoded', requests.every((r) => !r.body.startsWith('UNDECODABLE')), requests.filter((r) => r.body.startsWith('UNDECODABLE')).map((r) => r.body));
-    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'page_ready', 'left_before_ready', 'search_opened', 'search_result', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', 'word_shared', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
+    check('only the events of the plan are sent', events().every((e) => ['$pageview', '$pageleave', 'page_ready', 'left_before_ready', 'search_opened', 'search_result', 'word_looked_up', 'word_saved', 'word_unsaved', 'review_finished', 'today_card_clicked', 'tour_started', 'first_visit_hint', 'bookplate_offer', 'install_offer', 'word_shared', 'duel_started', 'duel_progress', 'duel_finished', '$set', '$identify'].includes(e.event)), [...new Set(events().map((e) => e.event))]);
 
     // ── 6. The Usage counts switch ──
     for (const [sizeName, size] of [['desktop', DESKTOP], ['phone', PHONE]]) {
