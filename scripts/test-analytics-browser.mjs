@@ -159,8 +159,8 @@ async function main() {
     await waitFor(() => named('word_looked_up').length > 0 && named('$pageview').some((e) => e.properties?.screen === 'word'));
     const first = named('$pageview')[0];
     check('the first page view is Today, at "/"', first?.properties?.screen === 'today' && first?.properties?.$pathname === '/' && new URL(first?.properties?.$current_url).pathname === '/', first?.properties);
-    check('every event carries env = test, display_mode and launched_from = share', events().filter((e) => !e.event.startsWith('$set') && e.event !== '$identify').every((e) => e.properties?.env === 'test' && e.properties?.display_mode === 'browser' && e.properties?.launched_from === 'share'),
-      events().map((e) => [e.event, e.properties?.env, e.properties?.display_mode, e.properties?.launched_from]));
+    check('every event carries env = test, display_mode, launched_from = share and surface = browser', events().filter((e) => !e.event.startsWith('$set') && e.event !== '$identify').every((e) => e.properties?.env === 'test' && e.properties?.display_mode === 'browser' && e.properties?.launched_from === 'share' && e.properties?.surface === 'browser'),
+      events().map((e) => [e.event, e.properties?.env, e.properties?.display_mode, e.properties?.launched_from, e.properties?.surface]));
     const shareLookup = named('word_looked_up')[0];
     check('the shared word counts as a lookup via share, found', shareLookup?.properties?.via === 'share' && shareLookup?.properties?.found === true, shareLookup?.properties);
     check('the word card counts as a page view at /word/[word]', named('$pageview').some((e) => e.properties?.screen === 'word' && e.properties?.$pathname === '/word/[word]'));
@@ -191,7 +191,7 @@ async function main() {
       ['$pageview', 'page_ready'].includes(opening?.event) && opening?.$set?.nickname === nick && 'saved_words' in (opening?.$set ?? {}), { event: opening?.event, $set: opening?.$set });
     check('…and no separate "Set person properties" event is spent on the open', named('$set').length === 0, named('$set').length);
     const profile = sets.find((s) => 'saved_words' in s);
-    check('the reading profile is counts only', profile && profile.installed === false && profile.saved_words === 0 && typeof profile.mastered_words === 'number'
+    check('the reading profile is counts only', profile && profile.installed === false && profile.surface === 'browser' && profile.saved_words === 0 && typeof profile.mastered_words === 'number'
       && typeof profile.review_streak === 'number' && typeof profile.duel_games === 'number' && profile.bookplate === false, profile);
     check('PostHog keeps its state in localStorage, never a cookie', await evaluate(`Object.keys(localStorage).some((k) => k.startsWith('ph_')) && !document.cookie.includes('ph_')`));
 
@@ -238,7 +238,7 @@ async function main() {
     mark = events().length;
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('saving a word sends word_saved, with nothing else in it', await waitFor(() => named('word_saved', mark).length === 1)
-      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
+      && Object.keys(named('word_saved', mark)[0].properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'surface', 'token', 'distinct_id'].includes(k)), named('word_saved', mark)[0]?.properties);
     await sleep(400);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
     check('unsaving sends word_unsaved', await waitFor(() => named('word_unsaved', mark).length === 1));
@@ -254,7 +254,7 @@ async function main() {
     await evaluate(`document.querySelector('#share-word-btn').click(); true`);
     const shared = await waitFor(() => named('word_shared', mark).length === 1) ? named('word_shared', mark)[0].properties : null;
     check('Share sends word_shared with method: copy and from: word', shared?.method === 'copy' && shared?.from === 'word', shared);
-    check('…and nothing else of ours in it', shared && Object.keys(shared).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id', 'method', 'from', 'utm_source', 'utm_medium', 'utm_campaign'].includes(k)), shared);
+    check('…and nothing else of ours in it', shared && Object.keys(shared).every((k) => k.startsWith('$') || ['env', 'display_mode', 'launched_from', 'surface', 'token', 'distinct_id', 'method', 'from', 'utm_source', 'utm_medium', 'utm_campaign'].includes(k)), shared);
     await settle();
 
     // ── 3b. Leaving a screen sends $pageleave (scrubbed); Today's buttons and tour starts are counted ──
@@ -343,7 +343,7 @@ async function main() {
     const sentOnce = duel.map((e) => [e.event, e.properties?.mode, e.properties?.step ?? e.properties?.result ?? ''].join(' ').trim()).sort();
     check('it sends its start, each step and how it ended, each once', eq(sentOnce, ['duel_finished first won', 'duel_progress first half', 'duel_progress first quarter', 'duel_progress first submit',
       'duel_progress first three_quarters', 'duel_progress first tile', 'duel_started first']), sentOnce);
-    check('…and nothing else of ours in them', duel.every((e) => Object.keys(e.properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'token', 'distinct_id', 'mode', 'step', 'result'].includes(k))), duel.map((e) => Object.keys(e.properties)));
+    check('…and nothing else of ours in them', duel.every((e) => Object.keys(e.properties).every((k) => k.startsWith('$') || k.startsWith('utm_') || ['env', 'display_mode', 'launched_from', 'surface', 'token', 'distinct_id', 'mode', 'step', 'result'].includes(k))), duel.map((e) => Object.keys(e.properties)));
 
     // ── 4c. A reader who leaves before PostHog has loaded: the beacon ──
     // A fresh device (no PostHog state), with PostHog held back as on a slow first open; the page is left at once.
@@ -441,6 +441,14 @@ async function main() {
     check('off: a fresh open sends nothing', requests.length === count, requests.slice(count).map((r) => r.url));
     await openMenu();
     check('off: the switch stays off after a reload', (await switchState())?.checked === 'false');
+    // The counts from before are still held, so Credits still gives the nickname a reader quotes to have them deleted.
+    const heldAs = events().map((e) => (e.$set ?? e.properties?.$set)?.nickname).filter(Boolean).at(-1);
+    await evaluate(`document.querySelector('#open-credits-btn').click(); true`);
+    await sleep(600);
+    const quoted = await evaluate(`[...document.querySelectorAll('.usage-nickname')].map((el) => el.textContent.trim())`);
+    check('off: Credits still gives the nickname the counts went under', Boolean(heldAs) && quoted?.length === 2 && quoted.every((n) => n === heldAs), { heldAs, quoted });
+    await key('Escape'); await sleep(400);
+    await openMenu();
     await evaluate(`document.querySelector('#usage-counts-switch').click(); true`);
     await sleep(300);
     await closeMenu();

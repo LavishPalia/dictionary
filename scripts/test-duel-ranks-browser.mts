@@ -83,7 +83,7 @@ await run('Duel ranks', async (t: any) => {
     check(`${size}: the podium has 3, and the list starts at 4`, (await text('.rank-list .rank-num')) === '4');
     check(`${size}: the time left shows`, /Resets in .*Monday, midnight IST/.test(await text('.rank-reset')), await text('.rank-reset'));
     await open('/play/settings', {});
-    check(`${size}: no player: Settings says the name comes later`, await waitFor(`document.querySelector('#set-name')?.innerText.includes('after your first finished game')`));
+    check(`${size}: no player: Settings says the name comes later`, await waitFor(`document.querySelector('#set-name')?.innerText.includes('after your first daily duel')`));
     await open('/play', { }); await waitFor(`Boolean(document.querySelector('#duel-week-card'))`, 15000);
     check(`${size}: the home's card says how to join`, (await text('#duel-week-card')).includes('Finish a game to join'), await text('#duel-week-card'));
 

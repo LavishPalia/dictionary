@@ -125,7 +125,9 @@ export function scrubUrl(value: string): string {
   }
   try {
     const u = new URL(value);
-    return `${u.origin}${scrubPath(u.pathname)}${campaignQuery(u.searchParams)}`;
+    if (u.protocol === 'http:' || u.protocol === 'https:') return `${u.origin}${scrubPath(u.pathname)}${campaignQuery(u.searchParams)}`;
+    // Another scheme has no origin ("null"): android-app://app.panna.dictionary/… (the Play app) keeps scheme and host.
+    return u.host ? `${u.protocol}//${u.host}` : '';
   } catch {
     return '';
   }

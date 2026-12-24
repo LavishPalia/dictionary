@@ -13,6 +13,7 @@ import {
   type AnalyticsEnv, type BootState, type Campaign, type Screen, type WireEvent,
 } from './analytics-core';
 import { readLaunch } from './launch';
+import { currentSurface } from './surface';
 import { personName, readBookplate, unshareBookplate } from './bookplate';
 import { loadRecords, loadReviewDays, statusOf, streak } from './review';
 import { readResults, RESULTS_KEY } from '@/duel/progress';
@@ -89,6 +90,20 @@ export function usageCountsChosen(): boolean {
   return usageCountsOn(readSettings());
 }
 
+/**
+ * Whether counting is on here, and this device's usage-counts nickname ('' if it has none), for the Credits notice: a
+ * reader asking for their counts to be deleted quotes it, also after switching counting off, which leaves PostHog's
+ * stored id in place. It is the nicknameFor() value load() sends; before PostHog has loaded it comes from that id, or
+ * from the one a beacon made.
+ */
+export function usageCountsHere(): { on: boolean; nickname: string } {
+  const token = getTarget()?.token;
+  if (!token) return { on: false, nickname: '' };
+  const stored = readJson(phKey(token)) as { distinct_id?: unknown } | null;
+  const id = stored?.distinct_id || (readJson(BOOT_KEY) as BootState | null)?.id;
+  return { on: allowed(), nickname: nickname || (typeof id === 'string' && id ? nicknameFor(id) : '') };
+}
+
 /** Counting may run on this device right now. */
 function allowed(): boolean {
   return getTarget() !== null && usageCountsChosen() && !browserBlocksCounting();
@@ -110,6 +125,7 @@ function readingProfile(): Props {
   const records = loadRecords();
   return {
     installed: displayMode() === 'standalone',
+    surface: currentSurface(),
     saved_words: keys.length,
     mastered_words: keys.filter((k) => statusOf(records[k]) === 'mastered').length,
     review_streak: streak(loadReviewDays(), Date.now()),
@@ -118,9 +134,9 @@ function readingProfile(): Props {
   };
 }
 
-/** Sent with every event: which deploy, how the app is shown, how it was opened. */
+/** Sent with every event: which deploy, how the app is shown and where it runs, how it was opened. */
 function superProps(env: AnalyticsEnv): Props {
-  return { env, display_mode: displayMode(), launched_from: launchedFrom(readLaunch(launchSearch)?.kind) };
+  return { env, display_mode: displayMode(), launched_from: launchedFrom(readLaunch(launchSearch)?.kind), surface: currentSurface() };
 }
 
 /** The person's first campaign tags ($set_once: kept from the device's first tagged visit). */

@@ -1,0 +1,28 @@
+/* The privacy policy (/privacy) and the data-deletion steps (/delete-data): one sheet of the book's paper on the
+   desk. Tokens only, so Day and Evening both follow html[data-light]. */
+.legal { padding: var(--space-6) var(--space-4) 64px; }
+.legal-paper {
+  max-width: 720px; margin: 0 auto; padding: var(--space-6) 40px;
+  background: var(--paper-gradient); border: 1px solid var(--rule); border-radius: var(--radius-sm);
+  box-shadow: var(--lift), var(--paper-inset); color: var(--ink);
+  font: 16px/1.6 var(--font-fell); overflow-wrap: break-word;
+}
+.legal-back { font: 14px var(--font-fell-sc); letter-spacing: 0.04em; }
+.legal h1 { margin: var(--space-4) 0 0; font: 34px/1.15 var(--font-fell); color: var(--ink); }
+.legal h1 [lang="hi"] { display: block; margin-top: 6px; font: 24px/1.4 var(--font-deva); color: var(--crimson); }
+.legal-date { margin: var(--space-2) 0 var(--space-4); font: 14px var(--font-fell-sc); letter-spacing: 0.04em; color: var(--ink-soft); }
+.legal section { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--rule); }
+.legal h2 { margin: 0 0 var(--space-2); font: 23px/1.3 var(--font-fell); color: var(--crimson); }
+.legal h2 [lang="hi"] { display: block; font: 18px/1.5 var(--font-deva); color: var(--ink-soft); }
+.legal p, .legal li { margin: 0 0 var(--space-3); }
+.legal ol { margin: 0 0 var(--space-3); padding-left: 1.5em; }
+.legal [lang="hi"] { font-family: var(--font-deva); }
+.legal p[lang="hi"], .legal ol[lang="hi"] { font-size: 17px; line-height: 1.75; }
+.legal a { color: var(--crimson); }
+.legal a:focus-visible { outline: 2px solid var(--brass-on-paper); outline-offset: 2px; border-radius: 2px; }
+
+@media (max-width: 560px) {
+  .legal { padding: var(--space-3) 12px 40px; }
+  .legal-paper { padding: var(--space-5) var(--space-4); }
+  .legal h1 { font-size: 29px; }
+}
