@@ -29,6 +29,12 @@ export default function PlayClient() {
   useEffect(() => { markDuelSeen(platform.storage); }, [platform]);
   // Panna's shell registers the worker on its own pages; someone who only ever opens /play needs it too.
   useEffect(() => { void registerServiceWorker(); }, []);
+  // Chrome on Android would lay its own "Install" banner over the rack. The browser's menu still installs Panna from here.
+  useEffect(() => {
+    const noBanner = (e: Event) => e.preventDefault();
+    window.addEventListener('beforeinstallprompt', noBanner);
+    return () => window.removeEventListener('beforeinstallprompt', noBanner);
+  }, []);
   // Arrived from Today's Play (D1): Today's picture lets go once the home has drawn its mini board.
   useEffect(() => landDuelEntry(), []);
   return <DuelApp basePath="/play" platform={platform} />;
