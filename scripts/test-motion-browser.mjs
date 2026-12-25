@@ -452,12 +452,19 @@ async function main() {
         filled: b.querySelector('.saved-star').hasAttribute('data-filled'),
         fill: [...b.querySelector('.saved-star-fill').getAnimations()].map((a) => a.animationName + ' ' + a.effect.getTiming().duration + ' ' + getComputedStyle(b.querySelector('.saved-star-fill')).animationTimingFunction),
         cols: [...b.querySelectorAll('.odo-col')].map((e) => e.textContent + ' ' + getComputedStyle(e).animationDuration + ' ' + getComputedStyle(e).animationTimingFunction) }; })()`;
-    // After Escape: how long until the Saved button shows a count, and what it shows then.
-    const countArrives = () => evaluate(`(async () => {
-      const t0 = performance.now();
-      while (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
-      return { after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) };
-    })()`);
+    // Presses Escape: how long until the Saved button shows a count, and what it shows then. Timed in the page from the key
+    // itself: a slow machine that began to look only once the count was there would read 0 ms.
+    const countArrives = async () => {
+      await evaluate(`window.__arrived = new Promise((done) => window.addEventListener('keydown', () => {
+        const t0 = performance.now();
+        (function look() {
+          if (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) { setTimeout(look, 10); return; }
+          done({ after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) });
+        })();
+      }, { capture: true, once: true })); true`);
+      await key('Escape');
+      return evaluate('window.__arrived');
+    };
     const hdrBefore = await evaluate(headerBoxes);
     const savedBefore = await evaluate(savedLook);
     check('N3: with nothing saved the Saved button has no count and an empty star', savedBefore.count === null && !savedBefore.filled && savedBefore.name === 'Saved', savedBefore);
@@ -468,7 +475,6 @@ async function main() {
       !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
     // Something else on its way out elsewhere (not a sheet: a toast, a row folding) must not hold the count back.
     await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="t-stray" data-state="closing"></div>'); true`);
-    await key('Escape');
     const arrived = await countArrives();
     await evaluate(`document.querySelector('#t-stray')?.remove(); true`);
     check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1; something else closing elsewhere does not hold it',
@@ -1119,7 +1125,6 @@ async function main() {
     await clickEntry('Camel');
     await sleep(700);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
-    await key('Escape');
     const calmCount = await countArrives();
     check('N3 Calm: the count still stamps in and the star still fills with ink', calmCount.look.count === '1' && calmCount.stamp?.includes('count-stamp') && calmCount.look.fill.some((f) => f.startsWith('saved-fill')), calmCount);
     await sleep(400);
@@ -1305,6 +1310,9 @@ async function main() {
 
     await reduce(false);
     check('M1: phone app hydrates', await open(`/page/${CAMEL_PAGE}`, P412));
+    // Whether each move of the last touch could still be stopped: the sheet leaves a move it can't stop to the browser.
+    await evaluate(`window.__moves = []; document.addEventListener('touchstart', () => { window.__moves = []; }, { capture: true, passive: true });
+      document.addEventListener('touchmove', (e) => window.__moves.push(e.cancelable), { capture: true, passive: true }); true`);
     const shut = await openCard();
     const handle = await evaluate(`(() => { const d = document.querySelector('#word-sheet'), g = d.querySelector('.ui-sheet-grab'), r = g.getBoundingClientRect(), bar = getComputedStyle(g, '::before');
       return { tag: g.tagName, label: g.getAttribute('aria-label'), first: d.firstElementChild === g, box: [Math.round(r.width), Math.round(r.height), Math.round(r.top - d.getBoundingClientRect().top)],
@@ -1353,8 +1361,10 @@ async function main() {
     check('M1: upward and sideways drags do nothing to the sheet', up?.y === 0 && up.state === 'open' && side?.y === 0 && side.state === 'open', { up, side });
     const [cx, cy] = await centreOf('#word-sheet .word-def');
     const fromContent = await finger(cx, cy, 70, { steps: 7 });
+    const stoppable = await evaluate('window.__moves');
     await lift();
-    check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, fromContent);
+    // (Failed once in CI, 24 Dec 2026, the sheet not moving at all, and never in 170 repeats on a PC: hence the detail.)
+    check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, { ...fromContent, stoppable });
     await atRest();
     // A flick that starts on a text field (the report form's note) must not close the sheet and lose what was typed.
     await evaluate(`document.querySelector('#report-btn')?.click(); true`);
