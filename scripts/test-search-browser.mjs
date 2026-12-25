@@ -189,7 +189,7 @@ async function main() {
       await type('cam');
       await evaluate(`(() => { const f = window.__realFetch = window.__realFetch || window.fetch;
         window.__answered = 0;
-        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, ...a)).then((res) => { window.__answered++; return res; }) : f(u, ...a); return true; })()`);
+        window.fetch = (u, ...a) => String(u).includes('/api/search') ? new Promise((r) => setTimeout(r, window.__delay ?? 1500)).then(() => f(u, ...a)).then((res) => { window.__answered++; return res; }) : f(u, ...a); return true; })()`);
       const slow = await evaluate(`(async () => {
         const wait = (ms) => new Promise((r) => setTimeout(r, ms)), input = document.querySelector('#lookup-input');
         window.__look = () => { const p = document.querySelector('#lookup-panel'), o = p?.querySelector('.lookup-option');
@@ -225,6 +225,37 @@ async function main() {
       check(`${sizeName}: slow results: a press on a dimmed row does nothing (no word opens, the page stays) and the box keeps focus`,
         slow.pressed.path && !slow.pressed.card && slow.pressed.focus, slow.pressed);
       check(`${sizeName}: slow results: when they arrive, the rows are live again`, slow.after.state === 'open' && !slow.after.stale && slow.after.events === 'auto' && slow.after.opacity === 1 && slow.answered === 1, slow);
+      // Enter before the answer is in (a quick typist, or a phone far from the server) isn't lost: the first word opens when
+      // the answer comes, as Enter does on a list already showing. Typing on, Escape or a press elsewhere takes it back, and
+      // a word that isn't in the book still gets its list.
+      await evaluate(`window.__delay = 700; true`);
+      const enterEarly = async (text, then = async () => {}) => {
+        const from = await evaluate(`(() => { window.__answered = 0; const input = document.querySelector('#lookup-input'); input.focus();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return location.pathname; })()`);
+        await sleep(80);
+        await key('Enter', 'Enter', '\r');
+        await sleep(80);
+        const waiting = await evaluate(`({ stays: location.pathname === ${JSON.stringify(from)}, answered: window.__answered })`);
+        await then();
+        for (let i = 0; i < 40 && !(await evaluate(`window.__answered > 0`)); i++) await sleep(100);
+        await sleep(600);
+        return { from, waiting, path: await evaluate('location.pathname'), open: await evaluate(`Boolean(document.querySelector('#lookup-panel[data-state="open"]'))`),
+          options: (await panel())?.options ?? [], inBox: await evaluate(`document.activeElement?.id === 'lookup-input'`) };
+      };
+      const quick = await enterEarly('ceremony');
+      check(`${sizeName}: Enter before the answer is in waits for it, then opens the first word`,
+        quick.waiting.stays && quick.waiting.answered === 0 && quick.path === '/word/Ceremony' && !quick.open, quick);
+      check(`${sizeName}: …and then the keyboard ${sizeName === 'phone' ? 'closes' : 'stays with the search box'}, as for any choice`, quick.inBox === (sizeName !== 'phone'), quick);
+      await sleep(sizeName === 'phone' ? 600 : 1800); // the page turn
+      const typedOn = await enterEarly('camel', () => evaluate(`(() => { const input = document.querySelector('#lookup-input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'came'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`));
+      check(`${sizeName}: typing on takes that Enter back: the list shows, nothing opens`, typedOn.path === typedOn.from && typedOn.open && typedOn.options.length > 0, typedOn);
+      const escaped = await enterEarly('camel', () => key('Escape'));
+      check(`${sizeName}: so does Escape`, escaped.path === escaped.from, escaped);
+      const elsewhere = await enterEarly('camels', () => evaluate(`document.querySelector('.entry-text').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); true`));
+      check(`${sizeName}: so does a press elsewhere`, elsewhere.path === elsewhere.from, elsewhere);
+      const unknown = await enterEarly('ceremonis');
+      check(`${sizeName}: Enter on a word that isn't in the book opens nothing: its suggestions show`, unknown.path === unknown.from && unknown.open && unknown.options[0] === 'Ceremony', unknown);
       // A server error is answered like no connection, instead of leaving the last query's rows standing.
       await evaluate(`(() => { const f = window.__realFetch;
         window.fetch = (u, ...a) => String(u).includes('/api/search') ? Promise.resolve(new Response('oops', { status: 500 })) : f(u, ...a); return true; })()`);
@@ -232,6 +263,46 @@ async function main() {
       p = await panel();
       check(`${sizeName}: a search the server fails shows the "can't reach" card, not the old rows`, Boolean(await evaluate(`Boolean(document.querySelector('#lookup-panel #lookup-offline'))`)) && p?.options.length === 0, p?.text);
       await evaluate(`window.fetch = window.__realFetch; true`);
+
+      // A second word chosen while the book is busy with the first (its page loading, or the leaf turning) isn't lost: the
+      // book goes on to it. The first one's pages are held back 900 ms, so the second is always chosen meanwhile.
+      const choose = (text, headword) => evaluate(`(async () => {
+        const input = document.querySelector('#lookup-input'); input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true }));
+        for (let i = 0; i < 120; i++) {
+          const row = [...document.querySelectorAll('#lookup-panel[data-state="open"]:not([data-stale]) .lookup-option')].find((o) => o.querySelector('.lookup-hw, .lookup-recent-word')?.textContent === ${JSON.stringify(headword)});
+          if (row) { const busy = { path: location.pathname, turning: Boolean(document.querySelector('[data-flipping]')) }; row.click(); return busy; }
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return null; })()`);
+      const arrived = async (headword) => {
+        for (let i = 0; i < 50 && !(await evaluate(`location.pathname === '/word/' + ${JSON.stringify(headword)} && !document.querySelector('[data-flipping]')`)); i++) await sleep(150);
+        await sleep(400);
+        return evaluate(`({ path: location.pathname, box: document.querySelector('#lookup-input').value,
+          onPage: [...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === ${JSON.stringify(headword)} && el.getBoundingClientRect().width > 0) })`);
+      };
+      const slowPages = () => evaluate(`(() => { const f = window.__realFetch;
+        window.fetch = (u, ...a) => String(u).includes('/api/page/') ? new Promise((r) => setTimeout(r, 900)).then(() => f(u, ...a)) : f(u, ...a); return true; })()`);
+      check(`${sizeName}: app hydrates (two words in a row)`, await open(`/page/${CAMEL_PAGE}`, size));
+      await evaluate(`localStorage.setItem('panna_history', '[]'); window.__realFetch = window.fetch; true`);
+      await slowPages();
+      await choose('garden', 'Garden');
+      const loading = await choose('plunder', 'plunder');
+      const second = await arrived('plunder');
+      check(`${sizeName}: a second word chosen while the first one's page is loading is gone on to`,
+        loading?.path === `/page/${CAMEL_PAGE}` && second.path === '/word/plunder' && second.onPage, { loading, second });
+      await choose('window', 'window');
+      const recent = await choose('', 'Garden');
+      const third = await arrived('Garden');
+      check(`${sizeName}: so is a recent word`, recent?.path === '/word/plunder' && third.path === '/word/Garden' && third.onPage, { recent, third });
+      await evaluate(`window.fetch = window.__realFetch; true`);
+      if (sizeName === 'desktop') {
+        await choose('quarrel', 'quarrel');
+        for (let i = 0; i < 40 && !(await evaluate(`Boolean(document.querySelector('[data-flipping]'))`)); i++) await sleep(25);
+        const turning = await choose('drought', 'drought');
+        const last = await arrived('drought');
+        check('desktop: …and a word chosen while the leaf is turning', turning?.turning === true && last.path === '/word/drought' && last.onPage, { turning, last });
+      }
     }
   } finally {
     if (socket) { try { socket.send(JSON.stringify({ id: 999999, method: 'Browser.close' })); } catch {} socket.close(); }

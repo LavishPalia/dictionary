@@ -51,6 +51,10 @@ const GROUPS: Array<{ id: string; label: string; matches: SearchMatch[] }> = [
   { id: 'definition', label: 'Found in English definitions', matches: ['definition'] },
 ];
 
+/** The results in display order: by group, empty groups left out. */
+const inGroups = (results: SearchResult[]) =>
+  GROUPS.map((g) => ({ ...g, items: results.filter((r) => g.matches.includes(r.match)) })).filter((g) => g.items.length > 0);
+
 type Option = { kind: 'result'; result: SearchResult } | { kind: 'recent'; recent: RecentWord };
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -102,6 +106,12 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   // The headword we just inserted ourselves, so our own setQuery() cannot
   // re-open the dropdown. Cleared by any user edit or by the next search.
   const justSelectedRef = useRef<string | null>(null);
+  // The search whose answer isn't in yet, and whether Enter was pressed for it (a quick typist, a phone far from the
+  // server): its first word then opens as the answer comes, as Enter does on a list already showing. Typing on, Escape or
+  // a press elsewhere takes that Enter back.
+  const waitingRef = useRef<{ enter: boolean } | null>(null);
+  const takeEnterBack = () => { if (waitingRef.current) waitingRef.current.enter = false; };
+  const selectRef = useRef<(item: SearchResult) => void>(() => {});
 
   // The word last heard by voice, until the parent either opens its card or puts it in the box (a fill of the same
   // text is voice; any other fill is not).
@@ -193,7 +203,11 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     justSelectedRef.current = null;
 
     const controller = new AbortController();
+    const waiting = { enter: false };
+    waitingRef.current = waiting;
+    const answered = () => { if (waitingRef.current === waiting) waitingRef.current = null; };
     const timer = setTimeout(async () => {
+      let first: SearchResult | undefined; // what an Enter pressed while waiting opens
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal });
         // A server error answers no better than no connection: the same card, not the last query's rows left standing.
@@ -208,16 +222,21 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         setResultsFor(q);
         setIsOpen(true);
         setSelectedIndex(0);
+        answered();
+        // Nothing opens by itself for a word that isn't in the book: its suggestions are for the reader to pick from.
+        if (waiting.enter && !found[0]?.suggestion) first = inGroups(found)[0]?.items[0];
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
+        answered();
         setResults([]);
         setOffline('unreachable');
         setResultsFor(q);
         setIsOpen(true);
       }
+      if (first) selectRef.current(first);
     }, 150);
 
-    return () => { clearTimeout(timer); controller.abort(); };
+    return () => { clearTimeout(timer); controller.abort(); answered(); };
   }, [query]);
 
   // Click outside listener
@@ -225,6 +244,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        takeEnterBack();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -255,9 +275,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   // Results in display order (grouped), which is also the order the arrow keys move through.
   const groups = useMemo(() => {
     if (!fresh || noEntry) return [];
-    return GROUPS
-      .map((g) => ({ ...g, items: results.filter((r) => g.matches.includes(r.match)) }))
-      .filter((g) => g.items.length > 0);
+    return inGroups(results);
   }, [fresh, noEntry, results]);
 
   // Heard by voice: the first 3 in display order, as one list without group headings.
@@ -309,6 +327,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     closeKeyboard();
     onSelectWord(item.headword, item.page_number, item.meaning_hi, item.match);
   };
+  selectRef.current = handleSelect;
 
   const handleSelectRecent = (item: RecentWord) => {
     if (searchRef.current) searchRef.current.settled = null; // counted as word_looked_up
@@ -332,7 +351,10 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (panelOpen && options[selectedIndex]) choose(options[selectedIndex]);
+      // Not the Enter that ends a word being composed (a Hindi keyboard on a computer).
+      else if (waitingRef.current && !e.nativeEvent.isComposing) waitingRef.current.enter = true;
     } else if (e.key === 'Escape') {
+      takeEnterBack();
       if (panelHeld) setIsOpen(false);
       else if (query) setQuery('');
     }
@@ -492,6 +514,7 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         aria-activedescendant={active >= 0 ? optionId(active) : undefined}
         autoComplete="off"
         spellCheck="false"
+        enterKeyHint="search"
         value={query}
         onChange={(e) => { onUse?.(); boxTyped(e.target.value); }}
         onFocus={boxFocused}
