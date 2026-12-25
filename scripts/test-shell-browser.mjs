@@ -183,6 +183,8 @@ async function main() {
 
     // ── Phone ────────────────────────────────────────────────
     const phone = { width: 390, height: 844, mobile: true };
+    // The menu is measured without its "Install Panna" row, which comes only once the browser has offered to install.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('beforeinstallprompt', (e) => e.stopImmediatePropagation(), true);` });
     check('phone: app hydrates', await open(`/page/${CAMEL_PAGE}`, phone));
     check('phone: search and ⋯ visible, wordmark and header Saved hidden',
       (await visible('#lookup-input')) && (await visible('#menu-btn')) && !(await visible('.app-wordmark')) && !(await visible('#open-bookmarks-btn')));

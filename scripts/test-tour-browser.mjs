@@ -397,7 +397,7 @@ async function main() {
       tip = await evaluate(`document.querySelector('#tip-card')?.innerText ?? null`);
       check(`${sizeName}: the first save says when the word comes back`, tip?.includes('Saved!') && tip.includes('tomorrow'), tip);
       await key('Escape');
-      await sleep(400);
+      for (let i = 0; i < 24 && ((await visible('#word-sheet')) || (await visible('#tip-card'))); i++) await sleep(50); // the tip goes as the card has gone
       check(`${sizeName}: Escape still closes the card (and its tip)`, !(await visible('#word-sheet')) && !(await visible('#tip-card')));
       await reset({ seen: {}, tips: {}, welcomeDone: true });
       await open(`/page/${CAMEL_PAGE}`, size);
@@ -416,6 +416,71 @@ async function main() {
       await sleep(200);
       check(`${sizeName}: "Show tips again" turns them back on`, (await tours())?.tipsOff === false && Object.keys((await tours()).tips).length === 0);
       await key('Escape'); await sleep(300);
+
+      // A tip is over once a sheet or the search results cover what it points at: it must not lie over them.
+      const bookTip = async () => {
+        await reset({ seen: {}, tips: {}, welcomeDone: true });
+        await open(`/page/${CAMEL_PAGE}`, size);
+        return (await tipText())?.includes('Tap any word') ?? false;
+      };
+      const tapWord = () => evaluate(`[...document.querySelectorAll('.entry-text')].find((e) => e.style.cursor === 'pointer' && e.getBoundingClientRect().width > 0).click(); true`);
+      // Whether the tip goes, and stays gone, while the thing opened stays up.
+      const gone = async (opened) => {
+        for (let i = 0; i < 40 && !(await visible(opened)); i++) await sleep(50);
+        for (let i = 0; i < 20 && (await visible('#tip-card')); i++) await sleep(50);
+        return { opened: await visible(opened), tip: await evaluate(`document.querySelector('#tip-card h2')?.textContent ?? null`) };
+      };
+      let up = await bookTip();
+      await tapWord();
+      let after = await gone('#word-sheet');
+      check(`${sizeName}: tapping a word, as the tip says to, ends the tip: nothing of it lies over the card`, up && after.opened && after.tip !== 'Tap any word', { up, after });
+      tip = await tipText();
+      check(`${sizeName}: …the card's own tip has its turn`, tip?.includes('Save the words you want to learn'), tip);
+      await click('#tip-got-it-btn');
+      await key('Escape'); await sleep(1600);
+      check(`${sizeName}: …and the book's does not come back`, !(await visible('#word-sheet')) && !(await visible('#tip-card')));
+      up = await bookTip();
+      await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, 'cam'); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      after = await gone('#lookup-panel [role="option"]');
+      check(`${sizeName}: …so does a search: its ring does not lie over the results`, up && after.opened && after.tip === null, { up, after });
+      up = await bookTip();
+      await click('#menu-btn');
+      after = await gone('#reading-menu');
+      check(`${sizeName}: …and the ⋯ menu`, up && after.opened && after.tip === null, { up, after });
+      // The pointer to ⋯ comes after a tour. With a card open again by then, it waits for the card to close.
+      await reset({ seen: { start: 1 }, tips: {}, welcomeDone: true });
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await tapWord();
+      await sleep(700);
+      await click('#word-tour-btn');
+      await waitStep('1 of 5');
+      await key('Escape', 'Escape');
+      await sleep(5400); // longer than a tip looks for a target that isn't there at all
+      after = { card: await visible('#word-sheet'), tip: await visible('#tip-card') };
+      await key('Escape');
+      tip = await tipText();
+      check(`${sizeName}: the pointer to ⋯ waits while a card covers it, then shows`, after.card && !after.tip && tip?.includes('Tours are here any time'), { after, tip });
+      // Turning tips off drops one that waits behind the list. (They start off, so that none shows before the list is open.)
+      await reset({ seen: {}, tips: {}, welcomeDone: true, tipsOff: true });
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await click('#menu-btn'); await sleep(400);
+      await click('#guided-tours-btn'); await click('#tips-again-btn'); await click('#tips-off-sheet-btn');
+      await click('#tips-again-btn'); await sleep(1300); // "Tap any word" is due 900 ms after the menu went
+      const waits = !(await visible('#tip-card'));
+      await click('#tips-off-sheet-btn');
+      await key('Escape'); await sleep(1600);
+      check(`${sizeName}: "Turn off tips" drops the tip waiting behind the list`, waits && (await tours())?.tipsOff === true && !(await visible('#tours-sheet')) && !(await visible('#tip-card')), await tours());
+      // Recent words left open in the search box lie behind the card (it happens after a voice search): not over its Save.
+      await reset({ seen: {}, tips: { book: 1, 'word-card': 1 }, welcomeDone: true });
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await tapWord(); await sleep(700); await key('Escape'); await sleep(700);
+      await evaluate(`document.querySelector('#lookup-input').focus(); true`); await sleep(300);
+      await tapWord(); await sleep(700);
+      after = { card: await visible('#word-sheet'), behind: await visible('#lookup-panel') };
+      await click('#save-word-btn');
+      tip = await tipText();
+      check(`${sizeName}: search results left open behind a card don't hold its tip back`, after.card && after.behind && tip?.includes('Saved!'), { after, tip });
+
       await reset({ seen: { start: Date.now() }, tips: {}, welcomeDone: true });
       await open(`/page/${CAMEL_PAGE}`, size);
       await sleep(1800);

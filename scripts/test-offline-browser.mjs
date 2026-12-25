@@ -144,6 +144,8 @@ async function main() {
 
       if (sizeName === 'desktop') {
         // Installable: a manifest with the right icons, an iOS icon and a theme colour (the Day or Evening one: Auto follows the clock).
+        const found = await send('Page.getAppManifest');
+        check('the browser finds the manifest from a page of the book, so Panna can be installed from there', found.url === `${BASE}/manifest.webmanifest` && found.errors.length === 0, { url: found.url, errors: found.errors });
         const m = await evaluate(`fetch('/manifest.webmanifest').then((r) => r.json())`);
         check('the manifest names the app and opens it full screen at Today', m.short_name === 'Panna' && m.start_url === '/' && m.display === 'standalone', m);
         check('the share target states its encoding (Chrome warns without it)', m.share_target?.enctype === 'application/x-www-form-urlencoded', m.share_target);

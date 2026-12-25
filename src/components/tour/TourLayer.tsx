@@ -29,6 +29,14 @@ export function TourLayers({ layer }: { layer: TourLayerProps | null }) {
 }
 
 const MISSING_AFTER_MS = 1500;
+/** A tip still to come waits until nothing has lain over its target for this long, or it would flash between two sheets. */
+const CLEAR_FOR_MS = 700;
+
+/** Whether `el` lies under something: a sheet it isn't in (the word card, the menu…), or the search results, which lie over
+ *  the page but under a sheet. */
+const liesUnder = (el: Element) =>
+  [...document.querySelectorAll('.ui-scrim[data-state="open"]')].some((sheet) => !sheet.contains(el))
+    || (!el.closest('.ui-scrim') && document.querySelector('#lookup-panel[data-state="open"]') !== null);
 
 /** English text with any Hindi words in it marked as Hindi, so a screen reader switches voice for them. */
 function withHindi(text: string): React.ReactNode {
@@ -54,7 +62,8 @@ export function TourLayer(props: TourLayerProps) {
   propsRef.current = props;
 
   // Track the target every frame (sheets slide, pages turn, the layout changes size). A tour step whose target never
-  // appears is skipped; a tip whose target goes away is over.
+  // appears is skipped; a tip whose target goes away, or is covered (by the card of the word it said to tap, say), is
+  // over. A tip still to come waits until its target is clear.
   useEffect(() => {
     setRect(null);
     let frame = 0;
@@ -62,9 +71,14 @@ export function TourLayer(props: TourLayerProps) {
     let seen = false;
     let scrolled = false;
     let last: Rect | null = null;
+    let coveredAt = -Infinity;
     const tick = () => {
       const el = resolveTarget(target, phone);
-      const r = el?.getBoundingClientRect();
+      const p = propsRef.current;
+      const covered = p.kind === 'tip' && !!el && liesUnder(el);
+      if (covered && seen) { p.onGone(); return; }
+      if (covered) coveredAt = performance.now();
+      const r = performance.now() - coveredAt < CLEAR_FOR_MS ? null : el?.getBoundingClientRect();
       const next = r && r.width > 0 && r.height > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
       if (next && !scrolled) {
         scrolled = true;
@@ -73,9 +87,8 @@ export function TourLayer(props: TourLayerProps) {
         }
       }
       if (!sameRect(next, last)) { last = next; setRect(next); }
-      const p = propsRef.current;
+      if (next || covered) since = performance.now();
       if (next) {
-        since = performance.now();
         if (!seen) { seen = true; if (p.kind === 'tip') p.onShown(); }
       } else if (performance.now() - since > (p.kind === 'tip' && !seen ? 4000 : MISSING_AFTER_MS)) {
         if (p.kind === 'tour') p.onMissing(); else p.onGone();

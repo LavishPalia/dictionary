@@ -248,7 +248,12 @@ async function main() {
       await type('Camel');
       w = await go(`document.querySelector('#lookup-panel[data-state="open"] [role="option"]').click()`);
       check(`${sizeName}: a search from Today shows the book at the word`, w.screen === 'book' && w.path === '/word/Camel', w);
-      check(`${sizeName}: the found word is on the open page`, await evaluate(`[...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === 'Camel' && el.getBoundingClientRect().width > 0)`));
+      // The book is moved to, then riffles there: the word shows about a second after the click, more on a slow machine.
+      check(`${sizeName}: the found word is on the open page`, await evaluate(`(async () => {
+        const shown = () => [...document.querySelectorAll('.entry-headword')].some((el) => el.textContent.trim() === 'Camel' && el.getBoundingClientRect().width > 0);
+        const t0 = performance.now();
+        while (!shown() && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 50));
+        return shown(); })()`));
       w = await go(`history.back()`);
       check(`${sizeName}: Back from the found word returns to Today`, w.screen === 'today' && w.path === '/', w);
       w = await go(`document.querySelector(${JSON.stringify(sizeName === 'phone' ? '#nav-saved-btn' : '#open-bookmarks-btn')}).click()`);

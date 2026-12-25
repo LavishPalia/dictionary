@@ -195,8 +195,17 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const sectionRef = useRef(section);
   sectionRef.current = section;
   const pendingSectionRef = useRef<Section | null>(null);
+  // A jump asked for in the search box, the Go to panel or by a letter while a turn or a page load is under way
+  // (turnToPage would ignore it): kept here and made once the book is idle again (jumpTo), so it is neither lost nor
+  // turned twice.
+  const queuedJumpRef = useRef<{ page: number; word?: string } | null>(null);
+  // Counts the reader's choices of a place, so one that asks the server first (a recent word) gives way to a newer one.
+  const choiceRef = useRef(0);
+  // A newer choice, Back, or another screen: a jump still waiting is no longer wanted.
+  const dropJump = () => { queuedJumpRef.current = null; choiceRef.current += 1; };
   const scrollTopOnPopRef = useRef<number | null>(null); // Back from Saved or Review: where the list was scrolled
   const moveTo = (next: Section, update: () => void, instant = false) => {
+    if (next !== 'book') dropJump(); // the book doesn't turn behind the reader's back
     const from = pendingSectionRef.current ?? sectionRef.current;
     const level = motionLevel();
     if (instant || next === from || level === 'off' || overlaysShown() > 0 || document.getElementById('tour-layer')) { update(); return; }
@@ -719,6 +728,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // Popstate listener for browser Back/Forward buttons
   useEffect(() => {
     const handlePopState = async (e: PopStateEvent) => {
+      dropJump();
+      // Back while the book is still turning (or loading a page) waits for it, then turns back: the address already says so.
+      const busy = isFlipping || loadingTargetRef.current;
       const shown = window.history.state?.panna;
       const path = window.location.pathname;
       const isSection = shown === 'saved' || shown === 'review' || shown === 'today' || shown === 'learn';
@@ -742,8 +754,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       if (path.startsWith('/page/')) {
         const pNum = parseInt(path.replace('/page/', ''), 10);
         setShowWordDrawer(false);
-        if (!isNaN(pNum) && pNum !== currentPage) {
-          turnToPage(pNum);
+        if (!isNaN(pNum) && (busy || pNum !== currentPage)) {
+          jumpToRef.current(pNum);
         }
       } else if (path.startsWith('/word/')) {
         const rawWord = path.replace('/word/', '');
@@ -755,8 +767,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           setActiveWordEntry(found.entry);
           setShowWordDrawer(true);
           setHighlightedWord(found.entry.headword);
-          if (found.pageNumber !== currentPage) {
-            turnToPage(found.pageNumber, w);
+          if (busy || found.pageNumber !== currentPage) {
+            jumpToRef.current(found.pageNumber, w);
           }
         }
       } else if (path === '/') {
@@ -773,45 +785,48 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
     if (section !== 'book') showBookForNavigation();
   };
 
+  // Turns to a page now, or as soon as the turn or the page load under way is done.
+  const jumpTo = (page: number, word?: string) => {
+    dropJump();
+    if (isFlipping || loadingTargetRef.current) { queuedJumpRef.current = { page, word }; return; }
+    turnToPage(page, word);
+  };
+  const jumpToRef = useRef(jumpTo); // for after an await: the book may have begun or ended a turn meanwhile
+  jumpToRef.current = jumpTo;
+  // turnToPage changes with currentPage and isFlipping, so this runs when a flip completes (handleFlipComplete or
+  // the watchdog) and when a load ends with an instant turn.
+  useEffect(() => {
+    const jump = queuedJumpRef.current;
+    if (jump === null || isFlipping || loadingTargetRef.current) return;
+    queuedJumpRef.current = null;
+    turnToPage(jump.page, jump.word);
+  }, [turnToPage, isFlipping]);
+
   // Search selection handler: a result picked in the search box.
   const handleSelectWord = (headword: string, destPage: number, meaning_hi?: string, match?: string) => {
     const via = match === 'hindi' || match === 'hinglish' ? 'hindi' : 'search';
     recordShown({ normalized: headword.toLowerCase().trim(), headword, meaning_hi, page: destPage }, 'search', via);
     showBookForSearch();
-    turnToPage(destPage, headword);
+    jumpTo(destPage, headword);
   };
 
   // A search-box recent word. Its page may be from an older build of the book: look it up again.
   const handleSelectSavedWord = async (headword: string, savedPage: number) => {
     showBookForSearch();
+    dropJump();
+    const choice = choiceRef.current;
     const found = await fetchWord(headword);
+    if (choiceRef.current !== choice) return; // something else was chosen meanwhile
     if (found) recordShown({ normalized: found.entry.normalized, headword: found.entry.headword, meaning_hi: found.entry.meaning_hi, page: found.pageNumber }, 'search', 'other'); // a recent: counted apart from searches
-    turnToPage(found ? found.pageNumber : savedPage, found ? found.entry.headword : headword);
+    jumpToRef.current(found ? found.pageNumber : savedPage, found ? found.entry.headword : headword);
   };
 
-  // Thumb tab selection handler
-  const handleSelectLetter = (letter: string, destPage: number) => {
-    setHighlightedWord('');
-    turnToPage(destPage);
-  };
-
-  // A jump asked for from the Go to panel while a turn or a page load is under way (turnToPage would ignore it):
-  // kept here and made once the book is idle again, so it is neither lost nor turned twice.
-  const queuedPageRef = useRef<number | null>(null);
+  // A page or a letter chosen in the Go to panel, on the phone's letter rail, on the book's tabs, or as "Browse C" for a
+  // word that isn't in the book.
   const goToPageFromPanel = (page: number) => {
     setHighlightedWord('');
-    if (isFlipping || loadingTargetRef.current) { queuedPageRef.current = page; return; }
-    queuedPageRef.current = null;
-    turnToPage(page);
+    jumpTo(page);
   };
-  // turnToPage changes with currentPage and isFlipping, so this runs when a flip completes (handleFlipComplete or
-  // the watchdog) and when a load ends with an instant turn.
-  useEffect(() => {
-    const page = queuedPageRef.current;
-    if (page === null || isFlipping || loadingTargetRef.current) return;
-    queuedPageRef.current = null;
-    turnToPage(page);
-  }, [turnToPage, isFlipping]);
   const goToMarks = useMemo(
     () => markedPages({ ribbons: bookmarkedPages, dogEars: dogEaredPages, notes: marginNotes }, currentPage),
     [bookmarkedPages, dogEaredPages, marginNotes, currentPage],
@@ -1645,7 +1660,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
             onSelectRecent={handleSelectSavedWord}
             recent={searchRecents}
             onOpenHistory={() => openSaved('history')}
-            onBrowseLetter={(letter) => { const page = meta.thumb_index[letter]; if (page) { showBookForSearch(); handleSelectLetter(letter, page); } }}
+            onBrowseLetter={(letter) => { const page = meta.thumb_index[letter]; if (page) { showBookForSearch(); goToPageFromPanel(page); } }}
             totalEntries={meta.total_entries}
             online={offline.online}
             fill={lookupFill}
@@ -1776,7 +1791,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
               if (completed) handleNextSpread();
             }}
             onSelectWord={handleEntryClick}
-            onSelectLetter={handleSelectLetter}
+            onSelectLetter={(_letter, page) => goToPageFromPanel(page)}
             onPrevPage={handlePrevSpread}
             onNextPage={handleNextSpread}
           />
