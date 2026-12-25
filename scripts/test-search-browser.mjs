@@ -82,7 +82,8 @@ async function main() {
       await evaluate(`(() => { const input = document.querySelector('#lookup-input'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
       for (let i = 0; i < 20; i++) {
         await sleep(150);
-        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel[data-state="open"]'); return Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
+        // aria-expanded says the list is for this text: until its answer is in, the last one's rows stay on show.
+        const ready = await evaluate(`(() => { const p = document.querySelector('#lookup-panel[data-state="open"]'); return document.querySelector('#lookup-input').getAttribute('aria-expanded') === 'true' && Boolean(p && (p.querySelector('[role="option"]') || p.querySelector('.noentry'))); })()`);
         if (ready) break;
       }
       await sleep(150);
