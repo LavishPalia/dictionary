@@ -290,11 +290,14 @@ async function main() {
     // ── 5b. Do Not Track takes a stored tick off, so the sheet and the chip tell the truth ──
     await setSettings({ bookplate: { name: 'Riya', emblem: 'owl', share: true } });
     const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: () => '1' });` });
+    // The page before, where nothing asked not to be tracked, still sends what it had counted as it is left: that first.
+    await send('Page.navigate', { url: `${BASE}/api/meta` });
+    await sleep(1500);
     count = requests.length;
     await open('/', DESKTOP);
     await sleep(5000);
     check('Do Not Track: a ticked plate is unticked on open', (await settings()).bookplate?.share === false, (await settings()).bookplate);
-    check('…and nothing is sent', requests.length === count, requests.slice(count).map((r) => r.url));
+    check('…and nothing is sent', requests.length === count, requests.slice(count).map((r) => [r.url, eventsIn(r.body).map((e) => `${e.event} ${e.timestamp}`)]));
     await click('#menu-btn'); await sleep(500);
     check('…and the chip says not shared', (await chipLabel()) === 'Your bookplate: Riya, not shared', await chipLabel());
     await key('Escape'); await sleep(300);
