@@ -29,6 +29,8 @@ export function TourLayers({ layer }: { layer: TourLayerProps | null }) {
 }
 
 const MISSING_AFTER_MS = 1500;
+/** What can come to lie over the page: a sheet (the word card, the menu…) or the search results. */
+const COVERS = '.ui-scrim[data-state="open"], #lookup-panel[data-state="open"]';
 
 /** English text with any Hindi words in it marked as Hindi, so a screen reader switches voice for them. */
 function withHindi(text: string): React.ReactNode {
@@ -54,7 +56,8 @@ export function TourLayer(props: TourLayerProps) {
   propsRef.current = props;
 
   // Track the target every frame (sheets slide, pages turn, the layout changes size). A tour step whose target never
-  // appears is skipped; a tip whose target goes away is over.
+  // appears is skipped; a tip whose target goes away, or is covered (by the card of the word it said to tap, say), is
+  // over. A tip still to come waits while its target is covered.
   useEffect(() => {
     setRect(null);
     let frame = 0;
@@ -64,7 +67,10 @@ export function TourLayer(props: TourLayerProps) {
     let last: Rect | null = null;
     const tick = () => {
       const el = resolveTarget(target, phone);
-      const r = el?.getBoundingClientRect();
+      const p = propsRef.current;
+      const covered = p.kind === 'tip' && !!el && [...document.querySelectorAll(COVERS)].some((c) => !c.contains(el));
+      if (covered && seen) { p.onGone(); return; }
+      const r = covered ? null : el?.getBoundingClientRect();
       const next = r && r.width > 0 && r.height > 0 ? { top: r.top, left: r.left, width: r.width, height: r.height } : null;
       if (next && !scrolled) {
         scrolled = true;
@@ -73,9 +79,8 @@ export function TourLayer(props: TourLayerProps) {
         }
       }
       if (!sameRect(next, last)) { last = next; setRect(next); }
-      const p = propsRef.current;
+      if (next || covered) since = performance.now();
       if (next) {
-        since = performance.now();
         if (!seen) { seen = true; if (p.kind === 'tip') p.onShown(); }
       } else if (performance.now() - since > (p.kind === 'tip' && !seen ? 4000 : MISSING_AFTER_MS)) {
         if (p.kind === 'tour') p.onMissing(); else p.onGone();
