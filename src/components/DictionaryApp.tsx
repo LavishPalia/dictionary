@@ -199,9 +199,13 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // (turnToPage would ignore it): kept here and made once the book is idle again (jumpTo), so it is neither lost nor
   // turned twice.
   const queuedJumpRef = useRef<{ page: number; word?: string } | null>(null);
+  // Counts the reader's choices of a place, so one that asks the server first (a recent word) gives way to a newer one.
+  const choiceRef = useRef(0);
+  // A newer choice, Back, or another screen: a jump still waiting is no longer wanted.
+  const dropJump = () => { queuedJumpRef.current = null; choiceRef.current += 1; };
   const scrollTopOnPopRef = useRef<number | null>(null); // Back from Saved or Review: where the list was scrolled
   const moveTo = (next: Section, update: () => void, instant = false) => {
-    if (next !== 'book') queuedJumpRef.current = null; // gone elsewhere: the book doesn't turn behind the reader's back
+    if (next !== 'book') dropJump(); // the book doesn't turn behind the reader's back
     const from = pendingSectionRef.current ?? sectionRef.current;
     const level = motionLevel();
     if (instant || next === from || level === 'off' || overlaysShown() > 0 || document.getElementById('tour-layer')) { update(); return; }
@@ -724,6 +728,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // Popstate listener for browser Back/Forward buttons
   useEffect(() => {
     const handlePopState = async (e: PopStateEvent) => {
+      dropJump();
+      // Back while the book is still turning (or loading a page) waits for it, then turns back: the address already says so.
+      const busy = isFlipping || loadingTargetRef.current;
       const shown = window.history.state?.panna;
       const path = window.location.pathname;
       const isSection = shown === 'saved' || shown === 'review' || shown === 'today' || shown === 'learn';
@@ -747,8 +754,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       if (path.startsWith('/page/')) {
         const pNum = parseInt(path.replace('/page/', ''), 10);
         setShowWordDrawer(false);
-        if (!isNaN(pNum) && pNum !== currentPage) {
-          turnToPage(pNum);
+        if (!isNaN(pNum) && (busy || pNum !== currentPage)) {
+          jumpToRef.current(pNum);
         }
       } else if (path.startsWith('/word/')) {
         const rawWord = path.replace('/word/', '');
@@ -760,8 +767,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
           setActiveWordEntry(found.entry);
           setShowWordDrawer(true);
           setHighlightedWord(found.entry.headword);
-          if (found.pageNumber !== currentPage) {
-            turnToPage(found.pageNumber, w);
+          if (busy || found.pageNumber !== currentPage) {
+            jumpToRef.current(found.pageNumber, w);
           }
         }
       } else if (path === '/') {
@@ -780,8 +787,8 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
   // Turns to a page now, or as soon as the turn or the page load under way is done.
   const jumpTo = (page: number, word?: string) => {
+    dropJump();
     if (isFlipping || loadingTargetRef.current) { queuedJumpRef.current = { page, word }; return; }
-    queuedJumpRef.current = null;
     turnToPage(page, word);
   };
   const jumpToRef = useRef(jumpTo); // for after an await: the book may have begun or ended a turn meanwhile
@@ -806,7 +813,10 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // A search-box recent word. Its page may be from an older build of the book: look it up again.
   const handleSelectSavedWord = async (headword: string, savedPage: number) => {
     showBookForSearch();
+    dropJump();
+    const choice = choiceRef.current;
     const found = await fetchWord(headword);
+    if (choiceRef.current !== choice) return; // something else was chosen meanwhile
     if (found) recordShown({ normalized: found.entry.normalized, headword: found.entry.headword, meaning_hi: found.entry.meaning_hi, page: found.pageNumber }, 'search', 'other'); // a recent: counted apart from searches
     jumpToRef.current(found ? found.pageNumber : savedPage, found ? found.entry.headword : headword);
   };

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SearchMatch, SearchResult } from '@/lib/book-data';
 import { splitMatch } from '@/lib/highlight';
 import type { RecentWord } from '@/lib/history';
@@ -55,6 +55,13 @@ const GROUPS: Array<{ id: string; label: string; matches: SearchMatch[] }> = [
 const inGroups = (results: SearchResult[]) =>
   GROUPS.map((g) => ({ ...g, items: results.filter((r) => g.matches.includes(r.match)) })).filter((g) => g.items.length > 0);
 
+/** Whether a result is the very word typed, or the word it is a form of ("harbour", "ran"): not one the letters are only
+ *  a part of ("uber" in puberty, "pani" in panic), nor one found by its meaning. */
+const isTheWord = (r: SearchResult, typed: string) => {
+  const t = typed.toLowerCase();
+  return r.match === 'headword' ? r.normalized === t || r.headword.toLowerCase() === t : r.match === 'form' && r.matched_form?.toLowerCase() === t;
+};
+
 type Option = { kind: 'result'; result: SearchResult } | { kind: 'recent'; recent: RecentWord };
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -107,10 +114,16 @@ export const LookupBar: React.FC<LookupBarProps> = ({
   // re-open the dropdown. Cleared by any user edit or by the next search.
   const justSelectedRef = useRef<string | null>(null);
   // The search whose answer isn't in yet, and whether Enter was pressed for it (a quick typist, a phone far from the
-  // server): its first word then opens as the answer comes, as Enter does on a list already showing. Typing on, Escape or
-  // a press elsewhere takes that Enter back.
+  // server): the word typed then opens as the answer comes. Typing on, Escape, a press elsewhere or Back takes that Enter
+  // back. (pointerdown, not mousedown: the phone's letter rail sends no mousedown.)
   const waitingRef = useRef<{ enter: boolean } | null>(null);
-  const takeEnterBack = () => { if (waitingRef.current) waitingRef.current.enter = false; };
+  const takeEnterBack = useCallback(() => { if (waitingRef.current) waitingRef.current.enter = false; }, []);
+  useEffect(() => {
+    const onPress = (e: PointerEvent) => { if (!containerRef.current?.contains(e.target as Node)) takeEnterBack(); };
+    document.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('popstate', takeEnterBack);
+    return () => { document.removeEventListener('pointerdown', onPress, true); window.removeEventListener('popstate', takeEnterBack); };
+  }, [takeEnterBack]);
   const selectRef = useRef<(item: SearchResult) => void>(() => {});
 
   // The word last heard by voice, until the parent either opens its card or puts it in the box (a fill of the same
@@ -223,8 +236,10 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         setIsOpen(true);
         setSelectedIndex(0);
         answered();
-        // Nothing opens by itself for a word that isn't in the book: its suggestions are for the reader to pick from.
-        if (waiting.enter && !found[0]?.suggestion) first = inGroups(found)[0]?.items[0];
+        // Only the word itself opens unseen. For anything else (a word that isn't in the book, half a word, a Hindi word with
+        // several English ones) the list shows, for the reader to pick from.
+        const top = inGroups(found)[0]?.items[0];
+        if (waiting.enter && top && isTheWord(top, q)) first = top;
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
         answered();
@@ -244,7 +259,6 @@ export const LookupBar: React.FC<LookupBarProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setIsOpen(false);
-        takeEnterBack();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -349,10 +363,12 @@ export const LookupBar: React.FC<LookupBarProps> = ({
       const n = Math.max(1, options.length);
       setSelectedIndex((prev) => (prev + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
     } else if (e.key === 'Enter') {
+      // 229: this Enter only finishes a word being composed (a Hindi keyboard on a computer). Not isComposing: a phone's
+      // search key is a real Enter that comes while the last word is still being composed.
+      if (e.nativeEvent.keyCode === 229) return;
       e.preventDefault();
       if (panelOpen && options[selectedIndex]) choose(options[selectedIndex]);
-      // Not the Enter that ends a word being composed (a Hindi keyboard on a computer).
-      else if (waitingRef.current && !e.nativeEvent.isComposing) waitingRef.current.enter = true;
+      else if (waitingRef.current) waitingRef.current.enter = true;
     } else if (e.key === 'Escape') {
       takeEnterBack();
       if (panelHeld) setIsOpen(false);
@@ -520,8 +536,8 @@ export const LookupBar: React.FC<LookupBarProps> = ({
         onFocus={boxFocused}
         // Focus moving to the bar's own ✕ or mic keeps the search open; anywhere else ends it. The window losing focus
         // (another window or app) keeps it open, so the focus coming back on return isn't a new search_opened; hiding
-        // or closing the tab ends it.
-        onBlur={(e) => { if (document.hasFocus() && !containerRef.current?.contains(e.relatedTarget as Node | null)) endSearch(); }}
+        // or closing the tab ends it. An Enter still waiting for its answer hasn't ended without a word yet.
+        onBlur={(e) => { if (document.hasFocus() && !containerRef.current?.contains(e.relatedTarget as Node | null) && !waitingRef.current?.enter) endSearch(); }}
         onKeyDown={handleKeyDown}
         placeholder="Type a word · शब्द लिखिए"
       />
