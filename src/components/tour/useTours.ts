@@ -205,13 +205,17 @@ export function useTours(app: TourApp) {
     showWelcome: loaded && !state.welcomeDone && !state.seen.start,
     dismissWelcome: () => { update((s) => ({ ...s, welcomeDone: true })); pointToTours(); },
     sheetOpen,
-    openSheet: () => { update((s) => ({ ...s, listOpened: true })); setSheetOpen(true); },
+    openSheet: () => {
+      update((s) => ({ ...s, listOpened: true }));
+      setTip((up) => (up === 'tours-here' ? null : up)); // it says where this list is
+      setSheetOpen(true);
+    },
     closeSheet: () => setSheetOpen(false),
     /** The study guide has been opened once (Today then shows a small link instead of its card). */
     guideOpened: state.guideOpened === true,
     markGuideOpened: () => { if (!stateRef.current.guideOpened) update((s) => ({ ...s, guideOpened: true })); },
     tipsAgain: () => update((s) => ({ ...s, tips: {}, tipsOff: false })),
-    tipsOff: () => update((s) => ({ ...s, tipsOff: true })),
+    tipsOff: () => { update((s) => ({ ...s, tipsOff: true })); setTip(null); }, // one may be waiting behind the list
     /** A tip whose job is done, shown or not: the reader has tapped a word, so the book's tip has nothing to say. */
     markTipSeen: (id: TipId) => {
       if (!stateRef.current.tips[id]) update((s) => ({ ...s, tips: { ...s.tips, [id]: Date.now() } }));

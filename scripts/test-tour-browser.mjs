@@ -455,11 +455,31 @@ async function main() {
       await click('#word-tour-btn');
       await waitStep('1 of 5');
       await key('Escape', 'Escape');
-      await sleep(1800);
+      await sleep(5400); // longer than a tip looks for a target that isn't there at all
       after = { card: await visible('#word-sheet'), tip: await visible('#tip-card') };
       await key('Escape');
       tip = await tipText();
       check(`${sizeName}: the pointer to ⋯ waits while a card covers it, then shows`, after.card && !after.tip && tip?.includes('Tours are here any time'), { after, tip });
+      // Turning tips off drops one that waits behind the list. (They start off, so that none shows before the list is open.)
+      await reset({ seen: {}, tips: {}, welcomeDone: true, tipsOff: true });
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await click('#menu-btn'); await sleep(400);
+      await click('#guided-tours-btn'); await click('#tips-again-btn'); await click('#tips-off-sheet-btn');
+      await click('#tips-again-btn'); await sleep(1300); // "Tap any word" is due 900 ms after the menu went
+      const waits = !(await visible('#tip-card'));
+      await click('#tips-off-sheet-btn');
+      await key('Escape'); await sleep(1600);
+      check(`${sizeName}: "Turn off tips" drops the tip waiting behind the list`, waits && (await tours())?.tipsOff === true && !(await visible('#tours-sheet')) && !(await visible('#tip-card')), await tours());
+      // Recent words left open in the search box lie behind the card (it happens after a voice search): not over its Save.
+      await reset({ seen: {}, tips: { book: 1, 'word-card': 1 }, welcomeDone: true });
+      await open(`/page/${CAMEL_PAGE}`, size);
+      await tapWord(); await sleep(700); await key('Escape'); await sleep(700);
+      await evaluate(`document.querySelector('#lookup-input').focus(); true`); await sleep(300);
+      await tapWord(); await sleep(700);
+      after = { card: await visible('#word-sheet'), behind: await visible('#lookup-panel') };
+      await click('#save-word-btn');
+      tip = await tipText();
+      check(`${sizeName}: search results left open behind a card don't hold its tip back`, after.card && after.behind && tip?.includes('Saved!'), { after, tip });
 
       await reset({ seen: { start: Date.now() }, tips: {}, welcomeDone: true });
       await open(`/page/${CAMEL_PAGE}`, size);
