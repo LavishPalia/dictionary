@@ -59,14 +59,14 @@ export function ruleClues(pool: PoolWord[] = wordPool()): BankClue[] {
   const out: BankClue[] = [];
   const push = (c: BankClue) => { if (!acceptClue(c.word, c)) out.push(c); };
 
-  // Similar and opposite words. Opposites are WordNet-only until RELATED_GEMINI_REVIEW.csv is checked (as in Review).
+  // Similar and opposite words. Opposites are WordNet's or written by hand, not Gemini's, until RELATED_GEMINI_REVIEW.csv is checked (as in Review).
   const links = dictionary().prepare(`select e.normalized w, r.kind, t.normalized o, r.source from related r
     join entries e on e.id = r.entry_id join entries t on t.id = r.related_id order by e.normalized, r.kind, r.rank`).all() as { w: string; kind: 'similar' | 'opposite'; o: string; source: string }[];
   for (const l of links) {
     const pw = byWord.get(l.w);
     const other = byWord.get(l.o);
     if (!pw || pw.source !== 'panna' || !other || other.rank > REL_MAX_RANK || sameStem(l.w, l.o) || textProblem(l.o, l.w)) continue;
-    if (l.kind === 'opposite' && l.source !== 'wordnet') continue;
+    if (l.kind === 'opposite' && l.source === 'gemini') continue;
     const text = l.kind === 'opposite' ? `Opposite of ${l.o}` : cap(l.o);
     push({ word: l.w, kind: 'rel', text, full: l.kind === 'opposite' ? text : `Similar to ${l.o}`, sense: pw.sense, by: 'rule' });
   }
