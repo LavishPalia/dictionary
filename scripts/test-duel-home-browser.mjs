@@ -17,6 +17,8 @@ await run('Duel home', async (t) => {
   await setSize(PHONE);
   setSchedule(sched);
   check('/play shows the home', await home());
+  check('/play stops Chrome\'s own install banner, which would lie over the rack',
+    await evaluate(`(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`));
   check('hero: no game yet → Play', (await text('#duel-hero-btn')) === 'Play today’s duel', await text('#duel-hero-btn'));
   check('coins: today', await exists(`${coin(TODAY)}[data-kind="today"]`));
   check('coins: tomorrow is future', await exists(`${coin(TOMORROW)}[data-kind="future"]`));

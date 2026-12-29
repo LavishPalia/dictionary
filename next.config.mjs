@@ -31,6 +31,11 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Every page's title, canonical link and manifest go in its <head>. For anyone but a few bots, Next streams a dynamic
+  // page's into the <body>, where Google doesn't take a canonical link and browsers don't look for the manifest: Panna
+  // couldn't be installed from a word link, a page of the book or the Duel. (Partial prerendering, which Panna doesn't
+  // use, would be off for every browser with this.)
+  htmlLimitedBots: /.*/,
   // Panna never uses next/image; turning the optimiser off removes the /_next/image endpoint.
   images: { unoptimized: true },
   // Which Vercel deploy this is ('production', 'preview', or '' locally), for the Duel's pre-launch hiding

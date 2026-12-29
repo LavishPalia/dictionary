@@ -58,6 +58,8 @@ function check(label, ok, detail) {
   if (ok) console.log(`✓ ${label}`);
   else { failures++; console.error(`✗ ${label}${detail !== undefined ? ` — ${JSON.stringify(detail)}` : ''}`); }
 }
+// The browser's own offer to install comes when it likes and renders the app once more: kept out of what is counted here.
+const NO_INSTALL_OFFER = { source: `window.addEventListener('beforeinstallprompt', (e) => e.stopImmediatePropagation(), true);` };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // View Transitions started from now on (T3, W6): for each, what <html> said and what was named as it started, whether it
 // was cut short, and what is still named once it is over.
@@ -125,6 +127,7 @@ async function main() {
     };
     const visible = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; })()`);
     await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', NO_INSTALL_OFFER);
     await send('Runtime.enable');
     // Console messages about view transitions (a duplicate view-transition-name, a transition that failed).
     const vtErrors = [];
@@ -189,7 +192,7 @@ async function main() {
       const t1 = performance.now(); const capAt = await new Promise((r) => p.whenOverlaysGone(() => r(performance.now() - t1)));
       return { before, open, closing, after: p.overlaysShown(), doneAt: doneAt && Math.round(doneAt), goneAt: Math.round(goneAt), capAt: Math.round(capAt) }; })()`);
     check('C3: a covering presence counts in the overlay store while open and while leaving, and whenOverlaysGone fires as it goes',
-      store.before === 0 && store.open === 1 && store.closing === 1 && store.after === 0 && store.doneAt !== null && store.doneAt >= 90 && store.doneAt <= store.goneAt + 40, store);
+      store.before === 0 && store.open === 1 && store.closing === 1 && store.after === 0 && store.doneAt !== null && store.doneAt >= 60 && store.doneAt <= store.goneAt + 40, store); // its 100 ms exit counts from the last frame, so it may end a little early
     check('C3: with no overlay counted, whenOverlaysGone falls back to its 1 s cap', store.capAt >= 990 && store.capAt < 1300, store);
 
     const desktop = { width: 1440, height: 900, mobile: false };
@@ -452,12 +455,19 @@ async function main() {
         filled: b.querySelector('.saved-star').hasAttribute('data-filled'),
         fill: [...b.querySelector('.saved-star-fill').getAnimations()].map((a) => a.animationName + ' ' + a.effect.getTiming().duration + ' ' + getComputedStyle(b.querySelector('.saved-star-fill')).animationTimingFunction),
         cols: [...b.querySelectorAll('.odo-col')].map((e) => e.textContent + ' ' + getComputedStyle(e).animationDuration + ' ' + getComputedStyle(e).animationTimingFunction) }; })()`;
-    // After Escape: how long until the Saved button shows a count, and what it shows then.
-    const countArrives = () => evaluate(`(async () => {
-      const t0 = performance.now();
-      while (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 10));
-      return { after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) };
-    })()`);
+    // Presses Escape: how long until the Saved button shows a count, and what it shows then. Timed in the page from the key
+    // itself: a slow machine that began to look only once the count was there would read 0 ms.
+    const countArrives = async () => {
+      await evaluate(`window.__arrived = new Promise((done) => window.addEventListener('keydown', () => {
+        const t0 = performance.now();
+        (function look() {
+          if (!document.querySelector('#open-bookmarks-btn .app-count') && performance.now() - t0 < 3000) { setTimeout(look, 10); return; }
+          done({ after: Math.round(performance.now() - t0), look: ${savedLook}, stamp: document.querySelector('#open-bookmarks-btn .app-count')?.getAnimations().map((a) => a.animationName) });
+        })();
+      }, { capture: true, once: true })); true`);
+      await key('Escape');
+      return evaluate('window.__arrived');
+    };
     const hdrBefore = await evaluate(headerBoxes);
     const savedBefore = await evaluate(savedLook);
     check('N3: with nothing saved the Saved button has no count and an empty star', savedBefore.count === null && !savedBefore.filled && savedBefore.name === 'Saved', savedBefore);
@@ -468,7 +478,6 @@ async function main() {
       !stamp.star && stamp.anims.includes('ink-stamp') && stamp.count === null, stamp);
     // Something else on its way out elsewhere (not a sheet: a toast, a row folding) must not hold the count back.
     await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="t-stray" data-state="closing"></div>'); true`);
-    await key('Escape');
     const arrived = await countArrives();
     await evaluate(`document.querySelector('#t-stray')?.remove(); true`);
     check('W3: the count ticks once the panel has gone (not before, and not a second slide later), and reads 1; something else closing elsewhere does not hold it',
@@ -529,7 +538,9 @@ async function main() {
     // The flight (N3). At 1920 × 1080 the header's Saved button is clear of the 460 px word panel, so this is the normal
     // desktop path: at Full a star flies there and the count ticks once it has landed; at Calm no star, the count ticks at once.
     const wide = { width: 1920, height: 1080, mobile: false };
+    // (On a slow machine the card may still be gliding open after the wait below, and then nothing can be hit or tapped.)
     const saveAndWatch = () => evaluate(`(async () => {
+      for (let i = 0; i < 60 && document.documentElement.matches(':active-view-transition'); i++) await new Promise((r) => setTimeout(r, 50));
       const b = document.querySelector('#open-bookmarks-btn').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       const clear = Boolean(hit && (hit.closest('#open-bookmarks-btn') || hit.classList.contains('ui-scrim')));
       const t0 = performance.now(); document.querySelector('#save-word-btn').click();
@@ -907,14 +918,16 @@ async function main() {
       const look = () => ({ box: btn.getBoundingClientRect().height, silk: Math.round(silk.getBoundingClientRect().height),
         gap: Math.round(silk.getBoundingClientRect().bottom - star.getBoundingClientRect().bottom), star: getComputedStyle(star).visibility,
         edge: Math.round(silk.getBoundingClientRect().bottom - edges.getBoundingClientRect().bottom) });
+      // On its way: as soon as the tip has left where it was (a slow machine may take a while to draw the first step).
+      const moving = async (from) => { const t0 = performance.now(); do await new Promise((r) => requestAnimationFrame(r)); while (look().silk === from && performance.now() - t0 < 400); };
       const before = look();
       btn.click();
-      await new Promise((r) => setTimeout(r, 60));
+      await moving(before.silk);
       const mid = { ...look(), moving: silk.getAnimations().map((a) => a.transitionProperty), btnMoving: btn.getAnimations().map((a) => a.transitionProperty) };
       await new Promise((r) => setTimeout(r, 700));
       const after = look();
       btn.click();
-      await new Promise((r) => setTimeout(r, 60));
+      await moving(after.silk);
       const lifting = look();
       await new Promise((r) => setTimeout(r, 700));
       return { before, mid, after, lifting, back: look() };
@@ -1119,7 +1132,6 @@ async function main() {
     await clickEntry('Camel');
     await sleep(700);
     await evaluate(`document.querySelector('#save-word-btn').click(); true`);
-    await key('Escape');
     const calmCount = await countArrives();
     check('N3 Calm: the count still stamps in and the star still fills with ink', calmCount.look.count === '1' && calmCount.stamp?.includes('count-stamp') && calmCount.look.fill.some((f) => f.startsWith('saved-fill')), calmCount);
     await sleep(400);
@@ -1305,6 +1317,9 @@ async function main() {
 
     await reduce(false);
     check('M1: phone app hydrates', await open(`/page/${CAMEL_PAGE}`, P412));
+    // Whether each move of the last touch could still be stopped: the sheet leaves a move it can't stop to the browser.
+    await evaluate(`window.__moves = []; document.addEventListener('touchstart', () => { window.__moves = []; }, { capture: true, passive: true });
+      document.addEventListener('touchmove', (e) => window.__moves.push(e.cancelable), { capture: true, passive: true }); true`);
     const shut = await openCard();
     const handle = await evaluate(`(() => { const d = document.querySelector('#word-sheet'), g = d.querySelector('.ui-sheet-grab'), r = g.getBoundingClientRect(), bar = getComputedStyle(g, '::before');
       return { tag: g.tagName, label: g.getAttribute('aria-label'), first: d.firstElementChild === g, box: [Math.round(r.width), Math.round(r.height), Math.round(r.top - d.getBoundingClientRect().top)],
@@ -1351,10 +1366,12 @@ async function main() {
     const side = await finger(tx, ty, 10, { dx: 120, steps: 6 });
     await lift();
     check('M1: upward and sideways drags do nothing to the sheet', up?.y === 0 && up.state === 'open' && side?.y === 0 && side.state === 'open', { up, side });
+    await atRest(); // while a flick still glides, Chrome lets no page stop the next touch: the sheet would leave it to the browser
     const [cx, cy] = await centreOf('#word-sheet .word-def');
     const fromContent = await finger(cx, cy, 70, { steps: 7 });
+    const stoppable = await evaluate('window.__moves');
     await lift();
-    check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, fromContent);
+    check('M1: content scrolled to the top drags the sheet when the finger moves down', fromContent?.y === 70 && fromContent.scroll === 0, { ...fromContent, stoppable });
     await atRest();
     // A flick that starts on a text field (the report form's note) must not close the sheet and lose what was typed.
     await evaluate(`document.querySelector('#report-btn')?.click(); true`);
@@ -1796,6 +1813,7 @@ async function touchAudioWarmUp() {
     const evaluate = async (expression) =>
       (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
     await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', NO_INSTALL_OFFER);
     await send('Runtime.enable');
     await send('Log.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: 1, mobile: true });
@@ -1864,6 +1882,7 @@ async function firstTurnAfterLoad() {
     const evaluate = async (expression) =>
       (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.value;
     await send('Page.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', NO_INSTALL_OFFER);
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     // Storage is set from a plain JSON page on the same origin, so the app loads once only (a load warms the browser up).

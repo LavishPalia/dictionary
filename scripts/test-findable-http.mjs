@@ -1,5 +1,5 @@
 // "Findable" against a running production build: robots.txt, the sitemap index, a word page's canonical and preview
-// image, the image itself, and noindex on the book pages.
+// image, the image itself, noindex on the book pages, and every page's tags in its <head>.
 // Usage: npm run build && npx next start, then node scripts/test-findable-http.mjs [base]   (PANNA_BASE also works)
 const BASE = process.argv[2] || process.env.PANNA_BASE || 'http://localhost:3000';
 
@@ -59,6 +59,20 @@ const missingHtml = await missing.text();
 check(missing.status === 404 && !/<link rel="canonical"/.test(missingHtml) && !meta(missingHtml, 'property', 'og:url'),
   `a missing word answers 404 with no canonical or og:url (${missing.status})`);
 
+// Google takes a canonical link only from the <head>, and browsers look for the app's manifest only there: without it
+// Panna can't be installed from that page. (Next would put a dynamic page's tags in the <body>: see next.config.mjs.)
+const AGENTS = {
+  'a phone': 'Mozilla/5.0 (Linux; Android 14; Pixel 6a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+  Googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+};
+const TAGS = { title: /<title>/, description: /<meta name="description"/, canonical: /<link rel="canonical"/, manifest: /<link rel="manifest"/ };
+for (const [who, agent] of Object.entries(AGENTS)) for (const path of ['/', '/page/1', '/word/angler', '/learn', '/play', '/privacy']) {
+  const page = await (await fetch(`${BASE}${path}`, { headers: { 'user-agent': agent } })).text();
+  const head = page.slice(0, page.indexOf('</head>'));
+  const out = Object.keys(TAGS).filter((tag) => !TAGS[tag].test(head));
+  check(out.length === 0, `${path} for ${who}: its title, description, canonical link and manifest are in the <head>${out.length ? ` (not there: ${out.join(', ')})` : ''}`);
+}
+
 const book = await (await get('/page/1')).text();
 check(/<meta name="robots" content="noindex, follow"\/>/.test(book), '/page/1 is noindex, follow');
 
@@ -66,4 +80,4 @@ if (failures) {
   console.error(`\n✗ ${failures} check(s) failed.`);
   process.exit(1);
 }
-console.log('\n✓ Findable on the built site: robots, sitemaps, canonical, previews and noindex.');
+console.log('\n✓ Findable on the built site: robots, sitemaps, canonical, previews, noindex, and tags in the <head>.');

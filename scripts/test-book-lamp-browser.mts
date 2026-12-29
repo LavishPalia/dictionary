@@ -652,13 +652,18 @@ await run('Book lamp', async (t: any) => {
   await load(P412, TALL, 'evening');
   check('switch: no duplicate ids on the phone page', (await dupIds()).length === 0, await dupIds());
 
-  // The press: the cap sinks for about 120 ms (none under reduced motion).
-  await evaluate(`document.querySelector('#book-switch').click(); true`);
-  await sleep(80);
-  const sunk = await evaluate(`(() => { const sw = document.querySelector('#book-switch'); return { on: sw.dataset.sunk, m: getComputedStyle(sw.querySelector('.book-switch-cap')).transform }; })()`);
-  await sleep(400);
-  const sunkAfter = await evaluate(`document.querySelector('#book-switch').dataset.sunk ?? null`);
-  check('switch: the cap sinks on a press (scale below 1) and comes back', sunk.on === 'true' && sunk.m !== 'none' && Number(sunk.m.match(/matrix\(([^,]+)/)?.[1]) < 1 && sunkAfter === null, { sunk, sunkAfter });
+  // The press: the cap sinks for about 120 ms (none under reduced motion), which a slow machine can use up between two
+  // reads: noted as it comes, with where its transition is going.
+  await evaluate(`(() => {
+    const sw = document.querySelector('#book-switch'), cap = sw.querySelector('.book-switch-cap');
+    window.__sunk = [];
+    new MutationObserver(() => { if (sw.dataset.sunk === 'true') window.__sunk = cap.getAnimations().filter((a) => a.transitionProperty === 'transform').map((a) => a.effect.getKeyframes().at(-1).transform); })
+      .observe(sw, { attributes: true, attributeFilter: ['data-sunk'] });
+    sw.click(); return true;
+  })()`);
+  await sleep(480);
+  const capPress = await evaluate(`({ sunk: window.__sunk, after: document.querySelector('#book-switch').dataset.sunk ?? null })`);
+  check('switch: the cap sinks on a press (scale below 1) and comes back', capPress.sunk.length === 1 && Number(capPress.sunk[0].match(/^scale\(([\d.]+)\)$/)?.[1]) < 1 && capPress.after === null, capPress);
   await reduceMotion(true);
   await load(P412, TALL, 'evening');
   await evaluate(`document.querySelector('#book-switch').click(); true`);

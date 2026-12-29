@@ -51,11 +51,14 @@ await run('Desk scene', async (t: any) => {
   check('desktop: no phone strip', !(await shown('#desk-strip')));
   check('desktop: the lamp is a button that says its state', (await attr('#desk-lamp', 'aria-label')) === 'Desk lamp, on: Evening lighting' && (await attr('#desk-lamp', 'aria-pressed')) === 'true',
     await attr('#desk-lamp', 'aria-label'));
+  // The quick fade's mark stays 700 ms, which a slow machine can use up between two reads: noted as it comes.
+  await evaluate(`window.__quickFade = false; new MutationObserver(() => { if (document.documentElement.classList.contains('light-fading--quick')) window.__quickFade = true; })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); true`);
   await click('#desk-lamp');
   await sleep(100);
   check('desktop: a click switches to Day', (await light()) === 'day' && (await stored())?.lighting === 'day', await stored());
   check('desktop: the lamp now says off', (await attr('#desk-lamp', 'aria-label')) === 'Desk lamp, off: Day lighting' && (await attr('#desk-lamp', 'aria-pressed')) === 'false');
-  check('desktop: the switch fades quickly', await evaluate(`document.documentElement.classList.contains('light-fading--quick')`));
+  check('desktop: the switch fades quickly', await evaluate('window.__quickFade'));
   check('desktop: the first switch shows a note with Use Auto', (await t.text('#desk-note')).includes('Lamp off. It stays this way until you switch it, or choose Auto to follow the clock again.')
     && await exists('#desk-note-auto'), await t.text('#desk-note'));
   check('desktop: the live region says what happened', (await t.text('#desk-live')).includes('Lamp off'));

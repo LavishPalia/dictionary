@@ -65,6 +65,8 @@ for t in $TESTS; do
     # and a test that only passes on retry is still listed below.
     if npm run -s "$t" > "$log.retry" 2>&1; then
       echo "ok on retry"; flaky+=("$t")
+      # Why the first try failed: its log is only kept when the whole part fails.
+      grep -aE "✗|❌|Error|assert" "$log" | head -5 | cut -c1-400 | sed 's/^/    /'
     else
       echo "FAIL"; grep -E "✗|❌|Error|assert" "$log.retry" | head -10 | sed 's/^/    /'; failed+=("$t")
     fi
