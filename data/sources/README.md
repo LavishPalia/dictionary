@@ -92,5 +92,19 @@ from the nearest ranks, so many words must not share one). `note` says why. The 
   *deal*) goes in `OTHER_SENSE` in `scripts/lib/related.ts`; a generated pair is dropped once the two words no longer
   share a part of speech.
 
+**Proofreading.** `npm run data:proofread` has Gemini read the built book, 200 entries at a time, and lists what it takes
+for a mistake. It changes nothing by itself:
+
+1. `-- --second` shows each suggestion to another model, as the entry would read with it.
+2. A person goes through the ones that the second model finds fault with (`-- --list`) and a sample of the others
+   (`-- --list --agreed`), and writes a decision for each word in `scratch/proofread/decisions.txt`; `-- --accept-agreed`
+   says yes to the agreed ones.
+3. `-- --apply` puts the accepted ones here. The entries that changed count as unread again.
+
+Every request hides a few known mistakes (`scripts/fixtures/known-mistakes.jsonl`) among the entries, and `-- --status`
+shows how many of them each model found. The free tier allows about 20 requests a day for each model, refused ones
+included, so a whole reading takes days; the script stops when the day's requests are gone and carries on where it was.
+The work so far is only in `scratch/proofread/`, which git ignores: keep a copy.
+
 Checks: `npm run test:corrections` (every row) and `npm run test:book-text` (the text of the whole book: "a" or "an",
 doubled words, capitals, broken letters).
