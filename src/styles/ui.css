@@ -60,7 +60,7 @@
 .ui-chip {
   display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-pill);
   border: 1px solid var(--rule); background: color-mix(in srgb, var(--wash) 30%, transparent); color: var(--ink);
-  font: 14px var(--font-fell); cursor: pointer;
+  font: 14px var(--font-fell); cursor: pointer; text-decoration: none; /* a word's chip is a link */
 }
 .ui-chip:hover { background: color-mix(in srgb, var(--wash) 50%, transparent); }
 .ui-tag {

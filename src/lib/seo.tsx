@@ -4,6 +4,7 @@
 // below the root that sets openGraph. A word page has its own opengraph-image.tsx, which an image given here would
 // replace, so it passes ownImage.
 import type { Metadata } from 'next';
+import { jsonLdHtml } from './search-text';
 
 export const SITE_NAME = 'Panna';
 
@@ -26,4 +27,9 @@ export function pageMetadata({ title, description, path, ownImage = false }: {
     openGraph: { title, description, ...(path ? { url: path } : {}), siteName: SITE_NAME, locale: 'en_IN', type: 'website', ...images },
     twitter: { card: 'summary_large_image', title, description, ...images },
   };
+}
+
+/** Structured data for search engines, in the page's HTML. */
+export function JsonLd({ data }: { data: object }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(data) }} />;
 }

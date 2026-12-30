@@ -6,7 +6,8 @@ import { describePos } from '@/lib/pos';
 import { exampleBlank } from '@/lib/example';
 import { flyToSaved, haptic } from '@/lib/motion';
 import { SpeechLang, speechUnavailableReason, useSpeaking, useSpeechVoices } from '@/lib/speech';
-import { Button, Chip, IconButton, Sheet } from '@/components/ui';
+import { Button, IconButton, Sheet } from '@/components/ui';
+import { WordLink } from '@/components/ui/WordLink';
 import { CloseIcon, MicIcon, ShareIcon, SpeakerIcon, StarIcon } from '@/components/ui/icons';
 import { ReportForm } from './ReportForm';
 import { REPORTS_ENABLED } from '@/lib/report';
@@ -46,6 +47,8 @@ interface WordDetailDrawerProps {
   onSearchInstead: () => void;
   /** The card has left the screen. */
   onGone: () => void;
+  /** This is the word whose own page (/word/…) was loaded: its name is the page's main heading. */
+  isPageWord?: boolean;
 }
 
 /** The sentence with the headword in <b>; a blank that does not fit the sentence is ignored. */
@@ -80,6 +83,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   firstLook,
   onSearchInstead,
   onGone,
+  isPageWord = false,
 }) => {
   const { speaking, say, stop } = useSpeaking();
   const speech = useSpeechVoices();
@@ -124,6 +128,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
   };
 
   const pos = describePos(entry.pos);
+  const Title = isPageWord ? 'h1' : 'h2';
   const related = ([['similar', 'Similar'], ['opposite', 'Opposite']] as const)
     .map(([kind, label]) => ({ kind, label, words: entry[kind] ?? [] }))
     .filter((r) => r.words.length > 0);
@@ -171,7 +176,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
             <p className="word-first-label" id="word-first-label">Today’s word · <span lang="hi">आज का शब्द</span></p>
           )}
           <div className="word-title-row">
-            <h2 id="word-sheet-title" className="word-title">{entry.headword}</h2>
+            <Title id="word-sheet-title" className="word-title">{entry.headword}</Title>
             {entry.pronunciation_deva && (
               <span className="word-pron" lang="hi" title="How it sounds, in Devanagari">{entry.pronunciation_deva}</span>
             )}
@@ -212,7 +217,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
                 <ul className="word-related-list" id={`word-${kind}`} aria-labelledby={`word-${kind}-label`}>
                   {words.map((w) => (
                     <li key={w.headword}>
-                      <Chip onClick={() => onOpenRelated(w)} title={`Open “${w.headword}”`}>{w.headword}</Chip>
+                      <WordLink headword={w.headword} className="ui-chip" onOpen={() => onOpenRelated(w)} title={`Open “${w.headword}”`}>{w.headword}</WordLink>
                     </li>
                   ))}
                 </ul>

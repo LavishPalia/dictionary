@@ -167,9 +167,9 @@ async function main() {
       check(`${sizeName}: voice records`, w?.source === 'voice' && w.count === 1, w);
 
       // ── Related word ──
-      await waitFor(`Boolean(document.querySelector('#word-similar button'))`, 20);
-      const related = await evaluate(`document.querySelector('#word-similar button')?.textContent`);
-      await click('#word-similar button');
+      await waitFor(`Boolean(document.querySelector('#word-similar .ui-chip'))`, 20);
+      const related = await evaluate(`document.querySelector('#word-similar .ui-chip')?.textContent`);
+      await click('#word-similar .ui-chip');
       await waitFor(`document.querySelector('#word-sheet-title')?.textContent === ${JSON.stringify(related)}`, 40);
       w = await find(String(related).toLowerCase());
       check(`${sizeName}: related word records as other`, Boolean(related) && w?.source === 'other', { related, w });

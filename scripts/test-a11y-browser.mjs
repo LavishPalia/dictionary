@@ -257,7 +257,7 @@ async function main() {
         reached = await evaluate(`document.activeElement?.classList.contains('entry-open') ? document.activeElement.textContent : null`);
       }
       check(`${sizeName}: Tab reaches the words on the page`, reached === first, reached);
-      check(`${sizeName}: a headword is a button that opens a dialog`, await evaluate(`document.activeElement.tagName === 'BUTTON' && document.activeElement.getAttribute('aria-haspopup') === 'dialog'`));
+      check(`${sizeName}: a headword is a link to its word that opens a dialog`, await evaluate(`document.activeElement.getAttribute('href')?.startsWith('/word/') && document.activeElement.getAttribute('aria-haspopup') === 'dialog'`));
       await key('Enter', 'Enter', '\r');
       await sleep(900);
       check(`${sizeName}: Enter opens its word card, with focus in it`, await evaluate(`document.querySelector('#word-sheet-title')?.textContent === '${first}' && document.querySelector('#word-sheet').contains(document.activeElement)`));

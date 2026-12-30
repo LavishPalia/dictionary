@@ -38,6 +38,23 @@ check(!!ogImage && /\/word\/angler\/opengraph-image/.test(ogImage), `it has its 
 check(meta(html, 'property', 'og:site_name') === 'Panna' && meta(html, 'property', 'og:locale') === 'en_IN', 'og:site_name Panna, og:locale en_IN');
 check(meta(html, 'name', 'twitter:card') === 'summary_large_image', 'twitter:card summary_large_image');
 check(!/<meta name="robots"/.test(html), 'a word page may be indexed');
+check(/<title>angler meaning in Hindi: /.test(html), 'its title says "angler meaning in Hindi"');
+const h1s = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1]);
+check(h1s.length === 1 && h1s[0] === 'angler', `its one <h1> is the word (${h1s.join(' | ')})`);
+const jsonLd = (page) => [...page.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+check(jsonLd(html).some((d) => d['@type'] === 'DefinedTerm' && d.name === 'angler' && d.url === canonical), 'it carries its DefinedTerm data');
+check(jsonLd(await (await get('/')).text()).some((d) => d['@type'] === 'WebSite' && d.name === 'Panna'), 'the front page carries the site\'s name');
+
+// Crawlers follow only <a href>: from the front page's words, the links must lead on through the book.
+const wordLinks = (page) => [...new Set([...page.matchAll(/<a [^>]*href="(\/word\/[^"]+)"/g)].map((m) => m[1]))];
+const linked = wordLinks(html);
+check(linked.length >= 16 && linked.includes('/word/angler'), `a word page links to the words on its two pages (${linked.length})`);
+const ephemeral = await (await get('/word/ephemeral')).text(); // angler has none
+const similar = [...(ephemeral.match(/id="word-related"[\s\S]*?<hr/)?.[0] ?? '').matchAll(/<a [^>]*href="(\/word\/[^"]+)"/g)];
+check(similar.length > 0, `and to its similar and opposite words (${similar.length})`);
+check(wordLinks(await (await get('/')).text()).length >= 8 && wordLinks(await (await get('/page/100')).text()).length >= 16, 'so do the front page and the book pages');
+const followed = await Promise.all(linked.slice(0, 5).map((path) => get(path)));
+check(followed.every((r) => r.status === 200), 'the links answer 200, with no redirect on the way');
 
 const image = await get(new URL(ogImage ?? '/word/angler/opengraph-image').pathname + (ogImage ? new URL(ogImage).search : ''));
 const bytes = new Uint8Array(await image.arrayBuffer());

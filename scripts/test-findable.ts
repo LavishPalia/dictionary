@@ -6,6 +6,9 @@ import { FALLBACK_SITE_URL, SITE_URL, siteUrlFrom, wordPath } from '../src/lib/s
 import { listHeadwords } from '../src/lib/book-data';
 import { STATIC_SITEMAP_ID, sitemapIds, sitemapUrls } from '../src/lib/sitemap-groups';
 import { oldHostRedirects, oldHostRewrites } from '../src/lib/host-redirects.mjs';
+import { getWordEntry } from '../src/lib/book-data';
+import { HOME_DESCRIPTION, HOME_TITLE, jsonLdHtml, webSiteJsonLd, wordDescription, wordJsonLd, wordTitle } from '../src/lib/search-text';
+import type { DictionaryEntry } from '../src/lib/types';
 
 // The path matcher Next uses for redirect sources (it ships without types).
 const { pathToRegexp } = createRequire(import.meta.url)('next/dist/compiled/path-to-regexp') as { pathToRegexp: (source: string) => RegExp };
@@ -108,12 +111,41 @@ async function redirects() {
   }
 }
 
+// What a search result shows: titles, descriptions and structured data.
+function searchText() {
+  const entry = getWordEntry('ephemeral').entry!;
+  const title = wordTitle(entry);
+  check(title.startsWith('ephemeral meaning in Hindi: ') && title.includes(entry.meaning_hi.split(',')[0]) && title.endsWith(' | Panna'),
+    `a word's title says what people type, and its Hindi meaning (${title})`);
+  const about = wordDescription(entry);
+  check([entry.meaning_hi, entry.pronunciation_deva, entry.definition_en, entry.example!.en].every((t) => about.includes(t)),
+    'its description has the Hindi, the sound, the definition and the example');
+  check(!/\.\./.test(about) && !about.includes('undefined'), `and reads cleanly (${about})`);
+
+  const long = { ...entry, meaning_hi: 'एक बहुत लंबा हिंदी अर्थ, दूसरा काफ़ी लंबा हिंदी अर्थ, तीसरा अर्थ' };
+  check(wordTitle(long) === 'ephemeral meaning in Hindi: एक बहुत लंबा हिंदी अर्थ | Panna', 'a long list of meanings is cut between two of them');
+  const bare: DictionaryEntry = { ...entry, pronunciation_deva: '', definition_en: 'what is it?', example: undefined, similar: undefined, opposite: undefined };
+  check(wordDescription(bare) === `ephemeral in Hindi: ${entry.meaning_hi}. Adjective: what is it?`, `an entry with little in it still reads well (${wordDescription(bare)})`);
+
+  const titles = listHeadwords().map((h) => wordTitle(getWordEntry(h).entry!));
+  check(new Set(titles).size === titles.length, 'no two words share a title');
+
+  check(/English to Hindi Dictionary/.test(HOME_TITLE) && /Panna/.test(HOME_TITLE) && /Hindi/.test(HOME_DESCRIPTION), 'the front page says what Panna is');
+  const term = wordJsonLd(entry);
+  check(term['@type'] === 'DefinedTerm' && term.name === 'ephemeral' && term.url === `${SITE_URL}/word/ephemeral` && term.description.includes(entry.meaning_hi), 'a word page is described as a DefinedTerm');
+  const site = webSiteJsonLd();
+  check(site['@type'] === 'WebSite' && site.name === 'Panna' && site.url === `${SITE_URL}/`, 'the front page gives the site its name');
+  const nasty = { a: '</script><b>' };
+  check(!jsonLdHtml(nasty).includes('<') && JSON.parse(jsonLdHtml(nasty)).a === nasty.a, 'structured data cannot close its script tag');
+}
+
 (async () => {
   await sitemaps();
+  searchText();
   await redirects();
   if (failures) {
     console.error(`\n✗ ${failures} check(s) failed.`);
     process.exit(1);
   }
-  console.log('\n✓ Findable: site URL, sitemaps and redirects all correct.');
+  console.log('\n✓ Findable: site URL, sitemaps, search texts and redirects all correct.');
 })();

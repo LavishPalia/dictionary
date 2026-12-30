@@ -405,7 +405,7 @@ async function main() {
       await firstVisit({ n: related.n });
       await cardOpens();
       check(`${sizeName}: a word with similar words opens`, (await cardWord()) === related.headword, await cardWord());
-      await click('#word-similar button');
+      await click('#word-similar .ui-chip');
       check(`${sizeName}: a similar word opens in the same card`, await waitFor(async () => ![null, related.headword].includes(await cardWord()), 4000), await cardWord());
       check(`${sizeName}: …without today's label; the note and the lit box stay`, !(await exists('#word-first-label')) && await visible('#word-first-note') && (await searchBox()).lit);
       check(`${sizeName}: …counted`, await counted(mark, 'related today'), firstLooks(mark));
