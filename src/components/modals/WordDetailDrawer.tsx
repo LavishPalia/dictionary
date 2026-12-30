@@ -190,7 +190,7 @@ export const WordDetailDrawer: React.FC<WordDetailDrawerProps> = ({
         </IconButton>
       </div>
 
-      {reporting ? <ReportForm entry={entry} dataVersion={dataVersion} onBack={backFromReport} /> : (<>
+      {reporting ? <ReportForm entry={entry} dataVersion={dataVersion} onBack={backFromReport} heading={isPageWord ? 'h2' : 'h3'} /> : (<>
       <p className="word-hi" lang="hi">{entry.meaning_hi}</p>
       <p className="word-def">{entry.definition_en}</p>
       {entry.example && (

@@ -7,7 +7,13 @@ import { Button } from '@/components/ui';
 
 // "Report a problem" inside the word card: what is wrong, an optional correction, then a thank-you. Offline, the
 // report waits on this device and is sent when the connection returns (DictionaryApp flushes the queue).
-export function ReportForm({ entry, dataVersion, onBack }: { entry: DictionaryEntry; dataVersion: string; onBack: () => void }) {
+export function ReportForm({ entry, dataVersion, onBack, heading: Title = 'h3' }: {
+  entry: DictionaryEntry;
+  dataVersion: string;
+  onBack: () => void;
+  /** One level under the card's word: 'h2' where the word is the page's <h1>. */
+  heading?: 'h2' | 'h3';
+}) {
   const [issues, setIssues] = useState<Set<IssueId>>(new Set());
   const [note, setNote] = useState('');
   const [state, setState] = useState<'editing' | 'sending' | 'sent' | 'queued' | 'rejected'>('editing');
@@ -50,7 +56,7 @@ export function ReportForm({ entry, dataVersion, onBack }: { entry: DictionaryEn
 
   return (
     <form className="report" id="report-form" onSubmit={send} aria-labelledby="report-title">
-      <h3 className="report-title" id="report-title" tabIndex={-1} ref={headingRef}>Report a problem with “{entry.headword}”</h3>
+      <Title className="report-title" id="report-title" tabIndex={-1} ref={headingRef}>Report a problem with “{entry.headword}”</Title>
       <p className="report-hi" lang="hi">इस शब्द में कोई गलती बताएँ</p>
       <fieldset className="report-issues">
         <legend className="ui-label">What’s wrong? Choose any that apply.</legend>
