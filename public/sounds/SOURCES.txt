@@ -1,0 +1,14 @@
+page-turns.v1.mp3: the sounds of turning a page in Panna.
+
+Eight recorded page turns, each cut into its lift and its landing, one after the other with 0.15 s of silence between.
+src/lib/page-sounds.ts says where each part is. The recordings come from two packs on OpenGameArt.org, both in the
+public domain (CC0 1.0), so no credit is required:
+
+  "Book Flip Sounds"      https://opengameart.org/content/book-flip-sounds
+      take 1 BookFlip11, 2 BookFlip2, 3 BookFlip10, 4 BookFlip9, 5 BookFlip12, 6 BookFlip1
+  "10 Book Page Flips"    https://opengameart.org/content/10-book-page-flips
+      take 7 book_flip.1, 8 book_flip.7
+
+They were cut, high-passed at 110 Hz and brought to one loudness.
+
+Browsers keep this file for a year: a changed file needs a new number in its name (page-turns.v2.mp3).

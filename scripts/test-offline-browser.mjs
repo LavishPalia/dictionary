@@ -203,9 +203,16 @@ async function main() {
       check(`${sizeName}: an online share leaves no /api/sentence in the data cache`, !dataKeys.some((k) => k.includes('/api/sentence')), dataKeys);
       await open(`/page/${CALM_PAGE}`, size);
 
+      // The page-turn recordings, fetched as the reader's first tap does.
+      const soundKept = await evaluate(`(async () => { await (await fetch('/sounds/page-turns.v1.mp3')).arrayBuffer(); await new Promise((r) => setTimeout(r, 300));
+        const kept = await (await caches.open('panna-static-v1')).match('/sounds/page-turns.v1.mp3'); return kept ? (await kept.arrayBuffer()).byteLength : 0; })()`);
+      check(`${sizeName}: the page-turn sounds are kept for offline use`, soundKept > 40000, soundKept);
+
       // ── Offline, before saving the book ──
       await setOffline(true);
       await open(`/page/${CALM_PAGE}`, size);
+      const soundOffline = await evaluate(`fetch('/sounds/page-turns.v1.mp3').then((r) => r.arrayBuffer()).then((b) => b.byteLength).catch((e) => String(e))`);
+      check(`${sizeName}: offline, the page-turn sounds still load`, soundOffline > 40000, soundOffline);
       check(`${sizeName}: a page opened before still loads offline`, await appShows('Calm'));
       const offlineManifest = await evaluate(`fetch('/manifest.webmanifest').then((r) => r.json()).then((m) => m.short_name).catch((e) => String(e))`);
       check(`${sizeName}: offline, the manifest comes from the cache`, offlineManifest === 'Panna', offlineManifest);
