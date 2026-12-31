@@ -162,7 +162,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
       riffleCompletedRef.current = 0;
       // Play the riffle sweep sound immediately on big jumps
       if (isRiffle) {
-        soundEngine.playRiffle(jumpDistance);
+        soundEngine.playRiffle({ ms: flipDuration });
       }
     }
   }, [isFlipping, isRiffle, jumpDistance]);
