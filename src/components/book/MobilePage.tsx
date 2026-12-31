@@ -22,7 +22,7 @@ interface MobilePageProps {
   isPageBookmarked?: (page: number) => boolean;
   onToggleBookmark?: () => void;
   onSelectWord?: (headword: string) => void;
-  /** One page back or on. `quiet`: the turn already played its sound (at the leaf's midpoint). */
+  /** One page back or on. `quiet`: the turn already played its sound. */
   onPrevPage: (opts?: TurnOpts) => void;
   onNextPage: (opts?: TurnOpts) => void;
   canPrev?: boolean;
@@ -50,6 +50,8 @@ interface MobilePageProps {
 // A swipe turns the page past a quarter of the page's width, or as a quick flick.
 const TURN_SHARE = 0.25;
 const FLICK_SPEED = 0.5; // px per ms
+// It sounds once the finger has pulled the page this share of its width.
+const LIFT_SHARE = 0.1;
 const SLIDE_MS = 180;
 // Past the first or last page the page moves (or lifts) a quarter as far as the finger.
 const RESISTANCE = 0.25;
@@ -81,9 +83,10 @@ interface Turn {
   end: number;
   /** 'drag': following the finger; 'run': animating; 'landed': waiting for the page to change. */
   phase: 'drag' | 'run' | 'landed';
-  /** The turn will complete (an arrow, or a swipe let go far enough): only then does it make its sound. */
-  committed: boolean;
-  sounded: boolean;
+  /** A swipe: its lift has sounded (once the finger has pulled the page far enough), and which take it was (null: no
+   *  recording was ready). An arrow's turn books its whole sound as it starts. */
+  lifted: boolean;
+  take: number | null;
   /** A swipe: what had focus inside the page as it began (inert takes focus away; it comes back when the turn ends). */
   focused: Element | null;
 }
@@ -175,14 +178,17 @@ export const MobilePage: React.FC<MobilePageProps> = ({
   const bookmarkedOf = useCallback((n: number) => (n === page?.page_number ? isBookmarked : Boolean(isPageBookmarked?.(n))),
     [page?.page_number, isBookmarked, isPageBookmarked]);
 
-  /** Moves the leaf; a committed turn's sound plays once, as the leaf crosses −90° (its midpoint). */
+  /** Moves the leaf. */
   const setAngle = (a: number) => {
-    const t = turnRef.current;
-    if (t && t.committed && !t.sounded && (angleRef.current > -90) !== (a > -90)) sound(t);
     angleRef.current = a;
     drawRef.current?.(a);
   };
-  const sound = (t: Turn) => { t.sounded = true; soundEngine.playPageTurn(); };
+  /** A swiped page's lift, once. */
+  const soundLift = (t: Turn) => {
+    if (t.lifted) return;
+    t.lifted = true;
+    t.take = soundEngine.swipeLift(t.dir);
+  };
 
   const run = (to: number, ms: number, done: () => void) => {
     cancelAnimationFrame(rafRef.current);
@@ -208,7 +214,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     angleRef.current = 0;
   };
 
-  /** The leaf has landed: the page changes now, quietly (its sound played at the midpoint). */
+  /** The leaf has landed: the page changes now, quietly (its sound was booked as it turned). */
   const land = () => {
     const t = turnRef.current;
     if (!t) return;
@@ -233,7 +239,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     const t: Turn = {
       dir, blocked, source, from: page.page_number, fromPage: page, other: blocked ? null : (dir > 0 ? nextPage : prevPage),
       start: blocked || dir > 0 ? 0 : -180, end: blocked ? 0 : dir > 0 ? -180 : 0, phase: source === 'swipe' ? 'drag' : 'run',
-      committed: source === 'arrow', sounded: false,
+      lifted: false, take: null,
       focused: source === 'swipe' && cardRef.current?.contains(document.activeElement) ? document.activeElement : null,
     };
     // The neighbour must be the page next to this one (the cache may still hold an older one).
@@ -261,6 +267,7 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     const t = begin(dir, 'arrow');
     if (!t) return;
     focusRef.current = dir;
+    soundEngine.playPageTurn({ ms: turnMs, dir });
     run(t.end, turnMs, land);
   };
 
@@ -422,11 +429,17 @@ export const MobilePage: React.FC<MobilePageProps> = ({
   const onNext = useCallback(() => arrowRef.current(1), []);
 
   // ── Swipes ──
-  /** A drag in progress goes back flat (no page change, no sound). */
-  const fallBack = (t: Turn) => {
+  /** The finger let go, or was lost: the leaf goes on (`go`) or falls back flat, and is heard landing, softly if it falls
+   *  back (and only if it was heard lifting). */
+  const settle = (t: Turn, go: boolean) => {
+    const to = go ? t.end : t.start, ms = (turnMs * Math.abs(to - angleRef.current)) / 180;
     t.phase = 'run';
-    run(t.start, (turnMs * Math.abs(t.start - angleRef.current)) / 180, finish);
+    if (go) soundLift(t);
+    if (t.lifted) soundEngine.swipeLand({ take: t.take, ms, dir: t.dir, back: !go });
+    run(to, ms, go ? land : finish);
   };
+  /** A drag in progress goes back flat (no page change). */
+  const fallBack = (t: Turn) => settle(t, false);
   const handleTouchStart = (e: React.TouchEvent) => {
     const t = turnRef.current;
     // A touch during a turn is ignored until every finger is up; a second finger during a drag drops the drag.
@@ -455,6 +468,8 @@ export const MobilePage: React.FC<MobilePageProps> = ({
     const t = turnRef.current;
     if (!t || t.phase !== 'drag') return;
     const deg = (dx / width()) * 180;
+    // Pulled the turn's own way: a finger that turned round leaves the page flat.
+    if (!t.blocked && -dx * t.dir > width() * LIFT_SHARE) soundLift(t);
     // The leaf follows the finger; at either end the current page lifts a quarter as far, whichever way the finger goes.
     if (t.blocked) setAngle(-Math.min(180, Math.abs(deg)) * RESISTANCE);
     else if (t.dir > 0) setAngle(Math.max(-180, Math.min(0, deg)));
@@ -479,11 +494,8 @@ export const MobilePage: React.FC<MobilePageProps> = ({
       const t = turnRef.current;
       if (!t || t.phase !== 'drag') return;
       const go = far && !t.blocked && (t.dir > 0 ? dx < 0 : dx > 0);
-      const to = go ? t.end : t.start;
-      t.phase = 'run';
-      // Committed: a light tick now, and its sound as the leaf crosses its midpoint (or now if the finger took it past already).
-      if (go) { t.committed = true; haptic(10); if ((t.start > -90) !== (angleRef.current > -90)) sound(t); }
-      run(to, (turnMs * Math.abs(to - angleRef.current)) / 180, go ? land : finish);
+      if (go) haptic(10); // a light tick as it is let go
+      settle(t, go);
       return;
     }
     if (!far || (next ? !canNext : !canPrev)) {

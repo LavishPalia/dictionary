@@ -241,8 +241,6 @@ export interface PageFlipLeafProps {
   casts?: boolean;
   /** Called when leaf animation finishes */
   onComplete?: () => void;
-  /** Called when the leaf passes ~50% (the spine crossing) — fire sounds here */
-  onMidpoint?: () => void;
 }
 
 export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
@@ -259,7 +257,6 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   zIndexOffset = 0,
   casts = false,
   onComplete,
-  onMidpoint,
 }) => {
   const leafRef = useRef<HTMLDivElement>(null);
   const frontShadeRef = useRef<HTMLDivElement>(null);
@@ -268,9 +265,9 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
   const backSheenRef = useRef<HTMLElement>(null);
   const castClipRef = useRef<HTMLDivElement>(null);
   const castRef = useRef<HTMLDivElement>(null);
-  // The latest callbacks (the parent passes new ones each render); the loop calls whichever is current.
-  const callbacks = useRef({ onComplete, onMidpoint });
-  useLayoutEffect(() => { callbacks.current = { onComplete, onMidpoint }; });
+  // The latest callback (the parent passes a new one each render); the loop calls whichever is current.
+  const onCompleteRef = useRef(onComplete);
+  useLayoutEffect(() => { onCompleteRef.current = onComplete; });
   // What the faces show: this turn's pages, kept while the leaf waits.
   const shown = useLastOpen({ outgoingPage, incomingPage, showGhost, riffle, direction, highlightedWord }, turning);
 
@@ -333,18 +330,12 @@ export const PageFlipLeaf: React.FC<PageFlipLeafProps> = ({
     const targetAngle = forward ? -180 : 180;
     let raf = 0;
     let start = 0;
-    let midpointFired = false;
     const tick = (now: number) => {
       if (!start) start = now;
       const raw = Math.min(1, (now - start) / duration);
       draw(easeInOutCubic(raw) * targetAngle, forward, sheen, cast);
-      // Sound / midpoint callback
-      if (raw >= 0.44 && !midpointFired) {
-        midpointFired = true;
-        callbacks.current.onMidpoint?.();
-      }
       if (raw < 1) raf = requestAnimationFrame(tick);
-      else callbacks.current.onComplete?.();
+      else onCompleteRef.current?.();
     };
     const begin = () => { if (startDelay > 0) show(); raf = requestAnimationFrame(tick); };
     const delayTimer = startDelay > 0 ? setTimeout(begin, startDelay) : undefined;

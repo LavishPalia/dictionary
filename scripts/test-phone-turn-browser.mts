@@ -4,6 +4,7 @@
 //        TURN_SHOT=path.png npx tsx scripts/test-phone-turn-browser.mts   (also saves a mid-turn frame)
 import fs from 'fs';
 import { run, sleep, BASE } from './duel/browser-harness.mjs';
+import { SOUND_COUNT, SOUND_PROBE } from './sound-probe.mts';
 
 const FIXTURE = 'scripts/fixtures/book-page-baseline.json';
 const base = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
@@ -15,14 +16,10 @@ const P412 = { width: 412, height: 915, mobile: true };
 const P360 = { width: 360, height: 780, mobile: true };
 const LAST = (await (await fetch(`${BASE}/api/meta`)).json()).total_pages as number;
 
-// In every page: count page-turn sounds (the page-turn buffer is the only 0.35 s one soundEngine makes) and page requests.
-const PROBES = `(() => {
-  window.__turnSounds = 0; window.__pageFetches = [];
-  const make = BaseAudioContext.prototype.createBuffer;
-  BaseAudioContext.prototype.createBuffer = function (ch, length, rate) {
-    if (Math.abs(length / rate - 0.35) < 0.001) window.__turnSounds++;
-    return make.call(this, ch, length, rate);
-  };
+// In every page: hear the book's sounds (sound-probe.mts), and count page requests.
+const PROBES = `${SOUND_PROBE}
+(() => {
+  window.__pageFetches = [];
   // A slow connection when asked for: every page request is held back 5 s.
   const slow = (() => { try { return Boolean(localStorage.getItem('test-slow-pages')); } catch { return false; } })();
   const f = window.fetch.bind(window);
@@ -46,7 +43,7 @@ await run('Phone page turn', async (t: any) => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 
   /** Opens a phone page at a size, lighting and speed, and waits for its text, fonts and the neighbours' prefetch. */
-  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', motion = 'full', slow = false } = {}) => {
+  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', motion = 'full', slow = false, recordings = true } = {}) => {
     await setSize(size);
     await open(`/page/${page}`, { panna_tours: QUIET_TOURS, panna_settings: settings(lighting, speed, motion), panna_desk: { noted: true } },
       slow ? { 'test-slow-pages': '1' } : {});
@@ -58,7 +55,10 @@ await run('Phone page turn', async (t: any) => {
     await evaluate(`new Promise((done) => { let n = 0, last = performance.now(); const t0 = last;
       const tick = (t) => { n = t - last < 40 ? n + 1 : 0; last = t; if (n >= 10 || t - t0 > 3000) done(true); else requestAnimationFrame(tick); };
       requestAnimationFrame(tick); })`);
-    await evaluate(`window.__turnSounds = 0; window.__pageFetches = []; true`);
+    // The reader's first touch, which downloads the recordings: said from the page, so it taps nothing.
+    await evaluate(`window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch' })); true`);
+    if (recordings && !(await waitFor('window.__soundFileReady', 8000))) throw new Error('the page sounds did not load');
+    await evaluate(`window.__sounds = []; window.__pageFetches = []; true`);
   };
   const touch = (type: string, x = 0, y = 0) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y, id: 0 }] });
   /** A finger from (x0, y0) by (dx, dy) in `steps` moves `stepMs` apart; it stays down unless `lift`. */
@@ -72,7 +72,10 @@ await run('Phone page turn', async (t: any) => {
   const width = () => evaluate(`document.querySelector('#mobile-page').getBoundingClientRect().width`);
   const title = () => evaluate(`document.querySelector('#book-title')?.textContent`);
   const stageGone = () => waitFor(`!document.querySelector('.phone-turn-stage')`, 4000);
-  const sounds = () => evaluate(`window.__turnSounds`);
+  const sounds = () => evaluate(SOUND_COUNT);
+  const clearSounds = () => evaluate(`window.__sounds = []; true`);
+  /** Exactly these were heard: lifts, landings, and generated stand-ins. */
+  const heard = async (lift: number, land: number, made = 0) => JSON.stringify(await sounds()) === JSON.stringify({ lift, land, made });
   const angle = () => evaluate(`(() => { ${LEAF_JS} return leafAngle(); })()`);
 
   // ── → turns a leaf ──
@@ -86,10 +89,10 @@ await run('Phone page turn', async (t: any) => {
   check('→ turns a leaf: 100 ms after the tap it is between −10° and −170°', fwd.at100 !== null && fwd.at100 < -10 && fwd.at100 > -170, fwd);
   check('→ turns a leaf: after 700 ms the stage is gone, the next page shows and → has focus',
     !fwd.stage && fwd.h1 === `Page ${SHORT + 1}` && fwd.focus === 'Next page', fwd);
-  check('the sound plays once per arrow turn', (await sounds()) === 1, await sounds());
+  check('an arrow turn is heard once: a lift and a landing', await heard(1, 1), await sounds());
 
   // ── ← swings the previous page in ──
-  await evaluate(`window.__turnSounds = 0; true`);
+  await clearSounds();
   const back = await evaluate(`(async () => { ${LEAF_JS}
     const seen = [];
     document.querySelector('button[aria-label="Previous page"]').click();
@@ -98,7 +101,7 @@ await run('Phone page turn', async (t: any) => {
     return { first: seen[0], last: seen[seen.length - 1], n: seen.length, h1: h1(), focus: document.activeElement?.getAttribute('aria-label') }; })()`);
   check('← swings the previous page in: the leaf starts near −180° and ends at 0', back.first <= -165 && Math.abs(back.last) <= 2 && back.n > 5, back);
   check('← lands on the previous page with focus on ←', back.h1 === `Page ${SHORT}` && back.focus === 'Previous page', back);
-  check('the sound plays once on the way back too', (await sounds()) === 1, await sounds());
+  check('and once on the way back too', await heard(1, 1), await sounds());
 
   // ── Copies are inert ──
   const inert = await evaluate(`(async () => {
@@ -153,6 +156,7 @@ await run('Phone page turn', async (t: any) => {
   await load(SHORT);
   let w = await width();
   await swipe(300, 400, -80, 0, { lift: false });
+  check('a page pulled by a finger is heard lifting, once, before it is let go', await heard(1, 0), await sounds());
   await sleep(60);
   const follow = await angle();
   const want = (-80 / w) * 180;
@@ -161,12 +165,22 @@ await run('Phone page turn', async (t: any) => {
   await touch('touchEnd');
   await stageGone();
   await sleep(100);
-  check('a slow 80 px swipe falls back (no page change, no sound)', (await title()) === `Page ${SHORT}` && (await sounds()) === 0, { h1: await title(), sounds: await sounds() });
+  check('a slow 80 px swipe falls back (no page change), and is heard falling back', (await title()) === `Page ${SHORT}` && (await heard(1, 1)), { h1: await title(), sounds: await sounds() });
 
-  await swipe(300, 400, -60, 0, { steps: 6, stepMs: 60 });
+  await clearSounds();
+  await swipe(300, 400, -30, 0, { steps: 6, stepMs: 60 });
   await stageGone();
   await sleep(100);
-  check('a short swipe falls back: the page doesn\'t change and there is no sound', (await title()) === `Page ${SHORT}` && (await sounds()) === 0, { h1: await title(), sounds: await sounds() });
+  check('a short swipe falls back: the page doesn\'t change and there is no sound', (await title()) === `Page ${SHORT}` && (await heard(0, 0)), { h1: await title(), sounds: await sounds() });
+
+  // The turn began to the left; the finger then goes right, past where it started: the page lies flat, so it is silent.
+  await touch('touchStart', 200, 400);
+  // (The first move is past the few pixels the browser itself ignores.)
+  for (const x of [176, 200, 230, 260, 290]) { await touch('touchMove', x, 400); await sleep(30); }
+  const flat = await evaluate(`(() => { ${LEAF_JS} return Boolean(stage()) && Math.abs(leafAngle()) < 0.5; })()`);
+  await touch('touchEnd');
+  await stageGone();
+  check('a finger that turns round and pulls the wrong way makes no sound', flat && (await title()) === `Page ${SHORT}` && (await heard(0, 0)), { flat, h1: await title(), sounds: await sounds() });
 
   // A flick: 40 px in 50 ms. Fired from inside the page (as test-book-fit does): DevTools input arrives too unevenly in a
   // busy headless browser to promise a fast finger. The other swipes use real input events.
@@ -180,12 +194,12 @@ await run('Phone page turn', async (t: any) => {
     return true; })()`);
   await stageGone();
   check('a flick turns the page', (await title()) === `Page ${SHORT + 1}`, await title());
-  check('the sound plays once per completed swipe', (await sounds()) === 1, await sounds());
+  check('a completed swipe is heard once: a lift and a landing', await heard(1, 1), await sounds());
   check('C7: only the committed swipe ticks, once, for 10 ms (the ones that fell back don\'t)', JSON.stringify(await evaluate('window.__buzz')) === '[10]', await evaluate('window.__buzz'));
-  await evaluate(`window.__turnSounds = 0; true`);
+  await clearSounds();
   await swipe(100, 400, 200, 0, { steps: 10, stepMs: 25 });
   await stageGone();
-  check('a long swipe right turns back, with one sound', (await title()) === `Page ${SHORT}` && (await sounds()) === 1, { h1: await title(), sounds: await sounds() });
+  check('a long swipe right turns back, heard once', (await title()) === `Page ${SHORT}` && (await heard(1, 1)), { h1: await title(), sounds: await sounds() });
 
   // ── A vertical drag scrolls (a short window, so the page can scroll) ──
   await load(SHORT, { size: { width: 412, height: 520, mobile: true } });
@@ -207,7 +221,7 @@ await run('Phone page turn', async (t: any) => {
     await stageGone();
     check(`the ${label} page resists: it lifts, never past 0.25 × the normal angle (${most.toFixed(1)}° of ${normal.toFixed(1)}°)`,
       most > 3 && most <= normal * 0.25 + 0.5, { most, normal });
-    check(`the ${label} page falls back and stays (no sound)`, (await title()) === `Page ${page}` && (await sounds()) === 0, { h1: await title(), sounds: await sounds() });
+    check(`the ${label} page falls back and stays (no sound)`, (await title()) === `Page ${page}` && (await heard(0, 0)), { h1: await title(), sounds: await sounds() });
   }
 
   // ── Instant ──
@@ -218,7 +232,7 @@ await run('Phone page turn', async (t: any) => {
     let ms = null; for (let i = 0; i < 100; i++) { if (document.querySelector('#book-title').textContent === 'Page ${SHORT + 1}') { ms = performance.now() - t0; break; } await new Promise((r) => setTimeout(r, 10)); }
     mo.disconnect(); return { staged, ms }; })()`);
   check('Instant: never a stage, and the page changes at once', !instant.staged && instant.ms !== null && instant.ms < 300, instant);
-  check('Instant: the sound still plays once', (await sounds()) === 1, await sounds());
+  check('Instant: the turn is still heard once', await heard(1, 1), await sounds());
 
   // ── Reduced motion: a 120 ms cross-fade ──
   await reduceMotion(true);
@@ -234,7 +248,7 @@ await run('Phone page turn', async (t: any) => {
     return { leaf, ms: added !== null && removed !== null ? removed - added : null, fell: opacities.length > 1 && opacities[opacities.length - 1] < opacities[0], h1: document.querySelector('#book-title').textContent }; })()`);
   check('reduced motion: no leaf, a fading copy for ≤ 150 ms, and the page changes', !fade.leaf && fade.ms !== null && fade.ms <= 150 && fade.h1 === `Page ${SHORT + 1}`, fade);
   check('reduced motion: the copy fades out', fade.fell, fade);
-  check('reduced motion: one sound', (await sounds()) === 1, await sounds());
+  check('reduced motion: heard once', await heard(1, 1), await sounds());
   await reduceMotion(false);
 
   // ── Motion Off, chosen by the reader (C4): the same cross-fade, with no device setting ──
@@ -323,7 +337,7 @@ await run('Phone page turn', async (t: any) => {
     await sleep(900);
     const three = await evaluate(`({ h1: document.querySelector('#book-title').textContent, focus: document.activeElement?.getAttribute('aria-label'), stage: Boolean(document.querySelector('.phone-turn-stage')) })`);
     check(`${speed}: three fast taps on → end exactly 2 pages on, with focus on →`, three.h1 === `Page ${SHORT + 2}` && three.focus === 'Next page' && !three.stage, three);
-    check(`${speed}: two turns, two sounds`, (await sounds()) === 2, await sounds());
+    check(`${speed}: two turns, each heard once`, await heard(2, 2), await sounds());
   }
 
   await load(SHORT);
@@ -359,7 +373,7 @@ await run('Phone page turn', async (t: any) => {
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`);
   }
 
-  // ── Past halfway and back: no turn, no sound ──
+  // ── Past halfway and back: no turn; the page is heard lifting and falling back ──
   await load(SHORT);
   w = await width();
   await touch('touchStart', 350, 400);
@@ -370,8 +384,24 @@ await run('Phone page turn', async (t: any) => {
   await touch('touchEnd');
   await stageGone();
   await sleep(200);
-  check('dragged past halfway, back to 10 %, let go: no page change and no sound', (past ?? 0) < -90 && (await title()) === `Page ${SHORT}` && (await sounds()) === 0,
+  check('dragged past halfway, back to 10 %, let go: no page change, one lift and one landing', (past ?? 0) < -90 && (await title()) === `Page ${SHORT}` && (await heard(1, 1)),
     { past, h1: await title(), sounds: await sounds() });
+
+  // ── The recordings can't be had (a poor connection): today's sound, once per page turned ──
+  await send('Network.setBlockedURLs', { urls: ['*/sounds/*'] });
+  await load(SHORT, { recordings: false });
+  await swipe(300, 400, -80, 0);
+  await stageGone();
+  check('no recordings: a swipe that falls back is silent', (await title()) === `Page ${SHORT}` && (await heard(0, 0)), { h1: await title(), sounds: await sounds() });
+  await swipe(330, 400, -200, 0, { steps: 10, stepMs: 25 });
+  await stageGone();
+  check('no recordings: a finished swipe plays the generated sound once', (await title()) === `Page ${SHORT + 1}` && (await heard(0, 0, 1)), { h1: await title(), sounds: await sounds() });
+  await clearSounds();
+  await evaluate(`document.querySelector('button[aria-label="Next page"]').click(); true`);
+  await sleep(150);
+  await stageGone();
+  check('no recordings: so does an arrow', (await title()) === `Page ${SHORT + 2}` && (await heard(0, 0, 1)), { h1: await title(), sounds: await sounds() });
+  await send('Network.setBlockedURLs', { urls: [] });
 
   // ── Each frame draws the stage directly: no React render and no change to the live page per frame ──
   await load(SHORT);
