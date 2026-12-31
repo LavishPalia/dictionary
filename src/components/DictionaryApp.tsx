@@ -6,6 +6,7 @@ import { ScaledSpread } from '@/components/book/ScaledSpread';
 import { MobilePage } from '@/components/book/MobilePage';
 import { GoToSheet } from '@/components/book/GoToSheet';
 import { markedPages } from '@/lib/letters';
+import { HOME_TITLE, wordTitle } from '@/lib/search-text';
 import { LookupBar, type LookupFill } from '@/components/search/LookupBar';
 import { WordDetailDrawer } from '@/components/modals/WordDetailDrawer';
 import { SavedScreen, type SavedPageKind, type SavedTab, type SavedWord } from '@/components/saved/SavedScreen';
@@ -1594,18 +1595,20 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookmarkedWords, reviewRecords, clock]);
 
+  // The word whose own page this is, while its card is the one shown: its name is the page's <h1>.
+  const onPageWord = initialEntry !== null && activeWordEntry?.normalized === initialEntry.normalized;
+  const BookTitle = onPageWord && showWordDrawer ? 'h2' : 'h1';
+
   // The tab title follows what is on screen, in the same format the server uses for each URL.
   useEffect(() => {
     const brand = 'पन्ना (Panna)';
     let title: string | null = null;
-    if (section === 'today') title = `${brand} — A Pocket Dictionary`;
+    if (section === 'today') title = HOME_TITLE;
     else if (section === 'saved') title = `Saved — ${brand}`;
     else if (section === 'review') title = `Review — ${brand}`;
     else if (section === 'learn') title = `How to learn with Panna — ${brand}`;
-    else if (showWordDrawer && activeWordEntry) {
-      const pron = activeWordEntry.pronunciation_deva ? ` (${activeWordEntry.pronunciation_deva})` : '';
-      title = `${activeWordEntry.headword}${pron} — ${brand} Dictionary`;
-    } else {
+    else if (showWordDrawer && activeWordEntry) title = wordTitle(activeWordEntry);
+    else {
       const pages = (isMobile ? [singleMobilePage] : [leftPage, rightPage]).filter((p): p is BookPage => p !== null);
       if (pages.length) {
         const label = pages.length === 2 ? `Pages ${pages[0].page_number}–${pages[1].page_number}` : `Page ${pages[0].page_number}`;
@@ -1693,9 +1696,10 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
       )}
 
       <div style={{ display: section === 'book' ? 'contents' : 'none' }}>
-        <h1 className="ui-visually-hidden" id="book-title">
+        {/* On a word's own page the word is the main heading, not the pages it is printed on. */}
+        <BookTitle className="ui-visually-hidden" id="book-title">
           {isMobile ? `Page ${currentPage}` : `Pages ${leftPageNum}–${rightPageNum}`}
-        </h1>
+        </BookTitle>
         {/* Dynamic Riffle indicator banner (Matching Flip.dc.html) */}
         {riffleInfo && (
           <div
@@ -1928,6 +1932,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
         firstLook={firstLook.look}
         onSearchInstead={() => { firstLook.searchInstead?.(); document.getElementById('lookup-input')?.focus(); }}
         onGone={firstLook.gone}
+        isPageWord={onPageWord}
       />
 
       <SentenceSheet

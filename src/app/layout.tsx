@@ -25,6 +25,7 @@ import { MOTION_PRE_PAINT } from '@/lib/motion-level';
 import { DUEL_ENTRY_PRE_PAINT } from '@/lib/duel-entry-pre-paint';
 import { SITE_URL } from '@/lib/site-url';
 import { pageMetadata } from '@/lib/seo';
+import { HOME_DESCRIPTION, HOME_TITLE } from '@/lib/search-text';
 
 // Self-hosted at build time: no request to Google at runtime, and fallback metrics are adjusted so text
 // does not jump when the real font arrives. Components use the --font-* tokens from globals.css, never
@@ -41,8 +42,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   // No path: each page names its own canonical (the front page's is in src/app/page.tsx).
   ...pageMetadata({
-    title: 'पन्ना (Panna) — A Pocket Dictionary',
-    description: 'An authentic vintage English into Hindi dictionary with the words around them.',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
   }),
   keywords: ['dictionary', 'hindi', 'vintage dictionary', 'panna', '3d book', 'english hindi'],
   authors: [{ name: 'Panna' }],

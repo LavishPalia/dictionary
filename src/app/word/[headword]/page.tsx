@@ -2,7 +2,8 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { Metadata } from 'next';
 import { getMeta, getSpreadPages, getWordEntry } from '@/lib/book-data';
 import DictionaryApp from '@/components/DictionaryApp';
-import { pageMetadata } from '@/lib/seo';
+import { JsonLd, pageMetadata } from '@/lib/seo';
+import { wordDescription, wordJsonLd, wordTitle } from '@/lib/search-text';
 import { wordPath } from '@/lib/site-url';
 
 interface WordPageProps {
@@ -26,8 +27,8 @@ export async function generateMetadata({ params }: WordPageProps): Promise<Metad
 
   // Canonical: the entry's own spelling, so /word/ran and /word/run (where /word/ran redirects) are one page.
   return pageMetadata({
-    title: `${data.entry.headword} (${data.entry.pronunciation_deva}) — पन्ना (Panna) Dictionary`,
-    description: `${data.entry.headword}: ${data.entry.pos} ${data.entry.definition_en} Hindi: ${data.entry.meaning_hi}. Located on Page ${data.pageNumber}.`,
+    title: wordTitle(data.entry),
+    description: wordDescription(data.entry),
     path: wordPath(data.entry.headword),
     ownImage: true,
   });
@@ -45,11 +46,14 @@ export default async function WordPage({ params }: WordPageProps) {
   }
 
   return (
-    <DictionaryApp
-      initialMeta={getMeta()}
-      initialPages={getSpreadPages(data.pageNumber)}
-      initialPage={data.pageNumber}
-      initialEntry={data.entry}
-    />
+    <>
+      <JsonLd data={wordJsonLd(data.entry)} />
+      <DictionaryApp
+        initialMeta={getMeta()}
+        initialPages={getSpreadPages(data.pageNumber)}
+        initialPage={data.pageNumber}
+        initialEntry={data.entry}
+      />
+    </>
   );
 }
