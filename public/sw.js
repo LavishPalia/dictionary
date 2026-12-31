@@ -1,6 +1,7 @@
 // Panna's service worker: the app keeps working without a connection.
 //
 //   App files (/_next/static, fonts, icons)   cache first: their names change whenever their content does
+//   The page-turn sounds (/sounds/*)          cache first: a changed file has a new number in its name
 //   The manifest                              network first: its name never changes, and Chrome rebuilds the
 //                                             installed app (share target, shortcuts) from what it is given
 //   Book pages (/api/page/N?v=<version>)      cache first: a rebuilt book has a new version, so new URLs
@@ -97,7 +98,7 @@ function cacheFor(url) {
   // The intro film (public/intro) is never kept: it loads only when played, and is not part of the offline download.
   if (p.startsWith('/intro/')) return null;
   if (p.startsWith('/duel/')) return DUEL;
-  if (p.startsWith('/_next/static/') || p.startsWith('/icons/') || p === '/icon.svg' || p === '/manifest.webmanifest') return STATIC;
+  if (p.startsWith('/_next/static/') || p.startsWith('/icons/') || p.startsWith('/sounds/') || p === '/icon.svg' || p === '/manifest.webmanifest') return STATIC;
   // The Duel's server: replies are per player, so none is kept here (the game keeps its own last copy of the board).
   if (p.startsWith('/api/duel/')) return null;
   if (p.startsWith('/api/page/')) return BOOK;

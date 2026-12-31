@@ -9,6 +9,9 @@ interface CoverCinematicProps {
   reducedMotion?: boolean;
 }
 
+/** The cover's swing, in ms. */
+const SWING_MS = 950;
+
 export const CoverCinematic: React.FC<CoverCinematicProps> = ({
   isOpen,
   onOpen,
@@ -18,13 +21,14 @@ export const CoverCinematic: React.FC<CoverCinematicProps> = ({
 
   const handleOpenClick = () => {
     if (isAnimating) return;
-    soundEngine.playPageTurn();
+    // A page's sound, over the swing's time.
+    soundEngine.playPageTurn(reducedMotion ? {} : { ms: SWING_MS });
     if (reducedMotion) { onOpen(); return; } // no swing when the reader asked for less motion
     setIsAnimating(true);
     setTimeout(() => {
       onOpen();
       setIsAnimating(false);
-    }, 950);
+    }, SWING_MS);
   };
 
   if (isOpen && !isAnimating) return null;

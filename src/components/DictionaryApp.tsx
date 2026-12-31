@@ -323,7 +323,6 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
   const [targetPage, setTargetPage] = useState<number>(initialPage);
   const [flipDirection, setFlipDirection] = useState<'forward' | 'backward'>('forward');
   const [isRiffle, setIsRiffle] = useState<boolean>(false);
-  const [jumpDistance, setJumpDistance] = useState<number>(1);
   const [riffleInfo, setRiffleInfo] = useState<{ from: number; to: number; pages: number } | null>(null);
   // True while a navigation waits for its target pages to load (blocks a second navigation meanwhile).
   const loadingTargetRef = useRef<boolean>(false);
@@ -476,7 +475,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
   // Trigger 3D Page Turn / Multi-Page Riffle with URL sync. The target pages are loaded before the flip
   // starts, so the leaf never lands on a blank page.
-  // `quiet`: the phone's leaf turn played the page-turn sound already, at its midpoint.
+  // `quiet`: the phone's leaf turn played the page-turn sound already.
   const turnToPage = useCallback(async (newTarget: number, wordToHighlight?: string, opts?: { quiet?: boolean }) => {
     if (isFlipping || loadingTargetRef.current) return;
 
@@ -524,7 +523,6 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
     setTargetPage(clampedTarget);
     setFlipDirection(direction);
-    setJumpDistance(dist);
 
     if (riffleMode) {
       setIsRiffle(true);
@@ -542,9 +540,9 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
     if (instantTurns) {
       // Nothing to animate: apply the page change immediately, and never latch
-      // isFlipping (desktop parity for the paper sound is kept here instead of
-      // in the flip midpoint callback).
-      if (!opts?.quiet) soundEngine.playPageTurn();
+      // isFlipping (the page's sound, which BookSpread plays as a flip begins,
+      // is played here instead).
+      if (!opts?.quiet) soundEngine.playPageTurn({ dir: direction === 'forward' ? 1 : -1 });
       setCurrentPage(clampedTarget);
       setIsFlipping(false);
       return;
@@ -886,7 +884,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
   // Bookmark toggles
   const handleToggleSpreadBookmark = () => {
-    soundEngine.playPageTurn();
+    soundEngine.playCornerLift();
     setBookmarkedPages(prev => {
       const exists = prev.includes(leftPageNum);
       const updated = exists ? prev.filter(p => p !== leftPageNum) : [...prev, leftPageNum].sort((a,b)=>a-b);
@@ -911,7 +909,7 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
 
   // Dog-ear corner fold toggle handler
   const handleToggleDogEar = useCallback((pageNum: number) => {
-    soundEngine.playPageTurn();
+    soundEngine.playCornerLift();
     setDogEaredPages(prev => {
       const exists = prev.includes(pageNum);
       const updated = exists ? prev.filter(p => p !== pageNum) : [...prev, pageNum].sort((a, b) => a - b);
@@ -1779,7 +1777,6 @@ export default function DictionaryApp({ initialMeta, initialPages, initialPage, 
             isFlipping={isFlipping}
             flipDirection={flipDirection}
             isRiffle={isRiffle}
-            jumpDistance={jumpDistance}
             flipDuration={flipDuration}
             canPrev={canPrev}
             canNext={canNext}

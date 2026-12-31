@@ -46,7 +46,6 @@ interface BookSpreadProps {
   isFlipping?: boolean;
   flipDirection?: 'forward' | 'backward';
   isRiffle?: boolean;
-  jumpDistance?: number;
   flipDuration?: number;
   canPrev?: boolean;
   canNext?: boolean;
@@ -105,7 +104,6 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   isFlipping = false,
   flipDirection = 'forward',
   isRiffle = false,
-  jumpDistance = 1,
   flipDuration = 1000,
   canPrev = true,
   canNext = true,
@@ -130,7 +128,7 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
 
   // The flip layer, mounted once in idle time after first paint (and at once if a turn comes first); not while pages
   // turn instantly (Instant, or motion Off), until they no longer do. The audio context is made at the first gesture
-  // (Instant turns sound as well): made at the midpoint of the first turn it costs a long frame.
+  // (Instant turns sound as well): made as the first turn starts it costs a long frame.
   const reducedMotion = useReducedMotion();
   const turnsAnimate = flipDuration > 0 && !reducedMotion;
   const [flipLayerReady, setFlipLayerReady] = useState(false);
@@ -156,16 +154,20 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
   useEffect(() => soundEngine.warm(), []);
   const ghostRiffle = isRiffle && ghostLeaves;
 
-  // Reset riffle counter each time a new flip begins
+  // ── Riffle stagger timing ────────────────────────────────────────────────
+  const leafDuration = Math.max(450, Math.min(flipDuration * 0.75, 900));
+  const stagger = 130; // ms between leaf liftoffs
+
+  // Each time a flip begins: reset the riffle counter, and play its whole sound, booked over the time it takes.
   useEffect(() => {
-    if (isFlipping) {
-      riffleCompletedRef.current = 0;
-      // Play the riffle sweep sound immediately on big jumps
-      if (isRiffle) {
-        soundEngine.playRiffle(jumpDistance);
-      }
-    }
-  }, [isFlipping, isRiffle, jumpDistance]);
+    if (!isFlipping) return;
+    riffleCompletedRef.current = 0;
+    const dir = flipDirection === 'forward' ? 1 : -1;
+    if (isRiffle) soundEngine.playRiffle({ ms: ghostRiffle ? leafDuration + (NUM_RIFFLE_LEAVES - 1) * stagger : flipDuration, dir });
+    else soundEngine.playPageTurn({ ms: flipDuration, dir });
+  // As the flip has them when it begins: a setting changed mid-turn doesn't sound it again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFlipping]);
 
   // ── Determine base-layer page state ─────────────────────────────────────
   // When flipping forward: right base immediately shows targetRight (revealed under turning leaf).
@@ -187,10 +189,6 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
       onFlipComplete();
     }
   }, [onFlipComplete]);
-
-  // ── Riffle stagger timing ────────────────────────────────────────────────
-  const leafDuration = Math.max(450, Math.min(flipDuration * 0.75, 900));
-  const stagger = 130; // ms between leaf liftoffs
 
   // ── Touch swipe navigation (tablets / touch laptops) ─────────────────────
   const touchStartXRef = useRef<number | null>(null);
@@ -521,7 +519,6 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
             incomingPage={singleIncoming}
             highlightedWord={highlightedWord}
             casts
-            onMidpoint={() => soundEngine.playPageTurn()}
             onComplete={onFlipComplete}
           />
           {isFlipping && ghostRiffle && (
@@ -551,9 +548,6 @@ export const BookSpread: React.FC<BookSpreadProps> = ({
                       ? (isLast ? targetLeftPage : null)
                       : (isLast ? targetRightPage : null)
                   }
-                  onMidpoint={() => {
-                    if (isLast) soundEngine.playPageTurn();
-                  }}
                   onComplete={handleRiffleLeafComplete}
                 />
               );

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { soundEngine } from '@/lib/audio';
 import { EASE, liveExitMs, prefersReducedMotion } from '@/lib/motion';
 
 interface DogEarProps {
@@ -110,7 +109,6 @@ export const DogEar: React.FC<DogEarProps> = ({
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    soundEngine.playPageTurn();
     setFold({ dir: isDogEared ? 'out' : 'in', page: pageNumber });
     onToggle(pageNumber);
   };
