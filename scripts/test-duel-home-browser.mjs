@@ -12,6 +12,15 @@ const prevMonth = (m) => { const [y, mo] = m.split('-').map(Number); return new 
 await run('Duel home', async (t) => {
   const { check, waitFor, evaluate, open, click, text, exists, setSize, setSchedule, axe, go, send, reduceMotion } = t;
   const home = (store, raw) => open('/play?seed=7', store, raw).then(() => waitFor(`Boolean(document.querySelector('#duel-hero'))`, 20000));
+  // Turns the calendar back to a day's month: early in a month, yesterday is on the page before. It never turns past
+  // this month, so on a month's last day tomorrow has no coin.
+  const tomorrowShown = TOMORROW.slice(0, 7) === MONTH;
+  const showMonthOf = async (d) => {
+    const now = await evaluate(`document.querySelector('.cal-grid').dataset.month`), want = d.slice(0, 7);
+    if (now === want) return;
+    await click(`[aria-label="${want < now ? 'Previous' : 'Next'} month"]`);
+    await waitFor(`document.querySelector('.cal-grid')?.dataset.month === '${want}'`);
+  };
   const sched = fixture([TWO_AGO, YESTERDAY, TODAY, TOMORROW]);
 
   await setSize(PHONE);
@@ -21,16 +30,21 @@ await run('Duel home', async (t) => {
     await evaluate(`(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()`));
   check('hero: no game yet → Play', (await text('#duel-hero-btn')) === 'Play today’s duel', await text('#duel-hero-btn'));
   check('coins: today', await exists(`${coin(TODAY)}[data-kind="today"]`));
-  check('coins: tomorrow is future', await exists(`${coin(TOMORROW)}[data-kind="future"]`));
+  if (tomorrowShown) check('coins: tomorrow is future', await exists(`${coin(TOMORROW)}[data-kind="future"]`));
+  else check('the last day of a month: › stops at this month', await evaluate(`document.querySelector('[aria-label="Next month"]').disabled`));
+  await showMonthOf(YESTERDAY);
   check('coins: yesterday is the latest open day', await exists(`${coin(YESTERDAY)}[data-kind="latest-open"]`));
   check('help chips show the balance', (await evaluate(`document.querySelector('[data-chip="hint"] b').textContent`)) === '1');
   await click('[data-chip="hint"]');
   check('a help chip opens the help sheet', (await text('.duel-sheet h3')) === 'Hints and words', await text('.duel-sheet h3'));
   await click('.duel-sheet [data-close]');
 
-  await click(coin(TOMORROW));
-  check('a future coin only toasts', (await waitFor(`document.querySelector('.page-toast')?.textContent.includes('opens on')`)) && (await evaluate('location.pathname')) === '/play');
-  await waitFor(`!document.querySelector('.page-toast')`);
+  await showMonthOf(TODAY);
+  if (tomorrowShown) {
+    await click(coin(TOMORROW));
+    check('a future coin only toasts', (await waitFor(`document.querySelector('.page-toast')?.textContent.includes('opens on')`)) && (await evaluate('location.pathname')) === '/play');
+    await waitFor(`!document.querySelector('.page-toast')`);
+  }
   await axe('home, Day');
 
   // Playing: hero goes straight in; a coin asks first.
@@ -72,6 +86,7 @@ await run('Duel home', async (t) => {
   // A won day.
   const win = (date, you, quill) => ({ date, puzzle: 'p0000.v1', you, quill, at: `${date}T10:00:00Z` });
   await home({ panna_duel_results: [win(TWO_AGO, 41, 39), win(TWO_AGO, 52, 40)] });
+  await showMonthOf(TWO_AGO);
   await click(coin(TWO_AGO));
   check('a won day: its sheet', (await text('.duel-sheet .sub2')) === 'Won ★ · your best was 52 to 40', await text('.duel-sheet .sub2'));
   await click('[data-day="again"]');
