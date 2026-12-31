@@ -25,8 +25,9 @@ export const TAKES: readonly Take[] = [
 
 /** 1: a page turned on, right to left. −1: turned back. */
 export type TurnDir = 1 | -1;
-/** One part to play: `at` seconds from now, at this volume (1: the usual), speed (its pitch) and place (−1 left … 1 right). */
-export interface Hit { part: Part; at: number; vol: number; rate: number; pan: number }
+/** One part to play: `at` seconds from now, at this volume (1: the usual), speed (its pitch) and place (−1 left … 1 right).
+ *  `skip`: joined this far in (seconds of the part). */
+export interface Hit { part: Part; at: number; vol: number; rate: number; pan: number; skip?: number }
 /** A die: 0 … 1, as Math.random. */
 type Rnd = () => number;
 
@@ -54,12 +55,13 @@ export function nextTake(last: number | null, rnd: Rnd): number {
   return pick(TAKES.map((_, k) => k), last, rnd);
 }
 
-/** A page turn of `ms`: the lift, then the landing, from one real turn, so at one pitch and one volume. */
+/** A page turn of `ms`: the lift, then the landing, from one real turn, so at one pitch and one volume. A short turn has
+ *  no time for all of a slow lift: that one is joined partway in, so it still peaks as the page moves, apart from the landing. */
 export function turnHits(k: number, ms: number, dir: TurnDir, rnd: Rnd): Hit[] {
   const { lift, land } = TAKES[k], t = ms / 1000;
-  const rate = vary(1, 0.05, rnd), vol = vary(1, 0.12, rnd);
+  const rate = vary(1, 0.05, rnd), vol = vary(1, 0.12, rnd), at = t * LOUDEST - lift.peak / rate;
   return [
-    { part: lift, at: Math.max(SOON, t * LOUDEST - lift.peak / rate), vol, rate, pan: SIDE * dir },
+    { part: lift, at: Math.max(SOON, at), skip: Math.max(0, SOON - at) * rate, vol, rate, pan: SIDE * dir },
     { part: land, at: t * LANDS, vol, rate, pan: -SIDE * dir },
   ];
 }

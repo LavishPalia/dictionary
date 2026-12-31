@@ -10,6 +10,8 @@ const LEVEL = 0.165;
 /** Browsers' MP3 decoders may leave the file up to 60 ms late: each part plays this much past its end (it is silent
  *  there), so its tail is never cut. */
 const TAIL = 0.06;
+/** The fade-in of a part joined partway in (seconds). */
+const FADE = 0.015;
 /** After a failed download, the next turn to try again comes no sooner than this. */
 const RETRY_MS = 60_000;
 /** Where the generated turn starts: as the page nears the spine. */
@@ -79,19 +81,22 @@ export class SoundEngine {
   /** Plays parts of the recordings, each at its time. */
   private play(ctx: AudioContext, file: AudioBuffer, hits: Hit[]) {
     const t0 = ctx.currentTime;
-    for (const { part, at, vol, rate, pan } of hits) {
+    for (const { part, at, vol, rate, pan, skip = 0 } of hits) {
       const source = ctx.createBufferSource();
       source.buffer = file;
       source.playbackRate.value = rate;
       const gain = ctx.createGain();
-      gain.gain.value = LEVEL * vol;
+      if (skip) { // joined partway in: a quick fade, so it doesn't click
+        gain.gain.setValueAtTime(0, t0 + at);
+        gain.gain.linearRampToValueAtTime(LEVEL * vol, t0 + at + FADE);
+      } else gain.gain.value = LEVEL * vol;
       source.connect(gain);
       if (typeof ctx.createStereoPanner === 'function') {
         const side = ctx.createStereoPanner();
         side.pan.value = pan;
         gain.connect(side).connect(ctx.destination);
       } else gain.connect(ctx.destination);
-      source.start(t0 + at, part.at, part.dur + TAIL);
+      source.start(t0 + at, part.at + skip, part.dur - skip + TAIL);
       this.track(source);
     }
   }
@@ -105,7 +110,7 @@ export class SoundEngine {
 
   /**
    * Makes the audio context at the first gesture, ahead of the first sound: creating it takes 50-100 ms, which would
-   * otherwise stall the first page turn at its midpoint. A gesture lets it start without a browser warning. A touch
+   * otherwise stall the first page turn as it starts. A gesture lets it start without a browser warning. A touch
    * counts only when it lifts (pointerup): its pointerdown is not a user activation, and making the context there
    * would delay the first swipe's finger-follow.
    * Idempotent. While sounds are muted the listeners stay, so unmuting later still gets a warm context.
@@ -164,11 +169,12 @@ export class SoundEngine {
   }
 
   /** A finger has begun to pull the page over: its lift plays now. Returns the turn's take, for swipeLand; null when no
-   *  recording is ready (nothing plays: the generated sound, if the page does turn, waits for swipeLand). */
+   *  recording is ready (nothing plays: the generated sound, if the page does turn, waits for swipeLand). Nor does it make
+   *  the audio context then: the finger is down, and the page would stall under it (see warm). */
   public swipeLift(dir: TurnDir): number | null {
-    if (this.isMuted) return null;
+    if (this.isMuted || !this.file) return null;
     this.initContext();
-    if (!this.ctx || !this.file) return null;
+    if (!this.ctx) return null;
     const take = this.takeNext();
     this.play(this.ctx, this.file, [{ part: TAKES[take].lift, at: SOON, vol: vary(1, 0.12, this.rnd), rate: vary(1, 0.05, this.rnd), pan: SIDE * dir }]);
     return take;

@@ -43,7 +43,7 @@ await run('Phone page turn', async (t: any) => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 
   /** Opens a phone page at a size, lighting and speed, and waits for its text, fonts and the neighbours' prefetch. */
-  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', motion = 'full', slow = false, recordings = true } = {}) => {
+  const load = async (page: number, { size = P412, lighting = 'day', speed = 'realistic', motion = 'full', slow = false, recordings = true, touched = true } = {}) => {
     await setSize(size);
     await open(`/page/${page}`, { panna_tours: QUIET_TOURS, panna_settings: settings(lighting, speed, motion), panna_desk: { noted: true } },
       slow ? { 'test-slow-pages': '1' } : {});
@@ -56,8 +56,8 @@ await run('Phone page turn', async (t: any) => {
       const tick = (t) => { n = t - last < 40 ? n + 1 : 0; last = t; if (n >= 10 || t - t0 > 3000) done(true); else requestAnimationFrame(tick); };
       requestAnimationFrame(tick); })`);
     // The reader's first touch, which downloads the recordings: said from the page, so it taps nothing.
-    await evaluate(`window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch' })); true`);
-    if (recordings && !(await waitFor('window.__soundFileReady', 8000))) throw new Error('the page sounds did not load');
+    if (touched) await evaluate(`window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch' })); true`);
+    if (touched && recordings && !(await waitFor('window.__soundFileReady', 8000))) throw new Error('the page sounds did not load');
     await evaluate(`window.__sounds = []; window.__pageFetches = []; true`);
   };
   const touch = (type: string, x = 0, y = 0) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y, id: 0 }] });
@@ -386,6 +386,17 @@ await run('Phone page turn', async (t: any) => {
   await sleep(200);
   check('dragged past halfway, back to 10 %, let go: no page change, one lift and one landing', (past ?? 0) < -90 && (await title()) === `Page ${SHORT}` && (await heard(1, 1)),
     { past, h1: await title(), sounds: await sounds() });
+
+  // ── A swipe is the first touch of all ──
+  await load(SHORT, { touched: false });
+  await evaluate(`window.__contexts = 0; window.AudioContext = class extends AudioContext { constructor(...a) { super(...a); window.__contexts++; } }; true`);
+  await swipe(330, 400, -200, 0, { steps: 10, stepMs: 25, lift: false });
+  const pulled = { angle: await angle(), contexts: await evaluate('window.__contexts') };
+  check('the first touch is a swipe: no audio context is made while the finger is down', (pulled.angle ?? 0) < -45 && pulled.contexts === 0, pulled);
+  await touch('touchEnd');
+  await stageGone();
+  check('and the turn is heard once when it lets go', (await title()) === `Page ${SHORT + 1}` && (await evaluate('window.__contexts')) === 1 && (await heard(0, 0, 1)),
+    { h1: await title(), contexts: await evaluate('window.__contexts'), sounds: await sounds() });
 
   // ── The recordings can't be had (a poor connection): today's sound, once per page turned ──
   await send('Network.setBlockedURLs', { urls: ['*/sounds/*'] });

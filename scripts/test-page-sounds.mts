@@ -27,12 +27,14 @@ function check(label: string, ok: boolean, detail?: unknown) {
 const mid = () => 0.5; // no variation
 const near = (a: number, b: number, by = 0.0015) => Math.abs(a - b) <= by;
 {
-  for (const ms of [1050, 650, 1400, 560]) {
+  // Desktop, phone (Slow, Realistic, Brisk) and a page changed at once.
+  for (const ms of [1400, 1050, 650, 667, 500, 310, 400]) {
     const turns = TAKES.map((t, k) => ({ t, hits: turnHits(k, ms, 1, mid) }));
     check(`${ms} ms: a turn is its take's lift, then its landing`, turns.every(({ t, hits }) => hits.length === 2 && hits[0].part === t.lift && hits[1].part === t.land));
-    // A short turn may start too soon for a take whose loudest moment comes late: that lift starts at once.
-    check(`${ms} ms: each take's lift is loudest at 45% of the turn`,
-      turns.every(({ t, hits }) => near(hits[0].at + t.lift.peak, Math.max(0.01 + t.lift.peak, (0.45 * ms) / 1000))), turns.map(({ t, hits }) => hits[0].at + t.lift.peak));
+    // A short turn has no time for all of a slow lift: that one is joined partway in, so it still peaks as the page moves.
+    const loudest = turns.map(({ t, hits }) => hits[0].at + t.lift.peak - (hits[0].skip ?? 0));
+    check(`${ms} ms: each take's lift is loudest at 45% of the turn`, loudest.every((at) => near(at, (0.45 * ms) / 1000)), loudest);
+    check(`${ms} ms: and starts a moment ahead, never in the past`, turns.every(({ hits }) => hits[0].at >= 0.0099 && (hits[0].skip ?? 0) >= 0), turns.map(({ hits }) => hits[0]));
     check(`${ms} ms: and it lands at 93%`, turns.every(({ hits }) => near(hits[1].at, (0.93 * ms) / 1000)), turns.map(({ hits }) => hits[1].at));
   }
   check('a short turn is over quickly: it lands inside 0.4 s', TAKES.every((_, k) => turnHits(k, 400, 1, mid)[1].at <= 0.4));
@@ -60,12 +62,13 @@ const near = (a: number, b: number, by = 0.0015) => Math.abs(a - b) <= by;
 }
 
 // ── The engine, with a stand-in AudioContext ──
-interface Started { made: boolean; dur: number; when: number; offset?: number; length?: number; rate: number; gain: number; pan: number; stopped: boolean }
+interface Started { made: boolean; dur: number; when: number; offset?: number; length?: number; rate: number; gain: number; pan: number; fades: boolean; stopped: boolean }
 type Node = { to?: Node; [k: string]: unknown };
 function stand({ status = 200, decode = async (): Promise<unknown> => ({ duration: 6.973 }) } = {}) {
   const log = { started: [] as Started[], fetched: 0, decoded: 0, made: 0 };
   let clock = 0;
-  const param = (value = 1) => ({ value, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  // A ramp ends at its value: that is the level a part is played at.
+  const param = (value = 1) => ({ value, fades: false, setValueAtTime() {}, linearRampToValueAtTime(to: number) { this.value = to; this.fades = true; }, exponentialRampToValueAtTime() {} });
   const node = (extra = {}): Node => { const n: Node = { ...extra, connect(to: Node) { n.to = to; return to; } }; return n; };
   const downstream = (n: Node, key: string, none: number) => { for (let at: Node | undefined = n; at; at = at.to) if (at[key]) return (at[key] as { value: number }).value; return none; };
   const audioContext = () => {
@@ -80,7 +83,7 @@ function stand({ status = 200, decode = async (): Promise<unknown> => ({ duratio
         let mine: Started | null = null;
         n.start = (when = 0, offset?: number, length?: number) => {
           const b = n.buffer as { made?: boolean; duration: number };
-          mine = { made: Boolean(b.made), dur: b.duration, when: when - 10, offset, length, rate: (n.playbackRate as { value: number }).value, gain: downstream(n, 'gain', 1), pan: downstream(n, 'pan', 0), stopped: false };
+          mine = { made: Boolean(b.made), dur: b.duration, when: when - 10, offset, length, rate: (n.playbackRate as { value: number }).value, gain: downstream(n, 'gain', 1), pan: downstream(n, 'pan', 0), fades: Boolean((n.to?.gain as { fades?: boolean } | undefined)?.fades), stopped: false };
           log.started.push(mine);
         };
         // Generated sounds book their own end as they start; only a stop at once (no time given) silences one.
@@ -96,7 +99,8 @@ function stand({ status = 200, decode = async (): Promise<unknown> => ({ duratio
 }
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const LEVEL = 0.165, TAIL = 0.06;
-const isPart = (s: Started, p: { at: number; dur: number }) => !s.made && s.offset === p.at && near(s.length ?? 0, p.dur + TAIL);
+// Joined at its start or partway in, and always played to its end.
+const isPart = (s: Started, p: { at: number; dur: number }) => !s.made && s.offset! >= p.at && s.offset! < p.at + p.dur && near(s.offset! + s.length!, p.at + p.dur + TAIL);
 const takeOf = (s: Started) => TAKES.findIndex((t) => isPart(s, t.lift) || isPart(s, t.land));
 
 {
@@ -124,6 +128,16 @@ const takeOf = (s: Started) => TAKES.findIndex((t) => isPart(s, t.lift) || isPar
   delete (globalThis as { window?: unknown }).window;
 }
 {
+  // A finger pulling a page is not yet a gesture that may start sound, and making the context then stalls the page under it.
+  const { engine, log } = stand();
+  const take = engine.swipeLift(1);
+  await settle();
+  check('a swipe that is the first touch: its pull makes no audio context and downloads nothing', take === null && log.made === 0 && log.fetched === 0, log);
+  engine.swipeLand({ take, ms: 300, dir: 1 });
+  await settle();
+  check('letting go does both, and the turn is heard once', log.made === 1 && log.fetched === 1 && log.started.length === 1 && log.started[0].made, log);
+}
+{
   const { engine, log, clear } = stand();
   engine.playPageTurn({ ms: 1050 });
   await settle();
@@ -138,6 +152,14 @@ const takeOf = (s: Started) => TAKES.findIndex((t) => isPart(s, t.lift) || isPar
   engine.playPageTurn();
   check('with no time given it is one short turn, landing inside 0.4 s', log.started.length === 2 && log.started[1].when > 0.3 && log.started[1].when <= 0.4, log.started);
   check('two turns in a row use different takes', takeOf(log.started[0]) !== k, takeOf(log.started[0]));
+  clear();
+  for (let i = 0; i < 12; i++) engine.playPageTurn({ ms: 310 });
+  const quick = log.started.filter((s) => TAKES.some((t) => isPart(s, t.lift)));
+  check('a phone turn at Brisk: every lift is loudest at 45%, whichever the take', quick.length === 12 && quick.every((s) => near(s.when + TAKES[takeOf(s)].lift.at + TAKES[takeOf(s)].lift.peak - s.offset!, 0.1395)), quick);
+  check('each is joined partway in, so it fades in (no click)', quick.every((s) => s.offset! > TAKES[takeOf(s)].lift.at && s.fades), quick);
+  clear();
+  engine.playPageTurn({ ms: 1050 });
+  check('at an ordinary speed the lift is whole, with no fade', log.started[0].offset === TAKES[takeOf(log.started[0])].lift.at && log.started.every((s) => !s.fades), log.started);
   clear();
   engine.playCornerLift();
   check('the ribbon and a folded corner: one quiet lift, no landing', log.started.length === 1 && TAKES.some((t) => isPart(log.started[0], t.lift)) && near(log.started[0].gain, LEVEL * 0.5), log.started);

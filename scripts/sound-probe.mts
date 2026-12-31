@@ -8,11 +8,12 @@ export interface Heard { kind: 'lift' | 'land' | 'made'; at: number; t: number }
 /** window.__sounds: Heard[], and window.__soundFileReady once the recordings have decoded. */
 export const SOUND_PROBE = `(() => {
   const TAKES = ${JSON.stringify(TAKES)};
+  const within = (part, offset) => offset >= part.at && offset < part.at + part.dur; // a short turn joins a lift partway in
   window.__sounds = []; window.__soundFileReady = false;
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (when = 0, offset, length) {
     const long = this.buffer?.duration ?? 0, at = when - this.context.currentTime, t = performance.now();
-    const kind = long > 3 ? (TAKES.some((k) => k.lift.at === offset) ? 'lift' : TAKES.some((k) => k.land.at === offset) ? 'land' : null)
+    const kind = long > 3 ? (TAKES.some((k) => within(k.lift, offset)) ? 'lift' : TAKES.some((k) => within(k.land, offset)) ? 'land' : null)
       : Math.abs(long - 0.35) < 0.001 ? 'made' : null;
     if (kind) window.__sounds.push({ kind, at, t });
     return offset === undefined ? start.call(this, when) : start.call(this, when, offset, length);
