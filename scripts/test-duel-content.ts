@@ -11,7 +11,7 @@ import { boardProblems } from './duel/board-rules';
 import { type ClientSchedule, copyPublished, type Published, type Schedule, sha256 } from './duel/build-copy';
 import { fill, indexWords } from './duel/fill';
 import { make } from './duel/make';
-import { extendSchedule, MIN_GAP_DAYS, publish } from './duel/publish';
+import { extendSchedule, inUse, MIN_GAP_DAYS, publish } from './duel/publish';
 import { randomPattern, slotsOf, toPuzzle } from './duel/layout';
 import { type CheckContext, checkPuzzle, defaultContext, firstProblems, picMath } from './duel/check';
 import { acceptClue, type BankClue, loadBank, readBankFile, ruleClues } from './duel/clues';
@@ -36,7 +36,7 @@ const poolWords = new Set(pool.map(w => w.word));
   check('pool words are a–z, a board length, not blocked, with an en and hi sense', bad.length === 0, bad.slice(0, 5).map(w => w.word));
   check('pool has no duplicate words', poolWords.size === pool.length);
   check('pool is about 12k words', pool.length > 10000 && pool.length < 16000, pool.length);
-  check('the family blocklist keeps PISS, SPANK, ANTHRAX, CIGARETTE out', ['piss', 'spank', 'anthrax', 'cigarette', 'snot', 'phallic'].every(w => !poolWords.has(w)));
+  check('the family blocklist keeps PISS, SPANK, ANTHRAX, CIGARETTE, SEMEN, BIMBO out', ['piss', 'spank', 'anthrax', 'cigarette', 'snot', 'phallic', 'semen', 'bimbo'].every(w => !poolWords.has(w)));
 
   const cur = curated();
   check('curated has ≥ 180 entries', cur.length >= 180, cur.length);
@@ -223,14 +223,17 @@ async function fakeRelVetChecks() {
   const published: Published = existsSync('data/duel/published.json') ? JSON.parse(readFileSync('data/duel/published.json', 'utf8')) : {};
   const schedule: Schedule = existsSync('data/duel/schedule.json') ? JSON.parse(readFileSync('data/duel/schedule.json', 'utf8')) : {};
   const keys = Object.keys(published);
-  const bad = keys.flatMap(k => checkPuzzle(JSON.parse(readFileSync(`data/duel/puzzles/${k}.json`, 'utf8'))).map(m => `${k}: ${m}`));
+  const live = keys.filter(k => !published[k].retired); // a retired puzzle may break today's rules: that is why it went
+  const bad = live.flatMap(k => checkPuzzle(JSON.parse(readFileSync(`data/duel/puzzles/${k}.json`, 'utf8'))).map(m => `${k}: ${m}`));
   if (!keys.length) console.log('  (no puzzles published yet: the next checks are empty)');
-  check(`all ${keys.length} published puzzles pass the checker (pictures included)`, bad.length === 0, bad.slice(0, 5));
+  check(`all ${live.length} published puzzles still in use pass the checker (pictures included)`, bad.length === 0, bad.slice(0, 5));
   const hashBad = keys.filter(k => sha256(readFileSync(`data/duel/puzzles/${k}.json`)) !== published[k].hash);
   check('every published file matches its hash', hashBad.length === 0, hashBad);
   const ids = keys.map(k => JSON.parse(readFileSync(`data/duel/puzzles/${k}.json`, 'utf8')) as Puzzle).map(p => `p${p.id.slice(1)}.v${p.version}`);
   check('every published file\'s id and version match its key', ids.join() === keys.join(), ids.filter((x, i) => x !== keys[i]));
   check('every scheduled puzzle is published', Object.values(schedule).every(k => k in published), Object.values(schedule).filter(k => !(k in published)));
+  const gone = Object.entries(schedule).filter(([, k]) => published[k]?.retired);
+  check('no date plays a retired puzzle', gone.length === 0, gone);
   check('the schedule obeys the 7-day gap and has no missing dates', scheduleProblems(schedule).length === 0, scheduleProblems(schedule).slice(0, 3));
   if (existsSync('public/duel/schedule.json')) {
     const client = JSON.parse(readFileSync('public/duel/schedule.json', 'utf8')) as ClientSchedule;
@@ -323,6 +326,8 @@ async function publishChecks() {
   check('with repeats allowed, 20 dates from 8 puzzles keep the 7-day gap', a.added === 20 && scheduleProblems(a.schedule).length === 0, scheduleProblems(a.schedule));
   const b = extendSchedule(a.schedule, keys, '2026-09-01', '2026-09-30', true);
   check('a later end date only appends', Object.entries(a.schedule).every(([d, k]) => b.schedule[d] === k) && b.added === 10 && scheduleProblems(b.schedule).length === 0);
+  const kept = inUse({ 'p0002.v1': { hash: '', batch: '', from: '' }, 'p0003.v1': { hash: '', batch: '', from: '', retired: 'a clue' } });
+  check('a retired puzzle is never scheduled again', kept.join() === 'p0002.v1', kept);
   let none = '';
   try { extendSchedule({}, keys.slice(0, 2), '2026-09-01', '2026-09-05', true); } catch (e) { none = (e as Error).message; }
   check('repeats that would break the 7-day gap fail loudly', /no puzzle can go on 2026-09-03/.test(none), none);

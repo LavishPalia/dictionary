@@ -2,7 +2,8 @@
 // Publishes the puzzles of a reviewed batch: any puzzle with a row marked `bad` in data/duel/review/batch-NNN.csv is
 // dropped (its bad clues go to rejected-clues.jsonl, so the bank never offers them again); the rest get the next free
 // ids, are re-checked and written once as data/duel/puzzles/pNNNN.v1.json, with their sha256 in published.json.
-// Published files never change: a fix publishes vK+1. Then the schedule is extended over --from..--to, appending only.
+// Published files never change: a fix publishes vK+1, or marks the puzzle `retired` in published.json (with the reason)
+// and points its date in schedule.json at an unused one. Then the schedule is extended over --from..--to, appending only.
 // Default window: 2026-09-01..2026-12-29, 3 months before an assumed 1 Dec 2026 launch plus 4 weeks (not decided yet).
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,6 +43,9 @@ export function parseCsv(text: string): string[][] {
   if (field || row.length) { row.push(field); rows.push(row); }
   return rows.filter(r => r.some(Boolean));
 }
+
+/** The puzzles that may be given a date: all but the retired ones. */
+export const inUse = (published: Published): string[] => Object.keys(published).filter(k => !published[k].retired);
 
 /**
  * Extends the schedule over from..to without touching dates already set. Each new date takes the never-used puzzle
@@ -128,7 +132,7 @@ export async function publish(o: PublishOptions): Promise<{ published: string[];
   }
   writeJson(publishedFile, sortKeys(published));
 
-  const { schedule, added, unscheduled } = extendSchedule(readJson<Schedule>(scheduleFile, {}), Object.keys(published), o.from ?? WINDOW.from, o.to ?? WINDOW.to, !!o.allowRepeats);
+  const { schedule, added, unscheduled } = extendSchedule(readJson<Schedule>(scheduleFile, {}), inUse(published), o.from ?? WINDOW.from, o.to ?? WINDOW.to, !!o.allowRepeats);
   writeJson(scheduleFile, schedule);
   return { published: newKeys, dropped, added, unscheduled };
 }
