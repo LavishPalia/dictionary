@@ -97,6 +97,7 @@
     "test:bookplate": "tsx scripts/test-bookplate.ts",
     "test:offers": "tsx scripts/test-offers.ts",
     "test:surface": "tsx scripts/test-surface.ts",
+    "test:assetlinks": "tsx scripts/test-assetlinks.ts",
     "test:page-sounds": "tsx scripts/test-page-sounds.mts",
     "test:page-sounds-ui": "tsx scripts/test-page-sounds-browser.mts",
     "test:word-of-day": "tsx scripts/test-word-of-day.ts",

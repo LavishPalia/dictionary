@@ -1,0 +1,15 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.panna.dictionary",
+      "sha256_cert_fingerprints": [
+        "6B:08:3A:7C:C9:11:B9:FB:0B:60:72:C5:38:78:F3:68:27:84:07:8D:E6:96:8C:E2:61:A2:E8:4C:14:00:EA:7C",
+        "C3:D3:7A:2A:C6:92:7E:DA:58:7F:30:F0:AD:D1:E4:B4:F4:73:90:3C:A0:AF:69:E4:3E:43:AE:D9:A3:E9:96:70",
+        "9E:B2:7D:0E:99:36:9B:B0:B6:4A:1D:D1:BB:A2:CD:17:53:B7:8C:A8:FE:2A:FE:DA:A9:EF:73:6A:E2:66:CB:63",
+        "C6:61:A0:CD:2B:E8:A2:B5:9B:C3:D9:E9:1C:46:52:AE:AE:8F:02:CA:6E:EB:70:54:5E:FF:C8:D7:19:96:5A:DB"
+      ]
+    }
+  }
+]
