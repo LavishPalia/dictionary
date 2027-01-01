@@ -5,8 +5,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** data/duel/published.json: puzzle key ("p0002.v1") → its sha256, the batch and the candidate it came from. */
-export type Published = Record<string, { hash: string; batch: string; from: string }>;
+/**
+ * data/duel/published.json: puzzle key ("p0002.v1") → its sha256, the batch and the candidate it came from. `retired`
+ * says why a puzzle was taken off its date: it is never scheduled again, but stays listed so the server can still
+ * check a game already played on it.
+ */
+export type Published = Record<string, { hash: string; batch: string; from: string; retired?: string }>;
 /** data/duel/schedule.json: date ("2026-09-01") → puzzle key. */
 export type Schedule = Record<string, string>;
 export const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
